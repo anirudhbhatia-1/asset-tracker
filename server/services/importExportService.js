@@ -585,7 +585,14 @@ const generatedAdaptorSerialFor = (laptopSerial) => createSerialGenerator('ADP')
 const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { dryRun = false } = {}) => {
   const databasePool = dependencies.pool || pool;
   const runInTransaction = dependencies.withTransaction || withTransaction;
-  const logHistoryEvent = dependencies.logEvent || historyService.logEvent;
+  // History rows are collected while assets are inserted and written in bulk
+  // at the end: one INSERT per event made a 300-row file take minutes.
+  const logHistoryEvents = dependencies.logEvents
+    || (dependencies.logEvent
+      ? async (events, actor, client) => {
+        for (const e of events) await dependencies.logEvent(e.assetId, e.eventType, actor, e.employeeId, e.note, null, client);
+      }
+      : historyService.logEvents);
   // Sheet count and unpacked size are checked before the workbook is loaded.
   await checkXlsxStructure(filePath);
   const workbook = new ExcelJS.Workbook();
@@ -752,33 +759,37 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
           assetData.parentId ?? null, assetData.location ?? null,
         ]);
 
-        await logHistoryEvent(
-          inserted[0].id, 'created', actorUser, null, assetData.createdNote || 'Imported via Excel upload', null, client
-        );
+        pending.history.push({
+          assetId: inserted[0].id, eventType: 'created', employeeId: null, note: assetData.createdNote || 'Imported via Excel upload',
+        });
         pending.inserted.push([key, inserted[0].id]);
+        // Visible to the rest of this chunk; taken back if the chunk rolls back.
+        idsBySerial.set(key, inserted[0].id);
         return inserted[0].id;
       };
 
       // Replays each sheet row as issue/return events so the asset timeline
       // shows every past holder, not just the current one.
-      const logHoldingHistory = async (assetId, itemRows, finalStatus) => {
+      const logHoldingHistory = (pending, assetId, itemRows, finalStatus) => {
         for (const [index, row] of itemRows.entries()) {
           const isLast = index === itemRows.length - 1;
           const holder = row.issuedTo || 'unknown holder';
           if (row.issuedTo) {
-            await logHistoryEvent(assetId, 'assigned', actorUser, row.employeeId,
-              `Issued to ${holder}${row.issueDate ? ` on ${row.issueDate}` : ''} (from Excel import)`, null, client);
+            pending.history.push({ assetId, eventType: 'assigned', employeeId: row.employeeId,
+              note: `Issued to ${holder}${row.issueDate ? ` on ${row.issueDate}` : ''} (from Excel import)` });
           }
           const released = isLast ? finalStatus !== 'in-use' && row.issuedTo : true;
           if (released && row.issuedTo) {
             const retired = isLast && finalStatus === 'retired';
             const reason = [row.strictStatus ? null : row.statusText, row.comments].filter(Boolean).join(' — ');
-            await logHistoryEvent(assetId, retired ? 'retired' : 'returned', actorUser, row.employeeId,
-              `${retired ? 'Retired' : 'Returned'} by ${holder}${reason ? `: ${reason}` : ''} (from Excel import)`, null, client);
+            pending.history.push({ assetId, eventType: retired ? 'retired' : 'returned', employeeId: row.employeeId,
+              note: `${retired ? 'Retired' : 'Returned'} by ${holder}${reason ? `: ${reason}` : ''} (from Excel import)` });
           }
         }
       };
 
+      const history = [];
+      const prepared = [];
       for (const item of items) {
         const finalRow = item.rows[item.rows.length - 1];
         const { fields } = finalRow;
@@ -828,8 +839,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
         const adaptorHasOwnRow = Boolean(adaptorSerial) && serialsWithOwnRow.has(adaptorSerial.toLowerCase());
         const adaptorCategoryId = adaptorSerial && !adaptorHasOwnRow ? await resolveCategory('Adaptor') : null;
 
-        const pending = { inserted: [], skipped: [] };
-        const outcome = await withRowSavepoint(client, async () => {
+        const work = async (pending) => {
           const assetId = await insertAsset({
             ...fields,
             name: finalRow.assetName
@@ -844,7 +854,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
           }, pending);
           if (!assetId) return;
 
-          await logHoldingHistory(assetId, item.rows, status);
+          logHoldingHistory(pending, assetId, item.rows, status);
 
           // Adaptor S/N (Laptops sheet) becomes a linked accessory that
           // follows its laptop's holder and status.
@@ -861,27 +871,61 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
               createdNote: `Adaptor linked to laptop ${item.serial} via Excel upload`,
             }, pending);
           }
-        });
+        };
+        prepared.push({ item, finalRow, warnings, work });
+      }
 
-        if (!outcome.ok) {
-          results.errors.push({
-            row: finalRow.rowNum, sheet: finalRow.sheetName, serial: item.serial,
-            messages: [`Could not be saved: ${outcome.error.message}`],
-          });
-          continue;
-        }
+      const newPending = () => ({ inserted: [], skipped: [], history: [] });
+      const undo = (pending) => {
+        for (const [key] of pending.inserted) idsBySerial.delete(key);
+      };
+      const record = ({ item, finalRow, warnings }, pending) => {
         results.skipped.push(...pending.skipped);
-        if (pending.inserted.length === 0) continue;
-        for (const [key, id] of pending.inserted) {
-          idsBySerial.set(key, id);
-        }
+        if (pending.inserted.length === 0) return;
+        history.push(...pending.history);
         results.imported += pending.inserted.length;
         results.warnings.push(...warnings);
         if (finalRow.serialGenerated) results.generatedSerials++;
         if (item.rows.length > 1) results.handovers += item.rows.length - 1;
         const parentSerial = finalRow.parentSerial || laptopByAdaptorSerial.get(item.serial.toLowerCase());
         if (parentSerial) links.push({ item, finalRow, parentSerial });
+      };
+
+      // Items are saved in chunks behind one savepoint each. If anything in a
+      // chunk fails, the chunk is rolled back and replayed one item per
+      // savepoint, so a bad row still fails alone with its own error.
+      const CHUNK = 50;
+      for (let start = 0; start < prepared.length; start += CHUNK) {
+        const chunk = prepared.slice(start, start + CHUNK);
+        const pendings = [];
+        const chunkOutcome = await withRowSavepoint(client, async () => {
+          for (const entry of chunk) {
+            const pending = newPending();
+            pendings.push(pending);
+            await entry.work(pending);
+          }
+        });
+        if (chunkOutcome.ok) {
+          chunk.forEach((entry, i) => record(entry, pendings[i]));
+          continue;
+        }
+        pendings.forEach(undo);
+        for (const entry of chunk) {
+          const pending = newPending();
+          const outcome = await withRowSavepoint(client, () => entry.work(pending));
+          if (!outcome.ok) {
+            undo(pending);
+            results.errors.push({
+              row: entry.finalRow.rowNum, sheet: entry.finalRow.sheetName, serial: entry.item.serial,
+              messages: [`Could not be saved: ${outcome.error.message}`],
+            });
+            continue;
+          }
+          record(entry, pending);
+        }
       }
+
+      await logHistoryEvents(history, actorUser, client);
 
       // Link accessories once every row exists, so a child may come before
       // its parent. A parent skipped as a duplicate links to the existing one.

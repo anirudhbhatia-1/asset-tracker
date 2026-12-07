@@ -49,6 +49,10 @@ export const bulkReturnAssets = (assetIds, note) =>
 export const bulkUpdateAssets = (assetIds, changes) =>
   api.post('/assets/bulk/update', { assetIds, changes });
 
+// Uploads (Excel and CSV imports) may take up to 5 minutes. Keep the API's
+// server.requestTimeout and nginx's proxy_read_timeout above this.
+export const IMPORT_TIMEOUT_MS = 5 * 60 * 1000;
+
 // dryRun runs the whole import on the server and rolls it back, returning
 // what would happen so the user can confirm before anything is saved.
 export const importAssetsExcel = (file, { dryRun = false } = {}) => {
@@ -59,7 +63,7 @@ export const importAssetsExcel = (file, { dryRun = false } = {}) => {
     // Imports perform several database operations per row and can legitimately
     // take longer than the shared 10-second API timeout. Let the browser set
     // the multipart boundary; manually setting Content-Type can omit it.
-    timeout: 120000,
+    timeout: IMPORT_TIMEOUT_MS,
   });
 };
 
@@ -69,7 +73,7 @@ export const importAssetsCsv = (file, { dryRun = false } = {}) => {
   formData.append('file', file);
   return api.post('/assets/import-csv', formData, {
     params: dryRun ? { dryRun: true } : undefined,
-    timeout: 120000,
+    timeout: IMPORT_TIMEOUT_MS,
   });
 };
 

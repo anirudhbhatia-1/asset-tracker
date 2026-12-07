@@ -116,6 +116,9 @@ if (require.main === module) {
     require('./services/authService').startSessionCleanup();
     require('./utils/uploadTmp').sweepUploadTmp();
   });
+  // Imports may run up to 5 minutes (the browser waits 300s). Node's default
+  // request limit is also 300s, so give the server a little longer.
+  server.requestTimeout = 330 * 1000;
 }
 
 // Graceful shutdown: stop accepting connections, let in-flight requests
