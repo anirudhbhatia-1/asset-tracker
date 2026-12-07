@@ -183,7 +183,8 @@ router.post('/import', requirePermission('assets:import'), upload.single('file')
         errors: results.errors.length,
       });
     }
-    const counts = `${results.skipped.length} skipped, ${results.errors.length} with errors`;
+    const counts = `${results.updated.length} ${dryRun ? 'to update' : 'updated'}, ${results.unchanged} up to date, `
+      + `${results.skipped.length} skipped, ${results.errors.length} with errors`;
     res.status(200).json({
       data: results,
       message: dryRun

@@ -49,6 +49,10 @@ export default function ImportResultsPanel({ result, onDismiss, onConfirm, onCan
   const warnings = Array.isArray(result.warnings) ? result.warnings : [];
   const categoriesCreated = Array.isArray(result.categoriesCreated) ? result.categoriesCreated : [];
   const imported = result.imported ?? 0;
+  // Assets already in inventory changed to match the sheet ("SERIAL: From → To").
+  const updated = Array.isArray(result.updated) ? result.updated : [];
+  const unchanged = result.unchanged ?? 0;
+  const changes = imported + updated.length;
   const isCheck = Boolean(result.dryRun);
   const hasProblems = skipped.length > 0 || errors.length > 0 || warnings.length > 0;
 
@@ -58,8 +62,9 @@ export default function ImportResultsPanel({ result, onDismiss, onConfirm, onCan
   };
 
   const title = isCheck
-    ? `Excel file checked: ${imported} ${imported === 1 ? 'asset' : 'assets'} ready to import. Nothing has been saved yet.`
-    : `Excel import finished: ${imported} imported`;
+    ? `Excel file checked: ${imported} ${imported === 1 ? 'asset' : 'assets'} ready to import${
+      updated.length ? `, ${updated.length} to update` : ''}. Nothing has been saved yet.`
+    : `Excel import finished: ${imported} imported${updated.length ? `, ${updated.length} updated` : ''}`;
 
   return (
     <div className={`rounded-xl p-4 text-sm shadow-sm border ${
@@ -83,6 +88,8 @@ export default function ImportResultsPanel({ result, onDismiss, onConfirm, onCan
 
       <div className="flex flex-wrap gap-2 mt-3">
         <Stat label={isCheck ? 'Ready to import' : 'Imported'} value={imported} tone="text-success" />
+        <Stat label={isCheck ? 'To update' : 'Updated'} value={updated.length} tone={updated.length ? 'text-accent' : 'text-primary'} />
+        <Stat label="Already up to date" value={unchanged} />
         <Stat label="Errors" value={errors.length} tone={errors.length ? 'text-danger' : 'text-primary'} />
         <Stat label="Skipped" value={skipped.length} tone={skipped.length ? 'text-warning' : 'text-primary'} />
         <Stat label="Warnings" value={warnings.length} tone={warnings.length ? 'text-warning' : 'text-primary'} />
@@ -95,6 +102,19 @@ export default function ImportResultsPanel({ result, onDismiss, onConfirm, onCan
         <p className="text-xs text-secondary mt-2">
           {isCheck ? 'Categories that will be created' : 'New categories'}: {categoriesCreated.join(', ')}
         </p>
+      )}
+
+      {updated.length > 0 && (
+        <div className="mt-3">
+          <ProblemList
+            title={isCheck
+              ? `${updated.length === 1 ? 'asset' : 'assets'} already in inventory will change to match the sheet`
+              : `${updated.length === 1 ? 'asset' : 'assets'} changed to match the sheet`}
+            items={updated}
+            tone="text-accent"
+            defaultOpen={isCheck}
+          />
+        </div>
       )}
 
       {hasProblems && (
@@ -125,15 +145,19 @@ export default function ImportResultsPanel({ result, onDismiss, onConfirm, onCan
 
       {isCheck && (
         <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-3 mt-4">
-          {errors.length > 0 && imported > 0 && (
+          {errors.length > 0 && changes > 0 && (
             <p className="text-xs text-secondary sm:mr-auto">Rows with errors will be left out.</p>
           )}
           <Button variant="secondary" size="sm" onClick={onCancel} disabled={confirming}>
             Cancel
           </Button>
-          <Button size="sm" onClick={onConfirm} loading={confirming} disabled={imported === 0}>
+          <Button size="sm" onClick={onConfirm} loading={confirming} disabled={changes === 0}>
             <Upload className="w-4 h-4" />
-            {imported === 0 ? 'Nothing to import' : `Import ${imported} asset${imported === 1 ? '' : 's'}`}
+            {changes === 0
+              ? 'Nothing to import'
+              : imported === 0
+                ? `Update ${updated.length} asset${updated.length === 1 ? '' : 's'}`
+                : `Import ${imported} asset${imported === 1 ? '' : 's'}${updated.length ? `, update ${updated.length}` : ''}`}
           </Button>
         </div>
       )}

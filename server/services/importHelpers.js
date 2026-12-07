@@ -190,7 +190,17 @@ const loadImportLookups = async (databasePool) => {
     databasePool.query('SELECT id, name, email, deleted_at FROM employees'),
     databasePool.query('SELECT id, name FROM categories'),
     databasePool.query('SELECT name FROM locations'),
-    databasePool.query('SELECT id, serial_number FROM assets'),
+    // Holder, status and dates too, so a re-uploaded sheet can bring an
+    // existing asset in line with it. last_released_on is when it last came
+    // back (returned or retired): the app's date for an asset nobody holds.
+    // ::text keeps dates as plain YYYY-MM-DD.
+    databasePool.query(`SELECT a.id, a.serial_number, a.status, a.asset_type, a.assigned_to,
+        a.assigned_date::text AS assigned_date, r.last_released_on
+      FROM assets a
+      LEFT JOIN (
+        SELECT asset_id, MAX(event_at)::date::text AS last_released_on
+        FROM asset_history WHERE event_type IN ('returned', 'retired') GROUP BY asset_id
+      ) r ON r.asset_id = a.id`),
   ]);
 
   const employeesByEmail = new Map();
@@ -215,6 +225,8 @@ const loadImportLookups = async (databasePool) => {
     locationRows: locations.rows,
     locationsByName: new Map(locations.rows.map((row) => [String(row.name).toLowerCase(), row.name])),
     assetIdsBySerial: new Map(assets.rows.map((row) => [String(row.serial_number).toLowerCase(), row.id])),
+    existingAssetsBySerial: new Map(assets.rows.map((row) => [String(row.serial_number).toLowerCase(), row])),
+    employeeNamesById: new Map(employees.rows.map((row) => [String(row.id), row.name])),
 
     // { id } for an active employee, { deleted: true } for a soft-deleted
     // one, { ambiguous: true } when a name matches several people, or null.

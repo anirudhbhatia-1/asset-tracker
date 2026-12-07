@@ -35,6 +35,18 @@ describe('ImportResultsPanel', () => {
     expect(html).toContain('Nothing to import');
   });
 
+  it('lets a re-uploaded sheet that only changes existing assets be confirmed, and lists each change', () => {
+    const html = renderToStaticMarkup(<ImportResultsPanel result={{
+      ...checkResult, imported: 0, errors: [], updated: ['PF3ZP0KN: Prateek Jain → Sunny Nehra'], unchanged: 304,
+    }} />);
+    expect(html).toContain('0 assets ready to import, 1 to update');
+    expect(html).toContain('Update 1 asset');
+    expect(html).not.toContain('Nothing to import');
+    expect(html).toContain('PF3ZP0KN: Prateek Jain → Sunny Nehra');
+    expect(html).toContain('304');
+    expect(html).toContain('Already up to date');
+  });
+
   it('shows a finished import with dismiss and the download of problem rows', () => {
     const html = renderToStaticMarkup(<ImportResultsPanel result={{ ...checkResult, dryRun: false }} />);
     expect(html).toContain('Excel import finished: 12 imported');
