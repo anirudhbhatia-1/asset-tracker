@@ -306,7 +306,8 @@ export default function Inventory() {
       const result = res.data?.data;
       setImportResult(result);
       setPendingImportFile(null);
-      toast.success(`Imported ${result.imported} assets`);
+      const updatedCount = result.updated?.length ?? 0;
+      toast.success(`Imported ${result.imported} assets${updatedCount ? `, updated ${updatedCount}` : ''}`);
       refresh();
     } catch (err) {
       toast.error(getImportErrorMessage(err));

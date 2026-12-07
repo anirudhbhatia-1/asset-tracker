@@ -26,7 +26,13 @@ export const createImportTestDb = ({
       if (/FROM employees/.test(sql)) return { rows: employees };
       if (/FROM categories/.test(sql)) return { rows: state.categories.map(({ id, name }) => ({ id, name })) };
       if (/FROM locations/.test(sql)) return { rows: locations.map((name) => ({ name })) };
-      if (/FROM assets/.test(sql)) return { rows: state.assets.map(({ id, serial_number }) => ({ id, serial_number })) };
+      if (/FROM assets/.test(sql)) {
+        return {
+          rows: state.assets.map(({
+            id, serial_number, status = 'available', asset_type = 'company', assigned_to = null, assigned_date = null, last_released_on = null,
+          }) => ({ id, serial_number, status, asset_type, assigned_to, assigned_date, last_released_on })),
+        };
+      }
       throw new Error(`Unexpected pool query: ${sql}`);
     }),
   };
@@ -58,6 +64,10 @@ export const createImportTestDb = ({
         if (asset) asset.parent_id = params[0];
         return { rows: [] };
       }
+      if (/^SELECT status, assigned_to/.test(text)) {
+        const asset = state.assets.find((row) => row.id === params[0]);
+        return { rows: asset ? [{ status: asset.status || 'available', assigned_to: asset.assigned_to ?? null, assigned_date: asset.assigned_date ?? null }] : [] };
+      }
       throw new Error(`Unexpected transaction query: ${sql}`);
     }),
   };
@@ -79,8 +89,29 @@ export const createImportTestDb = ({
     state.history.push({ assetId, eventType, employeeId, note });
   });
 
+  // Stand-ins for assetService.assignAsset / returnAsset / retireAsset when
+  // they run inside the import's transaction.
+  const find = (id) => state.assets.find((row) => row.id === id);
+  const assetActions = {
+    assign: vi.fn(async (id, employeeId, assignedDate) => {
+      const asset = find(id);
+      if (asset.status === 'retired') throw new Error('Cannot assign a retired asset');
+      Object.assign(asset, { status: 'in-use', assigned_to: employeeId, assigned_date: assignedDate });
+    }),
+    return: vi.fn(async (id) => {
+      const asset = find(id);
+      Object.assign(asset, { status: asset.asset_type === 'client' ? 'returned' : 'available', assigned_to: null, assigned_date: null });
+    }),
+    retire: vi.fn(async (id) => {
+      Object.assign(find(id), { status: 'retired', assigned_to: null, assigned_date: null });
+    }),
+  };
+
   const bySerial = (serial) => state.assets.find((asset) => asset.serial_number === serial);
-  return { pool, client, withTransaction, logEvent, state, bySerial, dependencies: { pool, withTransaction, logEvent } };
+  return {
+    pool, client, withTransaction, logEvent, assetActions, state, bySerial,
+    dependencies: { pool, withTransaction, logEvent, assetActions },
+  };
 };
 
 export const STANDARD_CATEGORIES = ['Laptop', 'Monitor', 'Keyboard & Mouse', 'Audio & Headset', 'Adaptor', 'Laptop Stand']

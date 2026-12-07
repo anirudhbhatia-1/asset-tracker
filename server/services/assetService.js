@@ -650,14 +650,16 @@ const returnAsset = async (id, note, actorUser = null, options = {}) => {
   return outerClient ? null : getAssetById(id);
 };
 
-const retireAsset = async (id, note, confirm, actorUser = null) => {
+// options.client — run inside the caller's transaction (returns null).
+const retireAsset = async (id, note, confirm, actorUser = null, options = {}) => {
+  const { client: outerClient = null } = options;
   if (confirm !== true && confirm !== 'true') {
     const err = new Error('Destructive actions require confirm: true in request body');
     err.statusCode = 400;
     throw err;
   }
 
-  await withTransaction(async (client) => {
+  await inTransaction(outerClient, async (client) => {
     await lockAssetsWithAccessories(client, [id]);
     const current = await lockAsset(client, id);
     if (current.asset_type === 'client') throw clientAssetError(current.name, 'retired');
@@ -695,7 +697,7 @@ const retireAsset = async (id, note, confirm, actorUser = null) => {
     }
   });
 
-  return getAssetById(id);
+  return outerClient ? null : getAssetById(id);
 };
 
 // options.companyOnly — refuse client-owned assets (Inventory bulk actions

@@ -297,6 +297,180 @@ describe('Excel export', () => {
   });
 });
 
+describe('Excel import: bringing existing assets in line with the sheet', () => {
+  const HEADERS = ['Issued To', 'Issued To Email', 'Brand', 'Model', 'Serial Number', 'Date of Issue', 'Adaptor S/N', 'Comments'];
+  // One sheet row for a laptop already in inventory.
+  const row = (serial, holder, { email, issued, adaptor, comments } = {}) => ({
+    'Issued To': holder, 'Issued To Email': email, Brand: 'Lenovo', Model: 'IdeaPad 5', 'Serial Number': serial,
+    'Date of Issue': issued, 'Adaptor S/N': adaptor, Comments: comments,
+  });
+  const held = (serial, employeeId, date) => ({ serial_number: serial, status: 'in-use', assigned_to: employeeId, assigned_date: date });
+  const run = async (rows, assets, employees) => {
+    const filePath = await writeWorkbook({ Laptops: [HEADERS, ...rows] });
+    const db = testDb({ assets, ...(employees ? { employees } : {}) });
+    const result = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies);
+    return { db, result };
+  };
+
+  it('hands a laptop to the person the sheet now names, and a stock laptop to the previous holder', async () => {
+    // A had OLD-1; the sheet gives OLD-1 to B and A a laptop that was in stock.
+    const { db, result } = await run(
+      [row('OLD-1', 'B Person', { email: 'b@x.com', issued: '07/12/2026' }), row('NEW-1', 'A Person', { email: 'a@x.com', issued: '07/12/2026' })],
+      [held('OLD-1', 1, '2023-01-10'), { serial_number: 'NEW-1', status: 'available' }],
+    );
+
+    expect(result.errors).toEqual([]);
+    expect(result.imported).toBe(0);
+    expect(result.updated).toEqual(['OLD-1: A Person → B Person', 'NEW-1: stock → A Person']);
+    expect(db.assetActions.assign).toHaveBeenCalledWith(
+      db.bySerial('OLD-1').id, 2, '2026-12-07', expect.stringContaining('Issued to B Person on 2026-12-07'),
+      { id: 1 }, expect.objectContaining({ reassign: true }),
+    );
+    expect(db.bySerial('OLD-1')).toMatchObject({ status: 'in-use', assigned_to: 2 });
+    expect(db.bySerial('NEW-1')).toMatchObject({ status: 'in-use', assigned_to: 1 });
+  });
+
+  it('counts assets that already match the sheet as up to date', async () => {
+    const { db, result } = await run(
+      [row('OLD-1', 'A Person', { email: 'a@x.com', issued: '07/12/2026' }), row('STOCK-1', 'In-Stock Office')],
+      [held('OLD-1', 1, '2023-01-10'), { serial_number: 'STOCK-1', status: 'available' }],
+    );
+
+    expect(result).toMatchObject({ updated: [], skipped: [], warnings: [], errors: [], unchanged: 2 });
+    expect(db.assetActions.assign).not.toHaveBeenCalled();
+  });
+
+  it('returns a laptop to stock when the sheet shows it in stock', async () => {
+    const { db, result } = await run(
+      [row('OLD-1', 'In-Stock Office', { issued: '07/12/2026' })],
+      [held('OLD-1', 1, '2023-01-10')],
+    );
+
+    expect(result.updated).toEqual(['OLD-1: A Person → stock']);
+    expect(db.bySerial('OLD-1')).toMatchObject({ status: 'available', assigned_to: null });
+  });
+
+  it('retires a laptop the sheet marks as damaged', async () => {
+    const { db, result } = await run(
+      [row('OLD-1', 'A Person', { email: 'a@x.com', issued: '07/12/2026', comments: 'Broken - scrapped' })],
+      [held('OLD-1', 1, '2023-01-10')],
+    );
+
+    expect(result.updated).toEqual(['OLD-1: A Person → retired']);
+    expect(db.assetActions.retire).toHaveBeenCalledWith(db.bySerial('OLD-1').id, expect.any(String), true, { id: 1 }, expect.objectContaining({ client: expect.anything() }));
+  });
+
+  it('keeps a newer assignment made in the app', async () => {
+    const { db, result } = await run(
+      [row('OLD-1', 'B Person', { email: 'b@x.com', issued: '01/06/2026' })],
+      [held('OLD-1', 1, '2026-11-01')],
+    );
+
+    expect(db.assetActions.assign).not.toHaveBeenCalled();
+    expect(result.updated).toEqual([]);
+    expect(result.warnings).toEqual([expect.stringContaining("the app's assignment on 2026-11-01 is newer than the sheet's 2026-06-01")]);
+  });
+
+  it('does not hand back a laptop the app took back into stock after the sheet date', async () => {
+    const { db, result } = await run(
+      [row('OLD-1', 'A Person', { email: 'a@x.com', issued: '07/12/2026' })],
+      [{ serial_number: 'OLD-1', status: 'available', last_released_on: '2026-12-20' }],
+    );
+
+    expect(db.assetActions.assign).not.toHaveBeenCalled();
+    expect(result.warnings).toEqual([expect.stringContaining("the app's return on 2026-12-20 is newer than the sheet's 2026-12-07")]);
+  });
+
+  it('needs a date before it moves an asset away from its holder in the app', async () => {
+    const { db, result } = await run(
+      [row('OLD-1', 'B Person', { email: 'b@x.com' }), row('OLD-2', 'In-Stock Office')],
+      [held('OLD-1', 1, '2023-01-10'), held('OLD-2', 1, '2023-01-10')],
+    );
+
+    expect(db.assetActions.assign).not.toHaveBeenCalled();
+    expect(db.assetActions.return).not.toHaveBeenCalled();
+    expect(result.warnings).toEqual([
+      expect.stringContaining('add the Date of Issue to apply it'),
+      expect.stringContaining('add a Return Date or Date of Issue to apply it'),
+    ]);
+  });
+
+  it('leaves retired assets and unknown holders alone, with a warning', async () => {
+    const { db, result } = await run(
+      [row('OLD-1', 'B Person', { email: 'b@x.com', issued: '07/12/2026' }), row('OLD-2', 'Nobody Known', { issued: '07/12/2026' })],
+      [{ serial_number: 'OLD-1', status: 'retired' }, held('OLD-2', 1, '2023-01-10')],
+    );
+
+    expect(db.assetActions.assign).not.toHaveBeenCalled();
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([
+      expect.stringContaining('it is retired in the app'),
+      'Employee not found: Nobody Known (Laptops, serial OLD-2); left as A Person',
+    ]);
+    expect(result.unchanged).toBe(2);
+  });
+
+  it('creates an adaptor added to the sheet for a laptop already in inventory, with its holder', async () => {
+    const { db, result } = await run(
+      [row('OLD-1', 'A Person', { email: 'a@x.com', issued: '07/12/2026', adaptor: 'ADP-NEW' })],
+      [held('OLD-1', 1, '2023-01-10')],
+    );
+
+    expect(result.imported).toBe(1);
+    expect(db.bySerial('ADP-NEW')).toMatchObject({ parent_id: db.bySerial('OLD-1').id, status: 'in-use', assigned_to: 1 });
+  });
+});
+
+describe('Excel import: who holds an item', () => {
+  const HEADERS = ['Issued To', 'Email', 'Brand', 'Model', 'Serial Number'];
+  const twins = [
+    { id: 1, name: 'Shubham Singh', email: 'shubham.one@x.com', deleted_at: null },
+    { id: 2, name: 'Shubham Singh', email: 'shubham.two@x.com', deleted_at: null },
+    { id: 3, name: 'Prashant Mishra', email: 'prashant@x.com', deleted_at: null },
+  ];
+  const importRows = async (rows) => {
+    const db = testDb({ employees: twins });
+    const filePath = await writeWorkbook({ Headphones: [HEADERS, ...rows] });
+    const result = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies);
+    return { db, result };
+  };
+
+  it('matches the Email column before the name, so same-name and misspelt holders resolve', async () => {
+    const { db, result } = await importRows([
+      { 'Issued To': 'Shubham Singh', Email: 'Shubham.Two@x.com', Brand: 'Boat', Model: 'A', 'Serial Number': 'H-1' },
+      { 'Issued To': 'Prashnat Mishra', Email: 'prashant@x.com', Brand: 'Boat', Model: 'B', 'Serial Number': 'H-2' },
+    ]);
+
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([]);
+    expect(db.bySerial('H-1')).toMatchObject({ assigned_to: 2, status: 'in-use' });
+    expect(db.bySerial('H-2')).toMatchObject({ assigned_to: 3, status: 'in-use' });
+  });
+
+  it('falls back to the name when the email is missing or unknown, and asks for an email when the name is shared', async () => {
+    const { db, result } = await importRows([
+      { 'Issued To': 'Prashant Mishra', Email: { formula: 'VLOOKUP(A2,X,2,0)', result: { error: '#N/A' } }, Brand: 'Boat', Model: 'A', 'Serial Number': 'H-1' },
+      { 'Issued To': 'Shubham Singh', Email: 'old.address@x.com', Brand: 'Boat', Model: 'B', 'Serial Number': 'H-2' },
+    ]);
+
+    expect(db.bySerial('H-1')).toMatchObject({ assigned_to: 3 });
+    expect(result.errors).toEqual([expect.objectContaining({
+      serial: 'H-2', messages: [expect.stringContaining('matches more than one active employee and Email old.address@x.com matches none')],
+    })]);
+  });
+
+  it('treats "In-Stock Office" and similar as stock, not as a person', async () => {
+    const { db, result } = await importRows([
+      { 'Issued To': 'In-Stock Office', Brand: 'Boat', Model: 'A', 'Serial Number': 'H-1' },
+      { 'Issued To': 'Stock', Brand: 'Boat', Model: 'B', 'Serial Number': 'H-2' },
+    ]);
+
+    expect(result.warnings).toEqual([]);
+    expect(db.bySerial('H-1')).toMatchObject({ status: 'available', assigned_to: null });
+    expect(db.bySerial('H-2')).toMatchObject({ status: 'available', assigned_to: null });
+  });
+});
+
 describe('Excel import: header mapping', () => {
   it('maps reordered, extra and legacy-spelled columns by header name', async () => {
     const laptopHeaders = ['Notes For Me', 'Serial Number', 'Vender Name', 'Model', 'Issued To', 'Brand', 'Purchase Price', 'Date of Invoice'];
@@ -403,9 +577,10 @@ describe('Excel import: rows', () => {
     expect(result.imported).toBe(3);
     expect(result.skipped).toEqual([
       'Row missing serial (Laptops sheet, row 2)',
-      'Duplicate serial: LAP-DUP',
-      'Duplicate serial: ADAPTOR-DUP',
+      'Adaptor S/N ADAPTOR-DUP of laptop LAP-EXISTING-ADAPTOR is already in inventory; not added again',
     ]);
+    // LAP-DUP is already in inventory and matches the sheet.
+    expect(result.unchanged).toBe(1);
     expect(db.state.assets.map((asset) => asset.serial_number)).toEqual(
       expect.arrayContaining(['LAP-NEW', 'ADAPTOR-NEW', 'LAP-EXISTING-ADAPTOR']),
     );
@@ -581,7 +756,8 @@ describe('Excel import: generated serials', () => {
     expect(first.generatedSerials).toBe(2);
     expect(new Set(serials).size).toBe(2);
     expect(again.imported).toBe(0);
-    expect(again.skipped).toEqual(serials.map((serial) => `Duplicate serial: ${serial}`));
+    expect(again.skipped).toEqual([]);
+    expect(again.unchanged).toBe(serials.length);
   });
 });
 
@@ -767,6 +943,8 @@ describe('Excel export → import round trip', () => {
     // Importing the same export again changes nothing.
     const again = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies);
     expect(again.imported).toBe(0);
-    expect(again.skipped).toHaveLength(exportedRows.length);
+    expect(again.skipped).toEqual([]);
+    expect(again.updated).toEqual([]);
+    expect(again.unchanged).toBe(exportedRows.length);
   });
 });
