@@ -58,7 +58,30 @@ const logEvent = async (assetId, eventType, actorUser = null, employeeId = null,
   return result.rows[0].id;
 };
 
+// Many events in few round trips, for bulk work such as imports: one
+// multi-row INSERT per chunk, in the order given. Each event is
+// { assetId, eventType, employeeId, note }.
+const HISTORY_INSERT_CHUNK = 1000; // 6 parameters each, well under Postgres's 65,535
+const logEvents = async (events, actorUser = null, client = pool) => {
+  const actorId = actorUser?.id || null;
+  const actorName = actorUser?.name || actorUser?.email || 'System';
+  for (let start = 0; start < events.length; start += HISTORY_INSERT_CHUNK) {
+    const chunk = events.slice(start, start + HISTORY_INSERT_CHUNK);
+    const params = [];
+    const values = chunk.map((event) => {
+      params.push(event.assetId, event.eventType, actorName, actorId, event.employeeId ?? null, event.note ?? null);
+      const p = params.length - 5;
+      return `($${p}, $${p + 1}, $${p + 2}, $${p + 3}, $${p + 4}, $${p + 5}, NOW())`;
+    });
+    await client.query(`
+      INSERT INTO asset_history (asset_id, event_type, performed_by, actor_id, employee_id, note, event_at)
+      VALUES ${values.join(', ')}
+    `, params);
+  }
+};
+
 module.exports = {
+  logEvents,
   getRecentHistory,
   getAssetHistory,
   logEvent,

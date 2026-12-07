@@ -29,7 +29,7 @@ describe('assetsApi', () => {
     expect(api.post).toHaveBeenCalledWith(
       '/assets/import',
       expect.any(FormData),
-      { timeout: 120000 },
+      { timeout: 300000 },
     );
   });
 
