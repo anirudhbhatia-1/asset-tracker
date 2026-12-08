@@ -18,6 +18,7 @@ const LOADERS = {
   '/tickets': () => import('../pages/Tickets'),
   '/onboarding': () => import('../pages/Onboarding'),
   '/offboarding': () => import('../pages/Offboarding'),
+  '/audits': () => import('../pages/AssetAudits'),
   '/profile': () => import('../pages/ProfilePage'),
 };
 

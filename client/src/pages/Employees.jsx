@@ -10,6 +10,7 @@ import RoleManagementModal from '../components/forms/RoleManagementModal';
 import EditEmployeeModal from '../components/forms/EditEmployeeModal';
 import BulkAssignModal from '../components/forms/BulkAssignModal';
 import StartOffboardingModal from '../components/offboarding/StartOffboardingModal';
+import StartAuditModal from '../components/audits/StartAuditModal';
 import { useOffboarding } from '../hooks/useOffboarding';
 import { formatDate, formatDateTime } from '../utils/formatters';
 import RoleManagementPanel from '../components/dashboard/RoleManagementPanel';
@@ -18,7 +19,7 @@ import Pill from '../components/ui/Pill';
 import { controlClass } from '../components/ui/fieldStyles';
 import EmptyState from '../components/ui/EmptyState';
 import PageHeader from '../components/ui/PageHeader';
-import { Users, Search, UserPlus, RefreshCw, Archive, Filter, CheckCircle2, XCircle, ShieldCheck, Package, KeyRound, UserX, UserMinus, LogOut, Home, Shuffle, MapPin, Pencil, Lock, LockOpen } from 'lucide-react';
+import { Users, Search, UserPlus, RefreshCw, Archive, Filter, CheckCircle2, XCircle, ShieldCheck, Package, KeyRound, UserX, UserMinus, LogOut, Home, Shuffle, MapPin, Pencil, Lock, LockOpen, ClipboardCheck, History } from 'lucide-react';
 import { onActivateKey } from '../utils/a11y';
 import { WORK_MODES, matchesWorkModeFilter } from '../utils/workMode';
 import { getInitials } from '../utils/initials';
@@ -58,6 +59,8 @@ export default function Employees() {
   const actorIsDirector = Boolean(user?.isDirector || user?.role === 'director');
   const mayManage = (emp) => actorIsDirector || !isDirectorEmployee(emp);
   const canReadOffboarding = hasPermission('offboarding:read');
+  const canReadAudits = hasPermission('asset_audits:read');
+  const canPerformAudits = hasPermission('asset_audits:perform');
   const navigate = useNavigate();
   const { createRequest: createOffboarding } = useOffboarding();
   const { employees, loading, refreshing, error, refresh, addEmployee, updateEmployee, changeRole, grantAccess, grantGoogleAccess, changeRoleInline, resetPassword, revokeAccess, unlockSignIn } = useEmployees();
@@ -78,6 +81,7 @@ export default function Employees() {
   const [accessAction, setAccessAction] = useState(null);
   // Employee whose exit is being started from their row.
   const [offboardTarget, setOffboardTarget] = useState(null);
+  const [auditTarget, setAuditTarget] = useState(null);
 
   useEffect(() => {
     if (!canManageRoles && activeTab === 'roles') setActiveTab('directory');
@@ -239,6 +243,20 @@ export default function Employees() {
         iconClassName: 'text-warning',
         // Errors are reported by the hook's toast.
         onSelect: () => { unlockSignIn(emp.id).catch(() => {}); },
+      },
+      canPerformAudits && !emp.deletedAt && !isSelf && {
+        key: 'audit',
+        label: 'Audit assets',
+        ariaLabel: `Start an asset audit for ${emp.name}`,
+        icon: ClipboardCheck,
+        onSelect: withFocus(() => setAuditTarget(emp)),
+      },
+      canReadAudits && {
+        key: 'audit-history',
+        label: 'Audit history',
+        ariaLabel: `Asset audit history for ${emp.name}`,
+        icon: History,
+        onSelect: () => navigate(`/audits?employee=${emp.id}`),
       },
       canStartOffboarding && !emp.offboarding && !emp.deletedAt && !isSelf && mayManage(emp) && {
         key: 'offboard',
@@ -696,6 +714,14 @@ export default function Employees() {
         onClose={() => { restoreFocus(); setAccessAction(null); }}
         onResetPassword={resetPassword}
         onRevokeAccess={revokeAccess}
+      />
+
+      <StartAuditModal
+        isOpen={!!auditTarget}
+        onClose={() => { restoreFocus(); setAuditTarget(null); }}
+        preselectedEmployee={auditTarget}
+        onStarted={(audit) => { if (audit?.id) navigate(`/audits?audit=${audit.id}`); }}
+        onOpenExisting={canReadAudits ? (auditId) => navigate(`/audits?audit=${auditId}`) : undefined}
       />
 
       <StartOffboardingModal

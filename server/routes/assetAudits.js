@@ -1,0 +1,141 @@
+const express = require('express');
+const { body, query } = require('express-validator');
+const validateRequest = require('../middleware/validateRequest');
+const { validateSession, requirePermission } = require('../middleware/validateSession');
+const assetAuditService = require('../services/assetAuditService');
+const { parsePagination } = require('../utils/pagination');
+
+const router = express.Router();
+
+router.use(validateSession);
+
+const requireNumericParam = (req, res, next, value, name) => (
+  /^[1-9]\d{0,9}$/.test(value)
+    ? next()
+    : res.status(400).json({ error: true, message: `${name} must be a positive integer`, code: 400 })
+);
+router.param('id', requireNumericParam);
+router.param('itemId', requireNumericParam);
+
+const remarkField = (field, max = 2000) => body(field).optional({ nullable: true }).isString()
+  .isLength({ max }).withMessage(`${field} must be at most ${max} characters`);
+
+// GET /api/asset-audits?status=in_progress|completed|cancelled&employeeId=&limit=&offset=
+router.get('/', [
+  requirePermission('asset_audits:read'),
+  (req, res, next) => {
+    const repeated = Object.keys(req.query).filter((key) => Array.isArray(req.query[key]));
+    if (repeated.length > 0) {
+      return res.status(400).json({ error: true, message: `Filter given more than once: ${repeated.join(', ')}`, code: 400 });
+    }
+    return next();
+  },
+  query('status').optional().isIn(assetAuditService.STATUSES),
+  query('employeeId').optional().isInt({ min: 1 }),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    const page = parsePagination(req.query);
+    const filters = { status: req.query.status, employeeId: req.query.employeeId };
+    if (page) {
+      const { rows, total } = await assetAuditService.listAudits(filters, page);
+      return res.status(200).json({ data: rows, total, limit: page.limit, offset: page.offset, message: 'OK' });
+    }
+    const audits = await assetAuditService.listAudits(filters);
+    res.status(200).json({ data: audits, total: audits.length, message: 'OK' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/asset-audits/:id — the audit with its checklist and timeline
+router.get('/:id', requirePermission('asset_audits:read'), async (req, res, next) => {
+  try {
+    const audit = await assetAuditService.getAuditById(Number(req.params.id));
+    if (!audit) return res.status(404).json({ error: true, message: 'Audit not found', code: 404 });
+    res.status(200).json({ data: audit, message: 'OK' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/asset-audits — start auditing an employee's items
+router.post('/', [
+  requirePermission('asset_audits:perform'),
+  body('employeeId').isInt({ min: 1 }).withMessage('Choose an employee'),
+  remarkField('note', 1000),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    const audit = await assetAuditService.startAudit(req.user, {
+      employeeId: Number(req.body.employeeId),
+      note: req.body.note,
+    });
+    res.status(201).json({ data: audit, message: 'Audit started' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PATCH /api/asset-audits/:id/items/:itemId — record a finding for one item
+router.patch('/:id/items/:itemId', [
+  requirePermission('asset_audits:perform'),
+  body('result').isIn(assetAuditService.RESULTS).withMessage('result must be verified, damaged or missing'),
+  remarkField('remarks', 1000),
+  body('foundQuantity').optional({ nullable: true }).isInt({ min: 0 }).withMessage('foundQuantity must be 0 or more'),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    const audit = await assetAuditService.checkItem(
+      Number(req.params.id), Number(req.params.itemId), req.body, req.user
+    );
+    res.status(200).json({ data: audit, message: 'Item checked' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/asset-audits/:id/remarks — add a remark to the timeline
+router.post('/:id/remarks', [
+  requirePermission('asset_audits:perform'),
+  body('note').isString().withMessage('Write a remark first').bail()
+    .trim().isLength({ min: 1, max: 2000 }).withMessage('A remark is 1 to 2000 characters'),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    const audit = await assetAuditService.addRemark(Number(req.params.id), req.body, req.user);
+    res.status(201).json({ data: audit, message: 'Remark added' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/asset-audits/:id/complete — close with an overall remark
+router.post('/:id/complete', [
+  requirePermission('asset_audits:perform'),
+  remarkField('remarks'),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    const audit = await assetAuditService.completeAudit(Number(req.params.id), req.body, req.user);
+    res.status(200).json({ data: audit, message: 'Audit completed' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/asset-audits/:id/cancel
+router.post('/:id/cancel', [
+  requirePermission('asset_audits:perform'),
+  remarkField('reason', 1000),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    const audit = await assetAuditService.cancelAudit(Number(req.params.id), req.body, req.user);
+    res.status(200).json({ data: audit, message: 'Audit cancelled' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+module.exports = router;

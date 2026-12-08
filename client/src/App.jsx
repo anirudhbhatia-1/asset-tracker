@@ -21,6 +21,7 @@ const Tickets = lazy(() => import('./pages/Tickets'));
 const DirectorDashboard = lazy(() => import('./pages/DirectorDashboard'));
 const Onboarding = lazy(() => import('./pages/Onboarding'));
 const Offboarding = lazy(() => import('./pages/Offboarding'));
+const AssetAudits = lazy(() => import('./pages/AssetAudits'));
 const HrDashboard = lazy(() => import('./pages/HrDashboard'));
 const EmployeeDashboard = lazy(() => import('./pages/EmployeeDashboard'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
@@ -148,6 +149,10 @@ const App = () => {
 
                   <Route element={<ProtectedRoute requiredPermission="offboarding:read" />}>
                     <Route path="offboarding" element={<Offboarding />} />
+                  </Route>
+
+                  <Route element={<ProtectedRoute requiredPermission="asset_audits:read" />}>
+                    <Route path="audits" element={<AssetAudits />} />
                   </Route>
 
                   {/* Catch-all Route for 404s (signed-out users are sent to

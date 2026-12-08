@@ -12,6 +12,7 @@ const DEFAULT_ROLE_PERMISSIONS = {
     'employees:read', 'employees:create', 'employees:manage', 'employees:delete', 'employees:grant-access', 'employees:assign-assets',
     'onboarding:read', 'onboarding:create', 'onboarding:update', 'onboarding:fulfill',
     'offboarding:read', 'offboarding:create', 'offboarding:update', 'offboarding:collect',
+    'asset_audits:read', 'asset_audits:perform',
     'tickets:read', 'tickets:create', 'tickets:update', 'tickets:resolve',
     'locations:read', 'locations:manage',
     'scanner:read', 'settings:read', 'settings:manage'
@@ -67,6 +68,9 @@ const PERMISSION_DEPENDENCIES = {
   'offboarding:create': ['offboarding:read', 'employees:read'],
   'offboarding:update': ['offboarding:read'],
   'offboarding:collect': ['offboarding:read'],
+  // Audits are started from the Employees page and show what people hold.
+  'asset_audits:read': ['employees:read'],
+  'asset_audits:perform': ['asset_audits:read', 'employees:read'],
   'tickets:create': ['tickets:read'],
   'tickets:update': ['tickets:read'],
   'tickets:resolve': ['tickets:read'],
