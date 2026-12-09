@@ -695,12 +695,13 @@ describe('Excel import: export-format Status, Category and Location', () => {
 
     const result = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies);
 
-    expect(result.errors).toEqual([]);
+    // A blank Status is not guessed in this layout.
+    expect(result.errors).toEqual([expect.objectContaining({ serial: 'S-BLANK', messages: [expect.stringContaining('Status is empty')] })]);
     expect(db.bySerial('S-INUSE')).toMatchObject({ status: 'in-use', assigned_to: 1, category_id: 3 });
     expect(db.bySerial('S-AVAIL')).toMatchObject({ status: 'available', location: 'Mumbai', category_id: 2 });
     expect(db.bySerial('S-RETIRED')).toMatchObject({ status: 'retired' });
     expect(db.bySerial('S-ASSIGNED')).toMatchObject({ status: 'in-use', assigned_to: 2 });
-    expect(db.bySerial('S-BLANK')).toMatchObject({ status: 'available' });
+    expect(db.bySerial('S-BLANK')).toBeUndefined();
     expect(result.categoriesCreated).toEqual([]);
   });
 
@@ -727,6 +728,86 @@ describe('Excel import: export-format Status, Category and Location', () => {
     expect(messages['S-LOC']).toContain('Location "Pune" does not exist');
     expect(messages['S-NOHOLDER']).toContain('Status in-use needs Issued To Email');
     expect(result.categoriesCreated).toEqual([]);
+  });
+});
+
+describe('Excel import: template consistency rules', () => {
+  const HEADERS = ['Serial Number', 'Status', 'Issued To Email', 'Date of Issue', 'Return Date', 'Hardware Type', 'Comments', 'Category', 'Location'];
+  const row = (values) => ({ 'Hardware Type': 'Wireless Mouse', Category: 'keyboard & mouse', ...values });
+
+  it('records a return by an employee when the row names them with a Return Date', async () => {
+    const filePath = await writeWorkbook({
+      'Keyboard Mouse': [HEADERS,
+        row({ 'Serial Number': 'M-RET', Status: 'available', 'Issued To Email': 'a@x.com', 'Date of Issue': '2026-11-01', 'Return Date': '2026-12-03' }),
+      ],
+    });
+    const db = testDb();
+
+    const result = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies);
+
+    expect(result.errors).toEqual([]);
+    expect(result.legacyFormat).toBe(false);
+    const mouse = db.bySerial('M-RET');
+    expect(mouse).toMatchObject({ status: 'available', assigned_to: null, return_date: '2026-12-03' });
+    expect(db.state.history.filter((event) => event.assetId === mouse.id).map((event) => `${event.eventType}:${event.employeeId}`))
+      .toEqual(['created:null', 'assigned:1', 'returned:1']);
+  });
+
+  it('rejects rows whose status, holder and dates contradict each other', async () => {
+    const filePath = await writeWorkbook({
+      'Keyboard Mouse': [HEADERS,
+        row({ 'Serial Number': 'M-NODATE', Status: 'available', 'Issued To Email': 'a@x.com' }),
+        row({ 'Serial Number': 'M-NA', Status: 'in-use', 'Issued To Email': '#N/A', 'Date of Issue': '2026-11-01' }),
+        row({ 'Serial Number': 'M-BACKWARDS', Status: 'available', 'Issued To Email': 'a@x.com', 'Date of Issue': '2026-11-01', 'Return Date': '2026-10-01' }),
+        row({ 'Serial Number': 'M-INUSE-RET', Status: 'in-use', 'Issued To Email': 'a@x.com', 'Date of Issue': '2026-11-01', 'Return Date': '2026-11-20' }),
+        row({ 'Serial Number': 'M-FUTURE', Status: 'in-use', 'Issued To Email': 'a@x.com', 'Date of Issue': '2099-01-01' }),
+        row({ 'Serial Number': 'M-NOCAT', Status: 'available', 'Hardware Type': '', Category: '' }),
+        row({ 'Serial Number': 'M-OK', Status: 'in-use', 'Issued To Email': 'a@x.com', 'Date of Issue': '2026-11-01', 'Return Date': '2026-01-05' }),
+      ],
+    });
+    const db = testDb();
+
+    const result = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies);
+
+    const messages = Object.fromEntries(result.errors.map((error) => [error.serial, error.messages.join(' | ')]));
+    expect(messages['M-NODATE']).toContain('If a@x.com gave it back, fill Return Date');
+    expect(messages['M-NA']).toContain('"#N/A" is not an email address');
+    expect(messages['M-BACKWARDS']).toContain('Return Date 2026-10-01 is before Date of Issue 2026-11-01');
+    expect(messages['M-INUSE-RET']).toContain('Status is in-use but Return Date is 2026-11-20');
+    expect(messages['M-FUTURE']).toContain('Date of Issue 2099-01-01 is in the future');
+    expect(messages['M-NOCAT']).toContain('Category is empty');
+    // An older return followed by a new issue is fine.
+    expect(Object.keys(messages)).not.toContain('M-OK');
+    expect(db.bySerial('M-OK')).toMatchObject({ status: 'in-use', assigned_to: 1 });
+  });
+
+  it('warns about an in-use row whose comments mention a return', async () => {
+    const filePath = await writeWorkbook({
+      'Keyboard Mouse': [HEADERS,
+        row({ 'Serial Number': 'M-NOTE', Status: 'in-use', 'Issued To Email': 'a@x.com', 'Date of Issue': '2026-11-01', Comments: 'Returned on 3 Dec' }),
+      ],
+    });
+    const db = testDb();
+
+    const result = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies);
+
+    expect(result.errors).toEqual([]);
+    expect(result.warnings).toEqual([expect.stringContaining('Comments say "Returned on 3 Dec" but Status is in-use')]);
+  });
+
+  it('flags old free-text sheets and in-stock rows whose return is only a comment', async () => {
+    const filePath = await writeWorkbook({
+      'Keyboard Mouse': [['Issued To', 'Hardware Type', 'Brand', 'Serial Number', 'Comments'],
+        { 'Issued To': 'In-Stock Office', 'Hardware Type': 'Wireless Mouse', Brand: 'Lenovo', 'Serial Number': 'M-LEGACY', Comments: 'Return By Karan Jain - 03-12-26' },
+      ],
+    });
+    const db = testDb();
+
+    const result = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies);
+
+    expect(result.legacyFormat).toBe(true);
+    expect(db.bySerial('M-LEGACY')).toMatchObject({ status: 'available' });
+    expect(result.warnings).toEqual([expect.stringContaining('The return is not linked to that employee or dated')]);
   });
 });
 

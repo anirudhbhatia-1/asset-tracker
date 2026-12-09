@@ -6,6 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { exportAssetsExcel, getImportErrorMessage, importAssetsExcel } from '../api/assetsApi';
 import useBulkAssetActions from '../hooks/useBulkAssetActions';
 import { downloadBlob, exportFilename } from '../utils/download';
+import { downloadImportTemplate } from '../utils/importTemplate';
 import { focusSelectionAnchor, selectedAssetsOf, setManySelected, toggleSelected } from '../utils/assetSelection';
 import BulkActionBar from '../components/inventory/BulkActionBar';
 import BulkAssignSelectedModal from '../components/inventory/BulkAssignSelectedModal';
@@ -24,7 +25,7 @@ import ImportResultsPanel from '../components/inventory/ImportResultsPanel';
 import BulkItemsView from '../components/stock/BulkItemsView';
 import Button from '../components/ui/Button';
 import SegmentedControl from '../components/ui/SegmentedControl';
-import { Plus, RefreshCw, List, LayoutGrid, Download, Upload, Loader2, SlidersHorizontal, ChevronDown } from 'lucide-react';
+import { Plus, RefreshCw, List, LayoutGrid, Download, Upload, Loader2, SlidersHorizontal, ChevronDown, FileSpreadsheet } from 'lucide-react';
 import { viewFromParams, withViewParam, countActiveFilters, initialViewMode } from '../utils/inventoryView';
 
 // Serialized assets (default) or bulk items kept as a count (?view=bulk).
@@ -384,6 +385,16 @@ export default function Inventory() {
           />
           <button
             type="button"
+            onClick={downloadImportTemplate}
+            className={TOOLBAR_TEXT_BUTTON}
+            title="Download the Excel import template (with dropdowns and examples)"
+            aria-label="Download import template"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Template</span>
+          </button>
+          <button
+            type="button"
             onClick={handleImportClick}
             disabled={importing}
             className={`${TOOLBAR_TEXT_BUTTON} disabled:opacity-50`}
@@ -430,6 +441,7 @@ export default function Inventory() {
           onDismiss={() => setImportResult(null)}
           onConfirm={handleConfirmImport}
           onCancel={handleCancelImport}
+          onDownloadTemplate={downloadImportTemplate}
           confirming={importing}
         />
       )}
@@ -522,7 +534,11 @@ export default function Inventory() {
               </Link>
               {canImportAssets && (
                 <p className="text-xs text-secondary mt-3">
-                  Adding many at once? Use <strong className="text-primary">Bulk upload (CSV)</strong> on the Add Asset page.
+                  Adding many at once? Download the{' '}
+                  <button type="button" onClick={downloadImportTemplate} className="font-medium text-accent hover:underline">
+                    Excel template
+                  </button>
+                  {' '}and use Import Excel, or use <strong className="text-primary">Bulk upload (CSV)</strong> on the Add Asset page.
                 </p>
               )}
             </>

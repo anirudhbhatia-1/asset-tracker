@@ -37,6 +37,10 @@ export const exportAssetsExcel = (ids) =>
     ...(Array.isArray(ids) && ids.length ? { params: { ids: ids.join(',') } } : {}),
   });
 
+// Excel template for Import Excel (dropdowns filled from this app's data).
+export const getImportTemplate = () =>
+  api.get('/assets/import-template', { responseType: 'blob', timeout: 60000 });
+
 // Inventory bulk actions (at most BULK_ACTION_LIMIT ids per call).
 // Assign is all-or-nothing (409 with a message if any asset isn't available).
 export const BULK_ACTION_LIMIT = 200;

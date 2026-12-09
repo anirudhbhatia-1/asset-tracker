@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { Download, FileSpreadsheet, CheckCircle2, AlertTriangle, Upload, RotateCcw } from 'lucide-react';
 import Button from '../ui/Button';
 import { getImportErrorMessage, importAssetsCsv } from '../../api/assetsApi';
+import { downloadImportTemplate } from '../../utils/importTemplate';
 
 const TEMPLATE_URL = '/asset-import-template.csv';
 
@@ -12,7 +13,7 @@ const COLUMN_GUIDE = [
   ['serial_number', 'Unique. Leave empty or write NA if the device has none; a serial is generated from the row. Keep long numeric serials as text: values Excel shows as 2.44516E+17 are rejected.'],
   ['name', 'Optional when brand and model are filled (name becomes "brand model").'],
   ['status', 'available, in-use, retired, or returned (client assets handed back to the client). Empty means in-use when assigned, otherwise available.'],
-  ['assigned_to_email', 'Employee email; the employee must already exist. Only for in-use assets.'],
+  ['assigned_to_email', 'Employee email; the employee must already exist. Only for in-use assets. An item someone gave back is available with this column empty (put "Returned by … on …" in notes). To keep the return on their history, use the Excel template instead.'],
   ['location', 'Must match an office location, e.g. Bangalore, Mumbai, Delhi, Hyderabad.'],
   ['ownership', 'company (default) or client. Filling client_name implies client.'],
   ['cost', 'Purchase price in rupees with up to 2 decimals, e.g. 82950, 1,234.50 or Rs. 500. Negative or unreadable amounts are rejected.'],
@@ -114,6 +115,18 @@ export default function BulkCsvUpload() {
         >
           <Download className="w-4 h-4" /> Download template
         </a>
+      </div>
+
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-accent/30 bg-accent/5 px-4 py-3">
+        <p className="text-sm text-secondary sm:mr-auto">
+          Prefer Excel? The Excel template has dropdowns for status, category, location and employee email,
+          a &ldquo;How to fill&rdquo; sheet with examples, and records returns on the employee&rsquo;s history.
+          Upload it with <strong className="text-primary">Import Excel</strong> on the{' '}
+          <Link to="/inventory" className="text-accent hover:underline">Inventory</Link> page.
+        </p>
+        <Button variant="secondary" size="sm" onClick={downloadImportTemplate} className="shrink-0">
+          <FileSpreadsheet className="w-3.5 h-3.5" /> Excel template
+        </Button>
       </div>
 
       <details className="rounded-xl border border-border bg-base/40 group">

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, AlertTriangle, ChevronDown, ChevronRight, Download, Upload, XCircle } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, ChevronDown, ChevronRight, Download, FileSpreadsheet, Upload, XCircle } from 'lucide-react';
 import Button from '../ui/Button';
 import { buildSkippedRowsCsv, downloadCsv } from '../../utils/csv';
 import { formatImportError, importProblemReasons } from '../../utils/importResults';
@@ -41,7 +41,7 @@ function ProblemList({ title, items, tone, defaultOpen = false }) {
 // Summary of an Excel import. For a dry run (result.dryRun) it shows what
 // would happen and asks for confirmation; after a real import it lists what
 // was done. Errors, skipped rows and warnings can be downloaded as a CSV.
-export default function ImportResultsPanel({ result, onDismiss, onConfirm, onCancel, confirming = false }) {
+export default function ImportResultsPanel({ result, onDismiss, onConfirm, onCancel, onDownloadTemplate, confirming = false }) {
   if (!result) return null;
 
   const skipped = Array.isArray(result.skipped) ? result.skipped : [];
@@ -97,6 +97,21 @@ export default function ImportResultsPanel({ result, onDismiss, onConfirm, onCan
         <Stat label="Serials generated" value={result.generatedSerials ?? 0} />
         <Stat label="Handovers" value={result.handovers ?? 0} />
       </div>
+
+      {onDownloadTemplate && (result.legacyFormat || errors.length > 0) && (
+        <div className="mt-3 flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-accent/30 bg-accent/5 px-3 py-2.5">
+          <p className="text-xs text-secondary sm:mr-auto">
+            {result.legacyFormat
+              ? 'This file uses the old free-text layout, so statuses and returns were guessed from Comments. '
+                + 'Copy the rows into the template (dropdowns for Status, Category, Location and employee email) for an exact import.'
+              : 'Fix the rows below in the template: its dropdowns and "How to fill" sheet prevent most of these errors.'}
+          </p>
+          <Button variant="secondary" size="sm" onClick={onDownloadTemplate} className="shrink-0">
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            Download template
+          </Button>
+        </div>
+      )}
 
       {categoriesCreated.length > 0 && (
         <p className="text-xs text-secondary mt-2">

@@ -213,7 +213,7 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
     'Adaptor S/N','Processor','RAM','HDD','Screen Size','Graphics Card','OS',
     'MS Office','Anti-Virus','Service/Warranty','Purchase Price','Comments',
     'Warranty Last Date','Remaining Days','Warranty Upgrade','Vendor',
-    'Status', ...TRAILING_HEADERS,
+    'Status', ...TRAILING_HEADERS, 'Return Date',
   ]);
   for (const a of assetsFor('Laptops')) {
     laptopSheet.addRow([
@@ -228,7 +228,7 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
       comments(a), exportDate(a.warranty_expiry_date),
       remainingDays(a.warranty_expiry_date),
       a.warranty_upgrade || '', a.vendor || '',
-      a.status, ...trailing(a),
+      a.status, ...trailing(a), exportDate(a.return_date),
     ]);
   }
 
@@ -257,7 +257,7 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
     'Issued To Email','Date of Issue','Hardware Type','Brand','Model',
     'Serial Number','Date of Invoice','Service/Warranty',
     'Purchase Price','Comments','Vendor Name',
-    'Status', ...TRAILING_HEADERS,
+    'Status', ...TRAILING_HEADERS, 'Return Date',
   ]);
   for (const a of assetsFor('Keyboard Mouse')) {
     kbSheet.addRow([
@@ -266,7 +266,7 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
       a.serial_number, exportDate(a.purchase_date),
       a.warranty_plan || '', cost(a),
       comments(a), a.vendor || '',
-      exportStatus(a), ...trailing(a),
+      exportStatus(a), ...trailing(a), exportDate(a.return_date),
     ]);
   }
 
@@ -417,11 +417,15 @@ const parseSheetRow = (excelRow, rowNum, sheetName, layout, lookups, nextSerial)
   const cellOf = (field) => (columns[field] ? excelRow.getCell(columns[field]) : null);
   const raw = (field) => cellOf(field)?.value ?? null;
   const text = (field) => optionalExcelText(raw(field));
+  // Each date column is parsed (and reported) once, however often it is read.
+  const parsedDates = new Map();
   const date = (field) => {
+    if (parsedDates.has(field)) return parsedDates.get(field);
     const parsed = parseImportDate(raw(field));
     if (parsed === undefined) {
       problems.push(`${labels[field]} "${displayValue(raw(field))}" is not a valid date (use DD/MM/YYYY or YYYY-MM-DD, years 1900–2100)`);
     }
+    parsedDates.set(field, parsed ?? null);
     return parsed ?? null;
   };
 
@@ -479,6 +483,53 @@ const parseSheetRow = (excelRow, rowNum, sheetName, layout, lookups, nextSerial)
     lifecycle = parseLifecycleText(statusText) || parseLifecycleText(comments);
   }
 
+  // ── Consistency (AssetTrack layout / template only) ──
+  // The template spells everything out, so contradictions are errors here
+  // rather than guesses: who has it, since when, and when it came back.
+  const notices = [];
+  const issueDate = date('issueDate') ?? (config.assetType === 'client' ? date('receivedOn') : null);
+  const returnDate = date('returnDate');
+  if (strictStatus) {
+    const emailLabel = labels.holderEmail || 'Issued To Email';
+    const returnLabel = labels.returnDate || 'Return Date';
+    const issueLabel = labels.issueDate || 'Date of Issue';
+    if (!statusText) problems.push('Status is empty; choose available, in-use, retired or returned');
+    if (holderEmailText && !holderEmail) {
+      problems.push(`${emailLabel} "${holderEmailText}" is not an email address; pick the employee's email from the list`);
+    }
+    const released = ['available', 'retired', 'returned'].includes(lifecycle);
+    if (released && issuedTo && !returnDate) {
+      problems.push(`Status is ${lifecycle} but ${emailLabel} is filled. If ${issuedTo} gave it back, fill ${returnLabel}; `
+        + `if they still have it, set Status to in-use; if nobody had it, clear ${emailLabel}`);
+    }
+    if (released && returnDate && issueDate && returnDate < issueDate) {
+      problems.push(`${returnLabel} ${returnDate} is before ${issueLabel} ${issueDate}`);
+    }
+    if (lifecycle === 'in-use' && returnDate && (!issueDate || returnDate > issueDate)) {
+      problems.push(`Status is in-use but ${returnLabel} is ${returnDate}. If it came back, set Status to available; `
+        + `if it was issued again later, put that date in ${issueLabel}`);
+    }
+    const latestAllowed = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    for (const [field, value] of [['issueDate', issueDate], ['returnDate', returnDate], ['receivedOn', date('receivedOn')]]) {
+      if (value && value > latestAllowed && labels[field]) problems.push(`${labels[field]} ${value} is in the future`);
+    }
+    if (lifecycle === 'in-use' && issuedTo && holder?.id && !issueDate) {
+      notices.push(`no ${issueLabel}, so the assignment has no date`);
+    }
+    if (lifecycle === 'in-use' && comments && RELEASED_PATTERN.test(comments)) {
+      notices.push(`Comments say "${comments}" but Status is in-use; check whether it was returned`);
+    }
+  } else if (inStock) {
+    // "In-Stock Office" + "Return By Karan Jain - 03-12-26" (in Comments or
+    // Status): the return is only free text, not on that employee's history.
+    const returnNote = [[labels.comments, comments], [labels.status, statusText]]
+      .find(([, value]) => value && /\b(return(ed)?|retuned)\s*by\b/i.test(value));
+    if (returnNote) {
+      notices.push(`in stock, but ${returnNote[0]} says "${returnNote[1]}". The return is not linked to that employee or dated; `
+        + 'in the AssetTrack template put their email in Issued To Email, Status available and the Return Date');
+    }
+  }
+
   // ── Category and location ──
   const categoryText = text('category');
   let category = null;
@@ -489,9 +540,10 @@ const parseSheetRow = (excelRow, rowNum, sheetName, layout, lookups, nextSerial)
     if (!category) {
       problems.push(`Category "${categoryText}" does not exist (available: ${lookups.categoryRows.map((row) => row.name).join(', ')})`);
     }
-  } else if (exportFormat && columns.category) {
-    // Exported with no category: keep it uncategorised rather than guessing.
-    categoryType = null;
+  } else if (exportFormat && columns.category && !config.fixedType && !text('hardwareType')) {
+    // No category and no type to derive one from: guessing the sheet default
+    // would file a monitor under Keyboard & Mouse.
+    problems.push(`Category is empty; choose one from the list${columns.hardwareType ? ` or fill ${labels.hardwareType}` : ''}`);
   } else {
     categoryType = config.fixedType ? config.defaultType : (text('hardwareType') || config.defaultType);
   }
@@ -522,7 +574,7 @@ const parseSheetRow = (excelRow, rowNum, sheetName, layout, lookups, nextSerial)
     vendor: text('vendor'),
     hardwareType: config.fixedType ? null : text('hardwareType'),
     color: text('color'),
-    returnDate: date('returnDate'),
+    returnDate,
     receivedOn,
     clientName: text('clientName'),
     location,
@@ -539,7 +591,7 @@ const parseSheetRow = (excelRow, rowNum, sheetName, layout, lookups, nextSerial)
     categoryType,
     category,
     // Client sheets record the hand-over date as "Received on".
-    issueDate: date('issueDate') ?? (config.assetType === 'client' ? receivedOn : null),
+    issueDate,
     statusText,
     comments,
     strictStatus,
@@ -549,6 +601,7 @@ const parseSheetRow = (excelRow, rowNum, sheetName, layout, lookups, nextSerial)
     assetName: text('name'),
     fields,
     problems,
+    notices,
   };
 
   if (!rawSerial || PLACEHOLDER_PATTERN.test(rawSerial)) {
@@ -669,6 +722,10 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
     updated: [],
     // Assets already in inventory that match the sheet.
     unchanged: 0,
+    // A sheet in the old free-text layout (no Category / Location / Parent
+    // Serial columns): statuses were inferred from Comments. The app then
+    // suggests the template.
+    legacyFormat: sheets.some(({ layout }) => !EXPORT_FORMAT_FIELDS.some((field) => layout.columns[field])),
   };
 
   const lookups = await loadImportLookups(databasePool);
@@ -697,6 +754,9 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
       if (row.problems.length > 0) {
         results.errors.push({ row: rowNum, sheet: sheetName, serial: row.rawSerial || null, messages: row.problems });
         return;
+      }
+      for (const notice of row.notices) {
+        results.warnings.push(`${sheetName} row ${rowNum}${row.rawSerial ? ` (serial ${row.rawSerial})` : ''}: ${notice}`);
       }
       row.order = rows.length;
       rows.push(row);
@@ -822,8 +882,9 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
           if (released && row.issuedTo) {
             const retired = isLast && finalStatus === 'retired';
             const reason = [row.strictStatus ? null : row.statusText, row.comments].filter(Boolean).join(' — ');
+            const on = row.fields.returnDate ? ` on ${row.fields.returnDate}` : '';
             pending.history.push({ assetId, eventType: retired ? 'retired' : 'returned', employeeId: row.employeeId,
-              note: `${retired ? 'Retired' : 'Returned'} by ${holder}${reason ? `: ${reason}` : ''} (from Excel import)` });
+              note: `${retired ? 'Retired' : 'Returned'} by ${holder}${on}${reason ? `: ${reason}` : ''} (from Excel import)` });
           }
         }
       };

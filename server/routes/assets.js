@@ -10,6 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const { exportAssetsToExcel, importAssetsFromExcel } = require('../services/importExportService');
 const { importAssetsFromCsv } = require('../services/csvImportService');
+const { buildAssetImportTemplate } = require('../services/importTemplateService');
 const auditService = require('../services/auditService');
 
 // data.exported / data.imported entries; recorded after the work is done and
@@ -155,6 +156,21 @@ router.get('/export', requirePermission('assets:export'), async (req, res, next)
     });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename=AssetTrack_Export_${new Date().toISOString().substring(0,10)}.xlsx`);
+    await workbook.xlsx.write(res);
+    res.end();
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/assets/import-template — the Excel template for Import Excel,
+// with dropdowns filled from this app's categories, locations and employees.
+router.get('/import-template', requirePermission('assets:import'), async (req, res, next) => {
+  try {
+    const workbook = await buildAssetImportTemplate();
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename=AssetTrack_Import_Template.xlsx');
+    res.setHeader('Cache-Control', 'no-store');
     await workbook.xlsx.write(res);
     res.end();
   } catch (err) {
