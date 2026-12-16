@@ -70,6 +70,17 @@ describe('asset audits', () => {
     expect(audit.timeline[0]).toMatchObject({ type: 'started', actorName: 'Test IT Admin' });
     expect(audit.timeline[0].note).toContain('Quarterly check');
 
+    const candidates = await request(app).get('/api/asset-audits/candidates').set(it).expect(200);
+    const candidate = candidates.body.data.find(row => row.id === person.id);
+    expect(candidate).toEqual({
+      id: person.id, name: person.name, email: person.email, department: null,
+      assetCount: 2, stockCount: 1, openAuditId: audit.id,
+    });
+    expect(candidates.body.data.some(row => row.email === 'itadmin@company.com')).toBe(false);
+    const shortcut = await request(app).get(`/api/asset-audits/candidates?employeeId=${person.id}`).set(it).expect(200);
+    expect(shortcut.body.data).toEqual([candidate]);
+    await request(app).get('/api/asset-audits/candidates?employeeId=invalid').set(it).expect(400);
+
     // One open audit per person.
     const again = await request(app).post('/api/asset-audits').set(it).send({ employeeId: person.id });
     expect(again.status).toBe(409);
@@ -131,6 +142,9 @@ describe('asset audits', () => {
       .send({ result: 'verified' })).status).toBe(409);
     await request(app).post(`/api/asset-audits/${audit.id}/remarks`).set(it)
       .send({ note: 'Phone returned to office next day' }).expect(201);
+
+    const after = await request(app).get(`/api/asset-audits/candidates?employeeId=${person.id}`).set(it).expect(200);
+    expect(after.body.data[0].openAuditId).toBeNull();
 
     // Serial corrections must invalidate old labels without rewriting the audit.
     await pool.query('UPDATE assets SET serial_number = $1 WHERE id = $2', [`FIX-${unique()}`, laptop.id]);
@@ -237,6 +251,7 @@ describe('asset audits', () => {
     const person = await newPerson();
     const employee = await login('employee@company.com');
     expect((await request(app).get('/api/asset-audits').set(employee)).status).toBe(403);
+    await request(app).get('/api/asset-audits/candidates').set(employee).expect(403);
     expect((await request(app).post('/api/asset-audits').set(employee).send({ employeeId: person.id })).status).toBe(403);
 
     const hr = await login('hr@company.com');

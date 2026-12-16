@@ -24,6 +24,7 @@ export default function Modal({
   footer,
   // Extra content beside the title (status pills…).
   headerExtra,
+  fitViewport = false,
 }) {
   const modalRef = useRef(null);
   const titleId = useId();
@@ -69,12 +70,12 @@ export default function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className={`relative w-full ${maxWidth} bg-surface border border-border rounded-2xl shadow-2xl overflow-hidden ${isClosing ? 'animate-scaleDown' : 'animate-scaleUp'} z-10`}
+        className={`relative w-full ${fitViewport ? 'flex flex-col max-h-[calc(100dvh-3rem)] overflow-clip' : 'overflow-hidden'} ${maxWidth} bg-surface border border-border rounded-2xl shadow-2xl ${isClosing ? 'animate-scaleDown' : 'animate-scaleUp'} z-10`}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-6 py-4 border-b border-border/80 bg-surface/90">
+        <div className={`flex items-center justify-between gap-3 border-b border-border/80 bg-surface/90 ${fitViewport ? 'px-4 py-2 sm:px-6 sm:py-4 shrink-0' : 'px-6 py-4'}`}>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
-            <h2 id={titleId} className="text-base font-semibold text-primary">
+            <h2 id={titleId} className="text-base font-semibold text-primary wrap-anywhere">
               {shown.title}
             </h2>
             {shown.headerExtra}
@@ -90,9 +91,9 @@ export default function Modal({
         </div>
 
         {/* Body */}
-        <div className={`p-6 overflow-y-auto overscroll-contain ${shown.footer ? 'max-h-[calc(90dvh-13rem)]' : 'max-h-[calc(90dvh-9rem)]'}`}>{shown.children}</div>
+        <div className={`overflow-y-auto overscroll-contain ${fitViewport ? 'min-h-0 p-4 sm:p-6' : shown.footer ? 'p-6 max-h-[calc(90dvh-13rem)]' : 'p-6 max-h-[calc(90dvh-9rem)]'}`}>{shown.children}</div>
         {shown.footer && (
-          <div className="flex flex-wrap items-center justify-end gap-3 px-6 py-4 border-t border-border bg-base/50">
+          <div className={`flex flex-wrap items-center justify-end border-t border-border bg-base/50 ${fitViewport ? 'gap-2 p-3 sm:px-6 sm:py-4 shrink-0' : 'gap-3 px-6 py-4'}`}>
             {shown.footer}
           </div>
         )}

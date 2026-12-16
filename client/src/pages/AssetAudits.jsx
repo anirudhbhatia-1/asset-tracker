@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ClipboardCheck, AlertCircle, Building2 } from 'lucide-react';
+import { ClipboardCheck, AlertCircle, Search, ChevronRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { assetAuditsApi } from '../api/assetAuditsApi';
 import PageHeader from '../components/ui/PageHeader';
@@ -9,7 +9,8 @@ import EmptyState from '../components/ui/EmptyState';
 import Button from '../components/ui/Button';
 import StartAuditModal from '../components/audits/StartAuditModal';
 import AuditDetailsModal, { AuditStatusPill } from '../components/audits/AuditDetailsModal';
-import { onActivateKey } from '../utils/a11y';
+import { getInitials } from '../utils/initials';
+import { controlClass } from '../components/ui/fieldStyles';
 import { formatDateTime } from '../utils/formatters';
 import { AUDIT_FILTERS, describeAuditProgress, describeFindings } from '../utils/assetAudits';
 
@@ -29,35 +30,38 @@ export default function AssetAudits() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isStartOpen, setIsStartOpen] = useState(false);
-  const [selected, setSelected] = useState(null);
-  const handledDeepLink = useRef(null);
-
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      const data = await assetAuditsApi.getAll({
-        status: filter === 'all' ? undefined : filter,
-        employeeId: employeeFilter || undefined,
-      });
-      setAudits(Array.isArray(data) ? data : []);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Could not load audits');
-    } finally {
-      setLoading(false);
-    }
-  }, [filter, employeeFilter]);
-
-  useEffect(() => { load(); }, [load]);
+  const [search, setSearch] = useState('');
+  const [revision, setRevision] = useState(0);
+  const reload = () => setRevision(n => n + 1);
 
   useEffect(() => {
-    if (!deepLinkId) {
-      handledDeepLink.current = null;
-      return;
-    }
-    if (handledDeepLink.current === deepLinkId) return;
-    handledDeepLink.current = deepLinkId;
-    setSelected({ id: deepLinkId });
-  }, [deepLinkId]);
+    let active = true;
+    assetAuditsApi.getAll({
+      status: filter === 'all' ? undefined : filter,
+      employeeId: employeeFilter || undefined,
+    }).then(data => {
+      if (!active) return;
+      setError(null);
+      setAudits(Array.isArray(data) ? data : []);
+    }).catch(err => {
+      if (active) setError(err.response?.data?.message || 'Could not load audits');
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [filter, employeeFilter, revision]);
+
+  const openStarted = (id, employeeId) => {
+    setFilter('in_progress');
+    setSearch('');
+    setSearchParams(prev => {
+      const next = new URLSearchParams(prev);
+      if (employeeFilter !== String(employeeId)) next.delete('employee');
+      next.set('audit', id);
+      return next;
+    }, { replace: true });
+    reload();
+  };
 
   const setParam = (key, value) => setSearchParams((prev) => {
     const next = new URLSearchParams(prev);
@@ -66,7 +70,6 @@ export default function AssetAudits() {
   }, { replace: true });
 
   const closeDetails = useCallback(() => {
-    setSelected(null);
     setSearchParams((prev) => {
       if (!prev.has('audit')) return prev;
       const next = new URLSearchParams(prev);
@@ -75,6 +78,9 @@ export default function AssetAudits() {
     }, { replace: true });
   }, [setSearchParams]);
 
+  const term = search.trim().toLowerCase();
+  const matches = audits.filter(audit => [audit.employeeName, audit.employeeEmail, audit.employeeDepartment,
+    audit.startedByName, audit.completedByName].join(' ').toLowerCase().includes(term));
   const filteredName = employeeFilter && audits[0]?.employeeName;
 
   return (
@@ -82,7 +88,7 @@ export default function AssetAudits() {
       <PageHeader
         icon={ClipboardCheck}
         title="Asset audits"
-        subtitle="Check what each employee holds, record findings and remarks, and keep a timeline of who audited what and when."
+        subtitle="Check assigned equipment, record findings and print QR labels."
         actions={canPerform && (
           <Button onClick={() => setIsStartOpen(true)}>
             <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
@@ -92,117 +98,93 @@ export default function AssetAudits() {
       />
 
       <div className="flex flex-wrap items-center gap-3">
-        <SegmentedControl label="Filter by status" value={filter} onChange={setFilter} options={AUDIT_FILTERS} />
-        {employeeFilter && (
-          <div className="flex items-center gap-2 text-sm text-secondary">
-            <span>Showing audits of <strong className="text-primary">{filteredName || `employee #${employeeFilter}`}</strong></span>
-            <Button size="sm" variant="ghost" onClick={() => setParam('employee', null)}>Show everyone</Button>
-          </div>
-        )}
+        <SegmentedControl label="Filter by status" value={filter} options={AUDIT_FILTERS}
+          className="max-sm:grid! max-sm:grid-cols-2 max-sm:w-full max-sm:[&>button]:justify-center max-sm:[&>button]:min-h-10"
+          onChange={value => { if (filter !== value) { setLoading(true); setFilter(value); } }} />
+        <div className="relative flex-1 min-w-48">
+          <Search aria-hidden="true" className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-secondary" />
+          <input type="search" value={search} aria-label="Search audits" placeholder="Employee or auditor"
+            className={`${controlClass()} pl-9! bg-surface! h-11`} onChange={e => setSearch(e.target.value)} />
+        </div>
       </div>
-
-      {error && (
-        <div className="bg-error/10 border border-error/20 text-error rounded-lg p-4 flex items-center gap-3">
-          <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
-          <p className="text-sm font-medium">{error}</p>
+      {employeeFilter && (
+        <div className="flex items-center flex-wrap gap-2 text-sm text-secondary">
+          <span>Audits for <strong className="text-primary wrap-anywhere">{filteredName || `employee #${employeeFilter}`}</strong></span>
+          <Button size="sm" variant="ghost" onClick={() => { setLoading(true); setParam('employee', null); }}>Show everyone</Button>
         </div>
       )}
-
-      {!loading && audits.length === 0 && !error ? (
-        <EmptyState
-          icon={ClipboardCheck}
-          title={filter === 'in_progress' ? 'No audits in progress' : 'No audits found'}
-          description={filter === 'in_progress'
-            ? 'Start an audit to check what an employee holds.'
-            : 'Nothing matches this filter.'}
-          actionText={canPerform ? 'Start audit' : undefined}
-          onAction={canPerform ? () => setIsStartOpen(true) : undefined}
-        />
-      ) : (
-        <div className="bg-surface border border-border rounded-xl shadow-sm overflow-hidden">
-          <div className="overflow-x-auto pb-1">
-            <table aria-label="Asset audits" className="w-full text-left text-sm whitespace-nowrap">
-              <thead className="bg-base border-b border-border text-secondary">
-                <tr>
-                  <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">Employee</th>
-                  <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">Items</th>
-                  <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">Audited by</th>
-                  <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">When</th>
-                  <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {loading && audits.length === 0 ? (
-                  [1, 2, 3].map((i) => (
-                    <tr key={i} className="animate-pulse">
-                      {['w-32', 'w-24', 'w-24', 'w-28', 'w-16'].map((width, j) => (
-                        <td key={j} className="px-6 py-4"><div className={`h-4 bg-raised rounded ${width}`} /></td>
-                      ))}
-                    </tr>
-                  ))
-                ) : audits.map((audit) => {
-                  const findings = describeFindings(audit.counts);
-                  return (
-                    <tr
-                      key={audit.id}
-                      onClick={() => setSelected(audit)}
-                      tabIndex={0}
-                      onKeyDown={onActivateKey(() => setSelected(audit))}
-                      className="hover:bg-raised/30 transition-colors cursor-pointer group"
-                    >
-                      <td className="px-6 py-4">
-                        <div className="font-medium text-primary group-hover:text-accent">
-                          {audit.employeeName}
-                          {audit.employeeDeleted && <span className="ml-2 text-xs font-normal text-secondary">(removed)</span>}
-                        </div>
-                        {audit.employeeDepartment && (
-                          <div className="flex items-center gap-1.5 text-xs text-secondary mt-0.5">
-                            <Building2 className="w-3 h-3" aria-hidden="true" />
-                            {audit.employeeDepartment}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="text-primary">{describeAuditProgress(audit.counts)}</div>
-                        {findings && (
-                          <div className={`text-xs mt-0.5 ${audit.counts.missing ? 'text-danger' : audit.counts.damaged ? 'text-warning' : 'text-secondary'}`}>
-                            {findings}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="text-primary">{audit.completedByName || audit.startedByName || '—'}</div>
-                        {audit.completedByName && audit.startedByName && audit.completedByName !== audit.startedByName && (
-                          <div className="text-xs text-secondary">started by {audit.startedByName}</div>
-                        )}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="text-primary">{formatDateTime(audit.completedAt || audit.startedAt)}</div>
-                        <div className="text-xs text-secondary">{audit.completedAt ? 'completed' : 'started'}</div>
-                      </td>
-                      <td className="px-6 py-4"><AuditStatusPill status={audit.status} /></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+      {loading ? (
+        <div role="status" className="space-y-2 text-sm text-secondary">Loading audits…
+          {[1, 2, 3].map(i => <div key={i} className="h-16 rounded-xl bg-raised animate-pulse" />)}
         </div>
+      ) : error ? (
+        <div role="alert" className="bg-error/10 text-error rounded-lg p-4 flex flex-wrap items-center gap-3">
+          <AlertCircle className="size-5 shrink-0" aria-hidden="true" />
+          <p className="text-sm font-medium">{error}</p>
+          <Button variant="secondary" onClick={() => { setLoading(true); reload(); }}>Retry</Button>
+        </div>
+      ) : !matches.length ? (
+        <EmptyState icon={ClipboardCheck}
+          title={term ? 'No matching audits' : filter === 'in_progress' ? 'No audits in progress' : 'No audits found'}
+          description={term ? 'Try a different employee, department or auditor.' : 'No audits match this view.'}
+          actionText={term ? 'Clear search' : filter !== 'all' ? 'View all audits' : undefined}
+          onAction={() => term ? setSearch('') : setFilter('all')} />
+      ) : (
+        <ul aria-label="Asset audits" className="divide-y divide-border rounded-2xl bg-surface border border-border shadow-sm overflow-hidden">
+          {matches.map(audit => {
+            const { counts } = audit;
+            const findings = describeFindings(counts);
+            const cancelled = audit.status === 'cancelled';
+            return (
+              <li key={audit.id}>
+                <button type="button" onClick={() => setParam('audit', audit.id)}
+                  className="group w-full cursor-pointer text-left flex items-center gap-3 p-4 sm:p-5 hover:bg-raised focus-visible:-outline-offset-2">
+                  <span aria-hidden="true" className="hidden sm:grid place-items-center shrink-0 size-10 bg-accent/10 text-accent rounded-full font-semibold text-sm">
+                    {getInitials(audit.employeeName)}
+                  </span>
+                  <span className="flex-1 min-w-0 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 lg:grid-cols-[1.3fr_1fr_1fr_7rem] text-sm">
+                    <span className="min-w-0 wrap-anywhere">
+                      <span className="block font-semibold group-hover:text-accent">{audit.employeeName}{audit.employeeDeleted && ' (removed)'}</span>
+                      <span className="block text-secondary text-xs mt-1">{audit.employeeDepartment}</span>
+                      {audit.employeeEmail && <span className="block text-secondary text-xs mt-0.5">{audit.employeeEmail}</span>}
+                    </span>
+                    <span className="justify-self-end max-sm:self-start lg:order-last"><AuditStatusPill status={audit.status} /></span>
+                    <span className="max-lg:col-span-2 text-xs tabular-nums">
+                      <span className="font-medium">{describeAuditProgress(counts)}</span>
+                      {counts.total > 0 && !cancelled && (
+                        <span className="block mt-1.5 h-1.5 bg-border rounded-full overflow-hidden">
+                          <span className={`block h-full ${counts.pending ? 'bg-accent' : 'bg-success'}`}
+                            style={{ width: `${100 * (counts.total - counts.pending) / counts.total}%` }} />
+                        </span>
+                      )}
+                      {findings && <span className="block mt-1 text-secondary">{findings}</span>}
+                    </span>
+                    <span className="max-lg:col-span-2 text-xs text-secondary wrap-anywhere">
+                      <span className="block">{audit.completedAt ? 'Completed' : 'Started'} by {audit.completedByName || audit.startedByName || 'Unknown'} </span>
+                      <span className="block mt-1">{formatDateTime(audit.completedAt || audit.startedAt)}</span>
+                    </span>
+                  </span>
+                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-secondary group-hover:text-accent" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       <StartAuditModal
         isOpen={isStartOpen}
         onClose={() => setIsStartOpen(false)}
-        onStarted={(audit) => { load(); setSelected(audit); }}
-        onOpenExisting={(id) => setSelected({ id })}
+        onStarted={audit => openStarted(audit.id, audit.employeeId)}
+        onOpenExisting={openStarted}
       />
 
       <AuditDetailsModal
-        key={selected?.id ?? 'closed'}
-        isOpen={!!selected}
-        audit={selected}
+        key={deepLinkId ?? 'closed'}
+        isOpen={!!deepLinkId}
+        audit={deepLinkId ? { id: deepLinkId } : null}
         onClose={closeDetails}
-        onChanged={load}
+        onChanged={reload}
       />
     </div>
   );

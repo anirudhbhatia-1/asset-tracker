@@ -260,6 +260,26 @@ const getAuditById = async (id) => {
   return { ...mapAudit(rows[0]), items: items.map(mapItem), timeline: events.map(mapEvent) };
 };
 
+// One entry per eligible employee. Count checklist lines, not bulk units.
+// Aggregate separately so employees with both types don't multiply either count.
+const listAuditCandidates = async (actorId, employeeId) => {
+  const { rows } = await pool.query(`
+    SELECT e.id, e.name, e.email, e.department, au.id AS "openAuditId",
+           COALESCE(a.n, 0) AS "assetCount", COALESCE(s.n, 0) AS "stockCount"
+    FROM employees e
+    LEFT JOIN asset_audits au ON au.employee_id = e.id AND au.status = 'in_progress'
+    LEFT JOIN (
+      SELECT assigned_to, COUNT(*)::int AS n FROM assets
+      WHERE status = 'in-use' GROUP BY assigned_to
+    ) a ON a.assigned_to = e.id
+    LEFT JOIN (
+      SELECT employee_id, COUNT(*)::int AS n FROM stock_holdings GROUP BY employee_id
+    ) s ON s.employee_id = e.id
+    WHERE e.deleted_at IS NULL AND e.id <> $1 AND ($2::int IS NULL OR e.id = $2)
+    ORDER BY LOWER(e.name), LOWER(e.email), e.id`, [actorId, employeeId ?? null]);
+  return rows;
+};
+
 /**
  * Starts an audit of what the employee holds right now: every in-use asset
  * assigned to them and every bulk item they hold. An employee who holds
@@ -427,6 +447,7 @@ module.exports = {
   RESULTS,
   STATUSES,
   listAudits,
+  listAuditCandidates,
   getAuditById,
   startAudit,
   checkItem,

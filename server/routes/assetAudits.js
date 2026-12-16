@@ -48,6 +48,19 @@ router.get('/', [
   }
 });
 
+router.get('/candidates', [
+  requirePermission('asset_audits:perform'),
+  query('employeeId').optional().isString().isInt({ min: 1, max: 2147483647 }),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    const data = await assetAuditService.listAuditCandidates(req.user.id, req.query.employeeId);
+    res.json({ data });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/asset-audits/:id — the audit with its checklist and timeline
 router.get('/:id', requirePermission('asset_audits:read'), async (req, res, next) => {
   try {
