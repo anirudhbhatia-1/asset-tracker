@@ -77,7 +77,7 @@ function Widget({ title, icon: Icon, to, linkLabel, loading, error, onRetry, chi
       />
       <CardBody>
         {loading ? (
-          <div className="grid grid-cols-3 gap-3 animate-pulse">
+          <div className="grid grid-cols-3 divide-x divide-border animate-pulse">
             {[0, 1, 2].map((i) => <div key={i} className="h-12 rounded-lg bg-raised" />)}
           </div>
         ) : error ? (
@@ -99,9 +99,9 @@ function Widget({ title, icon: Icon, to, linkLabel, loading, error, onRetry, chi
 
 function Stat({ label, value, to, tone = 'text-primary' }) {
   return (
-    <Link to={to} className="block rounded-lg border border-border/60 hover:border-border hover:bg-raised transition-colors px-3 py-2">
-      <div className={`text-xl font-bold tabular-nums ${tone}`}>{value ?? 0}</div>
-      <div className="text-xs font-medium text-secondary uppercase tracking-wider mt-0.5">{label}</div>
+    <Link to={to} className="block min-w-0 rounded-xl hover:bg-accent/5 transition-colors px-1.5 sm:px-3 py-2">
+      <div className={`text-2xl sm:text-3xl font-bold tracking-tight tabular-nums ${tone}`}>{value ?? 0}</div>
+      <div className="text-xs font-medium text-secondary wrap-anywhere mt-1">{label}</div>
     </Link>
   );
 }
@@ -127,8 +127,9 @@ export default function ExecutiveOverview() {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button variant="secondary" size="sm" onClick={refreshAll}>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold tracking-tight">Team overview</h2>
+        <Button variant="secondary" size="sm" disabled={anyLoading} onClick={refreshAll}>
           <RefreshCw className={`w-3.5 h-3.5 ${anyLoading ? 'animate-spin text-accent' : ''}`} aria-hidden="true" />
           <span>Refresh Data</span>
         </Button>
@@ -145,7 +146,7 @@ export default function ExecutiveOverview() {
             error={company.error}
             onRetry={company.reload}
           >
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-3 divide-x divide-border">
               <Stat label="Total" value={company.data?.total} to="/inventory" />
               <Stat label="In Use" value={company.data?.inUse} to="/inventory?status=in-use" tone="text-info-blue" />
               <Stat label="Available" value={company.data?.available} to="/inventory?status=available" tone="text-success" />
@@ -162,9 +163,9 @@ export default function ExecutiveOverview() {
             loading={tickets.loading}
             error={tickets.error}
             onRetry={tickets.reload}
-            footnote="Open and in-progress tickets by the queue that currently owns them."
+            footnote="Open and in-progress tickets by team."
           >
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-3 divide-x divide-border">
               {QUEUES.map((q) => (
                 <Stat
                   key={q.key}
@@ -188,7 +189,7 @@ export default function ExecutiveOverview() {
             error={onboarding.error}
             onRetry={onboarding.reload}
           >
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 divide-x divide-border">
               <Stat label="Pending" value={Number(onboarding.data?.pending_onboardings) || 0} to="/onboarding" tone="text-warning" />
               <Stat label="Arranged this month" value={Number(onboarding.data?.arranged_this_month) || 0} to="/onboarding" tone="text-success" />
             </div>
@@ -204,9 +205,9 @@ export default function ExecutiveOverview() {
             loading={client.loading}
             error={client.error}
             onRetry={client.reload}
-            footnote="Held on behalf of clients; not counted in company totals."
+            footnote="Tracked separately from company assets."
           >
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 divide-x divide-border">
               <Stat label="Recorded" value={client.data} to="/inventory?ownership=client" />
             </div>
           </Widget>

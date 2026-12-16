@@ -114,7 +114,7 @@ export default function EmployeeDashboard({ embedded = false }) {
       {!embedded && (
         <PageHeader
           title={`Welcome, ${user?.name || user?.roleName || 'Employee'}`}
-          subtitle="Your devices and support requests."
+          subtitle={`Your devices and support requests.${!assetsLoading && !assetsError ? ` ${safeAssets.length} assigned.` : ''}`}
         />
       )}
 

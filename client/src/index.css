@@ -226,3 +226,54 @@ html {
     font-size: 16px;
   }
 }
+
+/* Navigation stays legible when translucent layers are disabled. */
+.app-shell {
+  background: radial-gradient(ellipse at 80% 0, color-mix(in srgb, var(--theme-accent) 6%, transparent), transparent 44rem), var(--theme-base);
+}
+.app-glass {
+  background: var(--theme-surface);
+  box-shadow: 0 4px 24px rgb(12 30 66 / 3%);
+}
+@supports (backdrop-filter: blur(16px)) {
+  @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
+    .app-glass {
+      background: color-mix(in srgb, var(--theme-surface) 88%, transparent);
+      backdrop-filter: blur(18px) saturate(145%);
+    }
+  }
+}
+html:has(.app-shell) { scroll-padding-top: 5rem; }
+@media (width < 48rem) {
+  html:has(.app-shell) { scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
+}
+
+/* Switch with the available content width, including an expanded sidebar. */
+.request-list { container-type: inline-size; }
+.request-frame { @apply bg-surface rounded-2xl border border-border overflow-hidden shadow-sm; }
+.request-list tr:focus-visible { outline-offset: -3px; }
+@container (width < 60rem) {
+  .request-frame { @apply bg-transparent shadow-none border-0; }
+  .request-list thead { @apply sr-only; }
+  .request-list table, .request-list tbody { display: block; }
+  .request-list tbody { @apply grid gap-3; }
+  .request-list tbody tr {
+    @apply grid grid-cols-1 gap-y-2 rounded-2xl border border-border bg-surface p-4 shadow-xs;
+  }
+  .request-list td { @apply p-0; }
+  .request-list td:first-child { @apply border-b border-border pb-3 mb-1; }
+  .request-list td[data-label]:not(:first-child) {
+    @apply grid items-center gap-x-2 text-right;
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-items: end;
+  }
+  .request-list td[data-label]:not(:first-child)::before {
+    content: attr(data-label);
+    @apply text-xs font-medium text-secondary;
+  }
+  .request-list td[data-label] > * { max-width: 100%; }
+  .request-list td[data-label] > :nth-child(2) { grid-column: 2; }
+}
+@container (36rem <= width < 60rem) {
+  .request-list tbody { @apply grid-cols-2; }
+}

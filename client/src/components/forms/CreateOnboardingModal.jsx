@@ -161,7 +161,7 @@ const CreateOnboardingModal = ({ isOpen, onClose, onSubmit }) => {
   };
 
   return (
-    <Modal
+    <Modal fitViewport
       isOpen={isOpen}
       onClose={onClose}
       title="New Onboarding Request"

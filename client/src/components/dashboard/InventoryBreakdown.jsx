@@ -30,7 +30,7 @@ export default function InventoryBreakdown({
   };
 
   const data = dataMap[activeTab] || [];
-  const totalItems = data.reduce((sum, item) => sum + item.count, 0);
+  const totalItems = data.reduce((sum, item) => sum + Number(item.count), 0);
 
   // SVG Donut Chart properties
   const size = 200;
@@ -40,22 +40,22 @@ export default function InventoryBreakdown({
   const radius = (size - baseStrokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
 
+  const chartSegments = [];
   let currentOffset = 0;
-
-  const chartSegments = data.map((item) => {
+  for (const item of data) {
     const percentage = totalItems > 0 ? item.count / totalItems : 0;
     const strokeDasharray = `${percentage * circumference} ${circumference}`;
     const strokeDashoffset = -currentOffset;
     currentOffset += percentage * circumference;
 
-    return {
+    chartSegments.push({
       ...item,
       // Category colours can be names ("Emerald") that SVG can't paint.
       color: resolveColor(item.color, '#64748B'),
       strokeDasharray,
       strokeDashoffset,
-    };
-  });
+    });
+  }
 
   // Buckets with no inventory filter (e.g. Uncategorized) are not links.
   const isLinkable = (segment) => Boolean(segment?.filterKey) && segment.filterValue !== undefined;
@@ -71,7 +71,7 @@ export default function InventoryBreakdown({
   return (
     <Card className="h-full">
       {/* Header */}
-      <div className="px-3 py-4 sm:p-5 border-b border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="px-3 py-4 sm:p-5 border-b border-border/60 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
         <h2 className="text-base font-bold text-primary flex items-center gap-2">
           <PieChart className="w-4.5 h-4.5 text-accent" />
           <span>Inventory Overview</span>
@@ -97,7 +97,7 @@ export default function InventoryBreakdown({
         />
       </div>
 
-      <div className="p-5 flex-1 flex flex-col">
+      <div className="p-3 sm:p-5 flex-1 flex flex-col">
         {totalItems === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center text-secondary py-10">
             <PieChart className="w-10 h-10 mb-3 opacity-20" />
@@ -108,7 +108,7 @@ export default function InventoryBreakdown({
             {/* SVG Donut Chart with Hover Center Tooltip */}
             <div className="md:col-span-5 flex justify-center relative my-2">
               <div className="relative w-full max-w-[200px]">
-                <svg viewBox={`0 0 ${size} ${size}`} className="w-full h-auto transform -rotate-90">
+                <svg viewBox={`0 0 ${size} ${size}`} aria-hidden="true" className="w-full h-auto overflow-visible transform -rotate-90">
                   {chartSegments.map((segment, i) => {
                     const isHovered = hoveredIndex === i;
                     const isAnyHovered = hoveredIndex !== null;
@@ -121,7 +121,7 @@ export default function InventoryBreakdown({
                         cx={cx}
                         cy={cy}
                         r={radius}
-                        fill="transparent"
+                        fill="none"
                         stroke={segment.color}
                         strokeWidth={strokeW}
                         strokeDasharray={segment.strokeDasharray}
@@ -189,7 +189,7 @@ export default function InventoryBreakdown({
                         className="w-3 h-3 rounded-full shadow-sm shrink-0 ring-1 ring-black/10 dark:ring-white/20 transition-transform group-hover:scale-125" 
                         style={{ backgroundColor: segment.color }}
                       />
-                      <span className="text-sm font-medium text-primary group-hover:text-accent transition-colors truncate">
+                      <span className="text-sm font-medium text-primary group-hover:text-accent transition-colors wrap-anywhere">
                         {segment.name}
                       </span>
                     </div>
@@ -198,7 +198,7 @@ export default function InventoryBreakdown({
                       <span className="text-primary font-semibold font-mono">{segment.count}</span>
                       <span className="text-secondary w-10 text-right font-medium">{segment.percentage}%</span>
                       {linkable
-                        ? <ArrowRight className="w-3.5 h-3.5 text-accent opacity-0 group-hover:opacity-100 transition-opacity ml-1" />
+                        ? <ArrowRight className="w-3.5 h-3.5 text-accent opacity-70 group-hover:opacity-100 transition-opacity ml-1" />
                         : <span className="w-3.5 ml-1" aria-hidden="true" />}
                     </div>
                   </div>

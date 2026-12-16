@@ -90,6 +90,11 @@ export default function BulkCsvUpload() {
   const handleFileChange = (e) => {
     const selected = e.target.files?.[0];
     if (!selected) return;
+    if (!selected.size || selected.size > 5 * 1024 * 1024 || !/\.csv$/i.test(selected.name)) {
+      e.target.value = '';
+      toast.error('Choose a non-empty .csv file up to 5 MB.');
+      return;
+    }
     setFile(selected);
     setResult(null);
     runImport(selected, true);

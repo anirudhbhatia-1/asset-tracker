@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { createPeopleMatcher } from '../utils/peopleSearch';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
@@ -18,6 +19,8 @@ import Button from '../components/ui/Button';
 import Pill from '../components/ui/Pill';
 import { controlClass } from '../components/ui/fieldStyles';
 import EmptyState from '../components/ui/EmptyState';
+import FilterStrip from '../components/ui/FilterStrip';
+import SegmentedControl from '../components/ui/SegmentedControl';
 import PageHeader from '../components/ui/PageHeader';
 import { Users, Search, UserPlus, RefreshCw, Archive, Filter, CheckCircle2, XCircle, ShieldCheck, Package, KeyRound, UserX, UserMinus, LogOut, Home, Shuffle, MapPin, Pencil, Lock, LockOpen, ClipboardCheck, History } from 'lucide-react';
 import { onActivateKey } from '../utils/a11y';
@@ -137,27 +140,22 @@ export default function Employees() {
     if (el && document.contains(el)) el.focus({ preventScroll: true });
   };
 
+  const hasFilters = Boolean(searchTerm.trim() || selectedDepartment !== 'All' || selectedAccess !== 'All' || selectedWorkMode !== 'all');
+  const resetFilters = () => {
+    setSearchTerm('');
+    setSelectedDepartment('All');
+    setSelectedAccess('All');
+    setSelectedWorkMode('all');
+  };
+
   const filteredEmployees = useMemo(() => {
-    return safeEmployees.filter((emp) => {
-      // Department filter
+    const matches = createPeopleMatcher(searchTerm);
+    return safeEmployees.filter(emp => {
       if (selectedDepartment !== 'All' && emp.department !== selectedDepartment) return false;
-      
-      // Access filter
       if (selectedAccess === 'With Access' && !emp.hasLogin) return false;
       if (selectedAccess === 'No Access' && emp.hasLogin) return false;
-
-      // Work mode filter
       if (!matchesWorkModeFilter(emp, selectedWorkMode)) return false;
-
-      // Search term
-      if (!searchTerm.trim()) return true;
-      const q = searchTerm.toLowerCase();
-      return (
-        (emp.name && emp.name.toLowerCase().includes(q)) ||
-        (emp.email && emp.email.toLowerCase().includes(q)) ||
-        (emp.department && emp.department.toLowerCase().includes(q)) ||
-        (emp.location && emp.location.toLowerCase().includes(q))
-      );
+      return matches(emp.name, emp.email, emp.department, emp.location);
     });
   }, [safeEmployees, searchTerm, selectedDepartment, selectedAccess, selectedWorkMode]);
 
@@ -382,59 +380,42 @@ export default function Employees() {
 
       {/* Tab Switcher */}
       {canManageRoles && (
-        <div className="flex items-center gap-1 bg-base p-1 rounded-xl border border-border w-fit">
-          {[
-            { id: 'directory', label: 'Directory', icon: Users },
-            { id: 'roles', label: 'Role Management', icon: ShieldCheck },
-          ].map(tab => {
-            const Icon = tab.icon;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition cursor-pointer ${
-                  activeTab === tab.id
-                    ? 'bg-surface text-primary shadow-sm border border-border'
-                    : 'text-secondary hover:text-primary'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        <SegmentedControl label="Employee views" size="sm" value={activeTab} onChange={setActiveTab}
+          options={[
+            { value: 'directory', label: 'Directory', icon: Users },
+            { value: 'roles', label: 'Role Management', icon: ShieldCheck },
+          ]} />
       )}
 
       {activeTab === 'directory' && (
         <>
           {/* Search & Filters Bar */}
-          <div className="bg-surface rounded-xl border border-border/80 p-4 shadow-sm space-y-4">
+          <div className="bg-surface rounded-2xl border border-border p-3 sm:p-4 shadow-xs space-y-2">
         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
           <div className="relative flex-1">
             <Search className="w-4.5 h-4.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-secondary" />
             <input
-              type="text"
+              type="search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               aria-label="Search employees"
-              placeholder="Search by name, corporate email, office, or department…"
-              className={`${controlClass()} pl-10 pr-4`}
+              placeholder="Name, email, office or department"
+              className={`${controlClass()} pl-10! pr-4 h-11`}
             />
           </div>
 
           <div className="flex items-center gap-2 text-xs text-secondary">
             {/* Counts only once the directory has loaded (no "0 of 0" flash). */}
             {!loading && (
-              <span>Showing <strong className="text-primary">{filteredEmployees.length}</strong> of {safeEmployees.length} personnel</span>
+              <span role="status"><strong className="text-primary">{filteredEmployees.length}</strong> of {safeEmployees.length} employees</span>
             )}
+            {hasFilters && <Button variant="ghost" size="sm" onClick={resetFilters}>Clear filters</Button>}
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-4 sm:items-center pt-2">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-x-4 gap-y-1 sm:items-center">
           {/* Department Filter */}
-          <div role="group" aria-label="Filter by department" className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 scrollbar-none pr-6 max-w-full">
+          <FilterStrip label="Filter by department" value={selectedDepartment}>
             <span className="text-xs font-semibold text-secondary uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
               <Filter className="w-3 h-3" /> Dept:
             </span>
@@ -446,7 +427,7 @@ export default function Employees() {
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => setSelectedDepartment(dep)}
-                  className={`px-3 py-1 rounded-xl text-xs font-semibold transition shrink-0 cursor-pointer border ${
+                  className={`px-3 py-2 rounded-full text-xs font-medium transition shrink-0 cursor-pointer border ${
                     isSelected
                       ? 'bg-accent text-on-accent border-accent shadow-sm shadow-accent/20'
                       : 'bg-base/80 text-secondary border-border/80 hover:bg-surface hover:text-primary'
@@ -456,10 +437,10 @@ export default function Employees() {
                 </button>
               );
             })}
-          </div>
+          </FilterStrip>
 
           {/* Access Level Filter */}
-          <div role="group" aria-label="Filter by login access" className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 scrollbar-none max-w-full">
+          <FilterStrip label="Filter by login access" value={selectedAccess}>
             <span className="text-xs font-semibold text-secondary uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
               <Users className="w-3 h-3" /> Access:
             </span>
@@ -471,7 +452,7 @@ export default function Employees() {
                   type="button"
                   aria-pressed={isSelected}
                   onClick={() => setSelectedAccess(acc)}
-                  className={`px-3 py-1 rounded-xl text-xs font-semibold transition shrink-0 cursor-pointer border ${
+                  className={`px-3 py-2 rounded-full text-xs font-medium transition shrink-0 cursor-pointer border ${
                     isSelected
                       ? 'bg-accent text-on-accent border-accent shadow-sm shadow-accent/20'
                       : 'bg-base/80 text-secondary border-border/80 hover:bg-surface hover:text-primary'
@@ -481,10 +462,10 @@ export default function Employees() {
                 </button>
               );
             })}
-          </div>
+          </FilterStrip>
 
           {/* Work Mode Filter */}
-          <div role="group" aria-label="Filter by work mode" className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-1 scrollbar-none max-w-full">
+          <FilterStrip label="Filter by work mode" value={selectedWorkMode}>
             <span className="text-xs font-semibold text-secondary uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
               <MapPin className="w-3 h-3" /> Work mode:
             </span>
@@ -496,7 +477,7 @@ export default function Employees() {
                   type="button"
                   onClick={() => setSelectedWorkMode(mode.value)}
                   aria-pressed={isSelected}
-                  className={`px-3 py-1 rounded-xl text-xs font-semibold transition shrink-0 cursor-pointer border ${
+                  className={`px-3 py-2 rounded-full text-xs font-medium transition shrink-0 cursor-pointer border ${
                     isSelected
                       ? 'bg-accent text-on-accent border-accent shadow-sm shadow-accent/20'
                       : 'bg-base/80 text-secondary border-border/80 hover:bg-surface hover:text-primary'
@@ -506,7 +487,7 @@ export default function Employees() {
                 </button>
               );
             })}
-          </div>
+          </FilterStrip>
         </div>
       </div>
 
@@ -526,21 +507,10 @@ export default function Employees() {
           icon={Users}
           title="No Employee Profiles Found"
           description={
-            searchTerm || selectedDepartment !== 'All' || selectedAccess !== 'All' || selectedWorkMode !== 'all'
-              ? 'No staff members match your current filters.'
-              : 'The company directory is currently empty.'
+            hasFilters ? 'No staff members match your current filters.' : 'The company directory is empty.'
           }
-          actionText={searchTerm || selectedDepartment !== 'All' || selectedAccess !== 'All' || selectedWorkMode !== 'all' ? 'Reset Filters' : (canCreate ? 'Add First Employee' : undefined)}
-          onAction={() => {
-            if (searchTerm || selectedDepartment !== 'All' || selectedAccess !== 'All' || selectedWorkMode !== 'all') {
-              setSearchTerm('');
-              setSelectedDepartment('All');
-              setSelectedAccess('All');
-              setSelectedWorkMode('all');
-            } else {
-              setIsAddModalOpen(true);
-            }
-          }}
+          actionText={hasFilters ? 'Reset Filters' : (canCreate ? 'Add First Employee' : undefined)}
+          onAction={hasFilters ? resetFilters : () => setIsAddModalOpen(true)}
         />
       ) : (
         <>
@@ -563,12 +533,12 @@ export default function Employees() {
               className={`bg-surface rounded-xl border border-border shadow-sm p-4 space-y-3 ${canEdit ? 'cursor-pointer hover:border-accent/50' : ''}`}
             >
               <div className="flex items-start gap-3">
-                <div aria-hidden="true" className="w-9 h-9 rounded-xl bg-raised border border-border flex items-center justify-center text-xs font-bold text-primary uppercase shrink-0 shadow-sm">
+                <div aria-hidden="true" className="w-9 h-9 rounded-full bg-accent/10 border border-accent/10 flex items-center justify-center text-xs font-bold text-accent uppercase shrink-0 shadow-sm">
                   {getInitials(emp.name)}
                 </div>
                 <div className="min-w-0 flex-1">
                   {renderBadges(emp)}
-                  <div className="text-xs text-secondary truncate">{emp.email}</div>
+                  <div className="text-xs text-secondary wrap-anywhere">{emp.email}</div>
                   <div className="text-xs text-secondary mt-0.5 truncate">
                     {[emp.department, emp.location].filter(Boolean).join(' · ') || '—'}
                   </div>
@@ -620,7 +590,7 @@ export default function Employees() {
                     className={`hover:bg-raised/30 transition-colors group ${canEdit ? 'cursor-pointer' : ''}`}>
                     <td className="px-5 py-3">
                       <div className="flex items-center gap-3">
-                        <div aria-hidden="true" className="w-9 h-9 rounded-xl bg-raised border border-border flex items-center justify-center text-xs font-bold text-primary uppercase shrink-0 shadow-sm">
+                        <div aria-hidden="true" className="w-9 h-9 rounded-full bg-accent/10 border border-accent/10 flex items-center justify-center text-xs font-bold text-accent uppercase shrink-0 shadow-sm">
                           {getInitials(emp.name)}
                         </div>
                         <div>

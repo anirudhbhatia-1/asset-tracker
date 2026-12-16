@@ -1,42 +1,117 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { prefetchRoute } from '../../utils/routePrefetch';
-import { 
-  LayoutDashboard, 
-  Package, 
-  QrCode, 
-  Users, 
-  Settings, 
-  Ticket,
-  UserPlus,
-  UserMinus,
-  ClipboardCheck,
-  MoreHorizontal
-} from 'lucide-react';
-
-const allNavItems = [
-  { name: 'Dashboard', path: '/', icon: LayoutDashboard, permissionKey: null },
-  { name: 'Inventory', path: '/inventory', icon: Package, permissionKey: 'assets:read' },
-  { name: 'Tickets', path: '/tickets', icon: Ticket, permissionKey: 'tickets:read' },
-  { name: 'Onboarding', path: '/onboarding', icon: UserPlus, permissionKey: 'onboarding:read' },
-  { name: 'Offboarding', path: '/offboarding', icon: UserMinus, permissionKey: 'offboarding:read' },
-  { name: 'Audits', path: '/audits', icon: ClipboardCheck, permissionKey: 'asset_audits:read' },
-  { name: 'Scanner', path: '/scanner', icon: QrCode, permissionKey: 'scanner:read' },
-  { name: 'Employees', path: '/employees', icon: Users, permissionKey: 'employees:read' },
-  // Everyone can read categories/locations (form dropdowns need them), so
-  // Settings only appears for people who can manage something there.
-  { name: 'Settings', path: '/settings', icon: Settings, permissionKeys: ['roles:read', 'categories:manage', 'locations:manage', 'audit:read'] },
-];
+import { MoreHorizontal, PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
+import { shortcutLabel } from '../../utils/searchPalette';
+import { allNavItems } from './navigation';
 
 // Start downloading a page's code as soon as the user points at, focuses or
 // touches its link.
-const prefetchHandlers = (path) => {
+const prefetchHandlers = (path, hints) => {
   const prefetch = () => prefetchRoute(path);
-  return { onMouseEnter: prefetch, onFocus: prefetch, onTouchStart: prefetch };
+  return {
+    ...hints, onMouseEnter: prefetch, onTouchStart: prefetch,
+    onFocus: event => { prefetch(); hints?.onFocus(event); },
+  };
 };
 
-const Sidebar = ({ isOpen = true }) => {
+const mark = <img src="/logo.png" alt="" draggable={false} className="size-8 shrink-0 object-contain dark:bg-white dark:rounded-xl dark:p-1" />;
+
+function DesktopPanel({ items, isOpen, onToggle, onSearch }) {
+  const [tip, setTip] = useState(null);
+  const toggleLabel = isOpen ? 'Close sidebar' : 'Open sidebar';
+  const searchLabel = `Search everything (${shortcutLabel()})`;
+  const dismiss = () => setTip(null);
+
+  // Keep hints outside the scrolling links so they can extend past the rail.
+  useEffect(() => {
+    if (!tip) return;
+    function escape(event) { if (event.key === 'Escape') setTip(null); }
+    window.addEventListener('keydown', escape);
+    window.addEventListener('resize', dismiss);
+    return () => {
+      window.removeEventListener('keydown', escape);
+      window.removeEventListener('resize', dismiss);
+    };
+  }, [tip]);
+
+  const hint = (label, action) => {
+    const show = event => {
+      if (event.pointerType === 'touch') return;
+      const { top, height } = event.currentTarget.getBoundingClientRect();
+      setTip({ label, y: top + height / 2 });
+    };
+    return {
+      onPointerEnter: show, onPointerLeave: dismiss, onFocus: show, onBlur: dismiss,
+      onClick: () => { dismiss(); action?.(); },
+    };
+  };
+
+  const search = (
+    <button type="button" aria-label={searchLabel} aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog"
+      {...hint(searchLabel, onSearch)}
+      className="grid size-10 shrink-0 place-items-center rounded-full text-secondary transition-colors hover:bg-primary/7 hover:text-primary">
+      <Search className="size-[18px]" aria-hidden="true" />
+    </button>
+  );
+
+  const entry = item => (
+    <NavLink key={item.path} to={item.path} end={item.path === '/'} aria-label={item.name}
+      {...prefetchHandlers(item.path, isOpen ? undefined : hint(item.name))}
+      className={({ isActive }) =>
+        `flex items-center shrink-0 rounded-full overflow-hidden transition-colors h-11 text-sm focus-visible:-outline-offset-2
+          ${isActive ? 'font-semibold text-accent bg-accent/10' : 'text-secondary hover:text-primary hover:bg-primary/5'}`
+      }>
+      <span className="grid place-items-center size-11 shrink-0"><item.icon className="size-5" aria-hidden="true" /></span>
+      <span className={`whitespace-nowrap transition-opacity duration-150 ${isOpen ? 'opacity-100 delay-75' : 'opacity-0'}`}>{item.name}</span>
+    </NavLink>
+  );
+
+  const settings = items.find(item => item.path === '/settings');
+  return (
+    <div className="hidden md:flex flex-col w-full h-full">
+      <div className="flex items-center h-[4.5rem] px-3 shrink-0 overflow-hidden border-b border-border/70">
+        {isOpen && (
+          <>
+            <Link to="/" aria-label="Thinkvibes" {...prefetchHandlers('/')}
+              className="flex flex-1 min-w-0 items-center h-11 gap-2 px-1 rounded-xl font-bold text-lg tracking-tight text-primary hover:text-accent">
+              {mark}<span className="truncate">Thinkvibes</span>
+            </Link>
+            {search}
+          </>
+        )}
+        <button type="button" aria-controls="desktop-navigation" aria-expanded={isOpen} aria-label={toggleLabel}
+          {...hint(toggleLabel, onToggle)}
+          className="group relative grid place-items-center shrink-0 size-10 rounded-full text-secondary hover:bg-primary/7 hover:text-primary transition-colors">
+          {isOpen ? <PanelLeftClose className="size-[18px]" aria-hidden="true" /> : (
+            <>
+              <span className="transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0">{mark}</span>
+              <PanelLeftOpen className="absolute size-5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" />
+            </>
+          )}
+        </button>
+      </div>
+      <nav id="desktop-navigation" aria-label="Main" className="min-h-0 flex-1 flex flex-col px-2.5 py-3 gap-2">
+        <div className="flex flex-col gap-1 min-h-0 overflow-y-auto overflow-x-hidden scrollbar-none" onScroll={dismiss}>
+          {items.filter(item => item !== settings).map(item => (
+            <React.Fragment key={item.path}>
+              {entry(item)}
+              {!isOpen && item.path === '/' && <div className="flex justify-center">{search}</div>}
+            </React.Fragment>
+          ))}
+        </div>
+        {settings && <div className="mt-auto shrink-0 pt-2 border-t border-border">{entry(settings)}</div>}
+      </nav>
+      {tip && (
+        <span aria-hidden="true" role="tooltip" className="absolute left-full ml-2 -translate-y-1/2 bg-primary text-surface text-xs font-medium py-2 px-3 rounded-full shadow-md whitespace-nowrap pointer-events-none animate-fadeIn"
+          style={{ top: tip.y }}>{tip.label}</span>
+      )}
+    </div>
+  );
+}
+
+const Sidebar = ({ isOpen, onToggle, onSearch, moreOpen, showPanel }) => {
   const { hasPermission } = useAuth();
 
   const visibleNavItems = allNavItems.filter(item => {
@@ -47,11 +122,15 @@ const Sidebar = ({ isOpen = true }) => {
 
   // The mobile tab bar fits 5 tabs; beyond that show 4 plus a "More" menu.
   const hasOverflow = visibleNavItems.length > 5;
-  const mobileNavItems = hasOverflow ? visibleNavItems.slice(0, 4) : visibleNavItems;
-  const overflowItems = hasOverflow ? visibleNavItems.slice(4) : [];
+  // Keep the field tools within thumb reach without changing desktop order.
+  const mobileOrder = ['/', '/inventory', '/tickets', '/scanner', '/employees', '/audits', '/onboarding', '/offboarding', '/settings'];
+  const ranked = [...visibleNavItems].sort((a, b) => mobileOrder.indexOf(a.path) - mobileOrder.indexOf(b.path));
+  const mobileNavItems = ranked.slice(0, hasOverflow ? 4 : 5);
+  const overflowItems = hasOverflow ? ranked.slice(4) : [];
+  const shortNames = { Dashboard: 'Home', Employees: 'People', Scanner: 'Scan', Onboarding: 'Joiners', Offboarding: 'Exits' };
 
   const location = useLocation();
-  const [moreOpen, setMoreOpen] = useState(false);
+  const trigger = useRef(null);
   const moreRef = useRef(null);
   const moreActive = overflowItems.some(item => location.pathname.startsWith(item.path));
 
@@ -59,124 +138,85 @@ const Sidebar = ({ isOpen = true }) => {
   useEffect(() => {
     if (!moreOpen) return;
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') setMoreOpen(false);
+      if (e.key === 'Escape') { showPanel(null); trigger.current?.focus(); }
     };
     const onPointerDown = (e) => {
-      if (moreRef.current && !moreRef.current.contains(e.target)) setMoreOpen(false);
+      if (moreRef.current && !moreRef.current.contains(e.target)) showPanel(null);
     };
+    const wide = window.matchMedia('(min-width: 48rem)');
+    const close = () => showPanel(null);
+    wide.addEventListener('change', close);
+    document.addEventListener('focusin', onPointerDown);
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('pointerdown', onPointerDown);
     return () => {
+      wide.removeEventListener('change', close);
+      document.removeEventListener('focusin', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [moreOpen]);
+  }, [moreOpen, showPanel]);
 
   return (
-    <>
-      {/* Mobile: bottom tab bar. md+: left sidebar. */}
       <aside
         aria-label="Main navigation"
-        className={`fixed z-50 flex bg-surface/95 backdrop-blur-xl select-none transition-[width,transform] duration-300 ease-in-out
+        className={`app-glass fixed z-40 flex select-none transition-[width] duration-200 ease-out
           bottom-0 left-0 right-0 w-full flex-row items-stretch
           h-[calc(4rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] border-t border-border
-          md:top-0 md:bottom-auto md:right-auto md:h-screen ${isOpen ? 'md:w-64' : 'md:w-20'}
+          md:top-0 md:bottom-auto md:right-auto md:h-dvh md:w-(--sidebar-size)
           md:flex-col md:border-t-0 md:border-r md:border-border/80 md:pb-0`}
       >
-        
-        {/* Brand Header (Hidden on Mobile, visible on md+) */}
-        <div className={`hidden md:flex h-[4.5rem] px-4 items-center border-b border-border/80 shrink-0 ${isOpen ? 'justify-start lg:px-6' : 'justify-center'}`}>
-          <div className="flex items-center gap-3">
-            {/* Light chip in dark mode keeps the logo's dark lettering legible. */}
-            <div className="w-8 h-8 flex items-center justify-center shrink-0 dark:bg-white dark:rounded-lg dark:p-1">
-              <img 
-                src="/logo.png" 
-                alt="Thinkvibes Logo" 
-                className="w-full h-full object-contain pointer-events-none select-none"
-                draggable="false"
-                onContextMenu={(e) => e.preventDefault()}
-              />
-            </div>
-            {isOpen && (
-              <div className="hidden md:block">
-                <span className="font-bold text-lg tracking-tight text-primary flex items-center gap-1.5">
-                  Thinkvibes
-                </span>
-                <span className="block text-[11px] text-secondary uppercase font-semibold tracking-wider -mt-1">
-                  Asset Management
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
 
-        {/* Navigation Links */}
-        <nav className="flex flex-1 md:flex-col md:py-5 md:px-3 md:space-y-1.5 md:overflow-y-auto w-full h-full md:h-auto items-center justify-around md:justify-start">
-          
-          {visibleNavItems.map((item) => {
-            const Icon = item.icon;
-            const isMobileHidden = !mobileNavItems.some(m => m.name === item.name);
-            
-            return (
-              <NavLink
-                key={item.name}
-                to={item.path}
-                end={item.path === '/'}
-                {...prefetchHandlers(item.path)}
-                className={({ isActive }) =>
-                  `relative flex flex-col md:flex-row items-center ${isOpen ? 'md:justify-start' : 'md:justify-center'} gap-1 md:gap-3
-                   w-full px-2 md:px-3 py-2 md:py-2.5 rounded-lg text-[11px] md:text-sm transition duration-150 group active:scale-[0.97]
-                   ${isMobileHidden ? 'hidden md:flex' : 'flex'}
-                   ${isActive
-                      ? 'md:bg-accent/10 text-accent font-semibold md:shadow-[inset_3px_0_0_var(--theme-accent)]'
-                      : 'text-secondary hover:bg-raised/70 hover:text-primary active:bg-raised'
-                  }`
-                }
-                aria-label={item.name}
-                title={!isOpen ? item.name : undefined}
-              >
-                {({ isActive }) => (
-                  <>
-                    <Icon className={`w-5 h-5 shrink-0 ${isOpen ? '' : 'md:mx-auto'} ${isActive ? 'text-accent' : 'text-secondary group-hover:text-secondary'}`} />
-                    <span className={`${isOpen ? 'hidden md:inline' : 'hidden'} text-sm`}>{item.name}</span>
-                    <span className="md:hidden truncate w-full text-center">{item.name}</span>
-                  </>
-                )}
-              </NavLink>
-            );
-          })}
+        <DesktopPanel items={visibleNavItems} isOpen={isOpen} onToggle={onToggle} onSearch={onSearch} />
+        <nav aria-label="Main" className="flex md:hidden px-1 w-full items-center justify-around">
+          {mobileNavItems.map(item => (
+            <NavLink key={item.path} to={item.path} end={item.path === '/'} aria-label={item.name}
+              {...prefetchHandlers(item.path)}
+              className={({ isActive }) =>
+                `flex flex-col items-center gap-1 min-w-0 w-full px-0.5 py-1 rounded-xl text-[11px] transition active:scale-[0.97]
+                 ${isActive ? 'text-accent font-semibold' : 'text-secondary hover:text-primary'}`
+              }>
+              {({ isActive }) => (
+                <>
+                  <span className={`grid place-items-center w-11 h-7 rounded-full ${isActive ? 'bg-accent/12' : ''}`}>
+                    <item.icon className="size-5" aria-hidden="true" />
+                  </span>
+                  <span className="truncate w-full text-center">{shortNames[item.name] || item.name}</span>
+                </>
+              )}
+            </NavLink>
+          ))}
 
           {/* Mobile-only "More" tab listing the nav items that don't fit */}
           {hasOverflow && (
-            <div ref={moreRef} className="relative md:hidden w-full">
+            <div ref={moreRef} className="relative min-w-0 w-full">
               <button
                 type="button"
-                onClick={() => setMoreOpen(open => !open)}
+                ref={trigger}
+                onClick={() => showPanel(moreOpen ? null : 'more')}
                 aria-expanded={moreOpen}
-                aria-haspopup="true"
-                aria-controls="mobile-more-menu"
-                className={`flex flex-col items-center gap-1 w-full px-2 py-2 rounded-lg text-[11px] transition duration-150 active:scale-[0.97] cursor-pointer ${
+                aria-controls={moreOpen ? 'mobile-more-menu' : undefined}
+                className={`flex flex-col items-center gap-1 w-full px-0.5 py-1 rounded-lg text-[11px] transition duration-150 active:scale-[0.97] cursor-pointer ${
                   moreActive || moreOpen ? 'text-accent font-semibold' : 'text-secondary hover:text-primary'
                 }`}
               >
-                <MoreHorizontal className={`w-5 h-5 shrink-0 ${moreActive || moreOpen ? 'text-accent' : 'text-secondary'}`} />
+                <MoreHorizontal className={`w-11 h-7 px-2.5 rounded-full shrink-0 ${moreActive || moreOpen ? 'text-accent bg-accent/12' : 'text-secondary'}`} />
                 <span className="truncate w-full text-center">More</span>
               </button>
               {moreOpen && (
                 <div
                   id="mobile-more-menu"
-                  className="absolute bottom-full right-1 mb-3 min-w-44 rounded-xl border border-border bg-surface shadow-xl py-1.5 animate-popIn"
+                  className="absolute bottom-full right-1 mb-3 w-56 max-h-[calc(100dvh-9rem)] overflow-y-auto rounded-2xl border border-border bg-surface shadow-xl p-2 animate-popIn"
                 >
                   {overflowItems.map((item) => {
                     const Icon = item.icon;
                     return (
                       <NavLink
-                        key={item.name}
-                        to={item.path}
-                        onClick={() => setMoreOpen(false)}
+                        key={item.path} to={item.path}
+                        onClick={() => showPanel(null)}
                         {...prefetchHandlers(item.path)}
                         className={({ isActive }) =>
-                          `flex items-center gap-3 px-4 py-2.5 text-sm transition-colors ${
+                          `flex items-center gap-3 rounded-xl px-3 py-3 text-sm transition-colors ${
                             isActive ? 'text-accent font-semibold bg-accent/10' : 'text-primary hover:bg-raised/70 active:bg-raised'
                           }`
                         }
@@ -191,9 +231,7 @@ const Sidebar = ({ isOpen = true }) => {
             </div>
           )}
         </nav>
-
       </aside>
-    </>
   );
 };
 

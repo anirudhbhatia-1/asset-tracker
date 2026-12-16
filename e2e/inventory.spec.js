@@ -47,3 +47,18 @@ test.describe('Inventory flow', () => {
     await expect(page.getByText('Serial number is required.')).toBeVisible();
   });
 });
+
+test('asset draft survives mode switches and invalid CSV files stay local', async ({ page }) => {
+  await page.goto('/login');
+  await page.fill('input[type="email"]', 'admin@company.com');
+  await page.fill('input[type="password"]', 'password');
+  await page.click('button[type="submit"]');
+  await expect(page).toHaveURL('/');
+  await page.goto('/inventory/new');
+  await page.locator('#assetName').fill('Draft laptop');
+  await page.getByRole('tab', { name: 'Bulk upload (CSV)' }).click();
+  await page.locator('input[accept*="csv"]').setInputFiles({ name: 'empty.csv', mimeType: 'text/csv', buffer: Buffer.alloc(0) });
+  await expect(page.getByText(/non-empty .csv/)).toBeVisible();
+  await page.getByRole('tab', { name: 'Single asset' }).click();
+  await expect(page.locator('#assetName')).toHaveValue('Draft laptop');
+});

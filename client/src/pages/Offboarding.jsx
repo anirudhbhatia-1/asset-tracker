@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPeopleMatcher } from '../utils/peopleSearch';
 import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { UserMinus, AlertCircle, Building2 } from 'lucide-react';
@@ -12,6 +13,7 @@ import { onActivateKey } from '../utils/a11y';
 import PageHeader from '../components/ui/PageHeader';
 import { formatDate } from '../utils/formatters';
 import { describeChecklistProgress } from '../utils/offboardingProgress';
+import SearchBar from '../components/inventory/SearchBar';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import EmptyState from '../components/ui/EmptyState';
 import Button from '../components/ui/Button';
@@ -68,6 +70,7 @@ const Offboarding = () => {
 
   const [isStartModalOpen, setIsStartModalOpen] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('open');
   const [requestsLoaded, setRequestsLoaded] = useState(false);
 
@@ -130,7 +133,10 @@ const Offboarding = () => {
     setSelectedRequest(requests.find(r => String(r.id) === String(id)) || { id });
   }, [requests]);
 
-  const filteredRequests = requests.filter(r => matchesOffboardingFilter(r, filter));
+  const matches = createPeopleMatcher(query);
+  const filteredRequests = requests.filter(r =>
+    matchesOffboardingFilter(r, filter) && matches(r.employeeName, r.employeeEmail, r.employeeDepartment)
+  );
   const canCollect = hasPermission('offboarding:collect');
 
   return (
@@ -154,19 +160,27 @@ const Offboarding = () => {
       />
 
       {/* Filters */}
-      <SegmentedControl label="Filter by status" value={filter} onChange={setFilter} options={OFFBOARDING_FILTERS} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl label="Filter by status" value={filter} onChange={setFilter} options={OFFBOARDING_FILTERS} />
+        <div className="min-w-0 flex-1 basis-72 sm:max-w-sm">
+          <SearchBar label="Search offboarding requests" placeholder="Name, email or department"
+            initialValue={query} onSearch={setQuery} />
+        </div>
+      </div>
 
       {/* Error State */}
       {error && (
         <div className="bg-error/10 border border-error/20 text-error rounded-lg p-4 flex items-center gap-3">
           <AlertCircle className="w-5 h-5 shrink-0" />
-          <p className="text-sm font-medium">{error}</p>
+          <p role="alert" className="flex-1 text-sm font-medium">{error}</p>
+          <Button size="sm" variant="secondary" disabled={loading} onClick={() => fetchRequests()}>Retry</Button>
         </div>
       )}
 
-      {/* Requests Table (empty state sits outside the table so it isn't
-          clipped by the sideways-scrolling area on phones) */}
-      {!(loading && requests.length === 0) && filteredRequests.length === 0 ? (
+      {error && !requests.length ? null : !loading && !filteredRequests.length && query ? (
+        <EmptyState title="No matches in this view" description="Try a different name or change the status filter."
+          actionText="Clear search" onAction={() => setQuery('')} />
+      ) : !(loading && requests.length === 0) && filteredRequests.length === 0 ? (
         <EmptyState
           icon={UserMinus}
           title={filter === 'open' ? 'No one is leaving right now' : 'No offboarding requests found'}
@@ -175,12 +189,10 @@ const Offboarding = () => {
           onAction={hasPermission('offboarding:create') ? () => setIsStartModalOpen(true) : undefined}
         />
       ) : (
-      <div className="bg-surface border border-border rounded-xl shadow-sm overflow-hidden">
-        {/* Scroll affordance */}
-        <div className="relative">
-          <div className="absolute top-0 right-0 bottom-0 w-8 bg-gradient-to-l from-surface to-transparent pointer-events-none z-10 md:hidden" />
-          <div className="overflow-x-auto pb-1">
-            <table aria-label="Offboarding requests" className="w-full text-left text-sm whitespace-nowrap">
+      <div className="request-list">
+        <div className="request-frame">
+          <div className="overflow-x-auto">
+            <table aria-label="Offboarding requests" className="w-full text-left text-sm wrap-anywhere">
               <thead className="bg-base border-b border-border text-secondary">
                 <tr>
                   <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">Employee</th>
@@ -211,7 +223,7 @@ const Offboarding = () => {
                       onKeyDown={onActivateKey(() => setSelectedRequest(req))}
                       className="hover:bg-raised/30 transition-colors cursor-pointer group"
                     >
-                      <td className="px-6 py-4">
+                      <td data-label="" className="px-6 py-4">
                         <div className="font-medium text-primary group-hover:text-accent">{req.employeeName}</div>
                         {req.employeeEmail && <div className="text-xs text-secondary mt-0.5">{req.employeeEmail}</div>}
                         {req.employeeDepartment && (
@@ -221,10 +233,10 @@ const Offboarding = () => {
                           </div>
                         )}
                       </td>
-                      <td className="px-6 py-4"><LastDayCell request={req} /></td>
-                      <td className="px-6 py-4 text-primary">{getReasonLabel(req.reason) || <span className="text-secondary">—</span>}</td>
-                      <td className="px-6 py-4"><AssetProgressCell request={req} /></td>
-                      <td className="px-6 py-4"><OffboardingStatusBadge status={req.status} /></td>
+                      <td data-label="Last day" className="px-6 py-4"><LastDayCell request={req} /></td>
+                      <td data-label="Reason" className="px-6 py-4 text-primary">{getReasonLabel(req.reason) || <span className="text-secondary">—</span>}</td>
+                      <td data-label="Assets" className="px-6 py-4"><AssetProgressCell request={req} /></td>
+                      <td data-label="Status" className="px-6 py-4"><OffboardingStatusBadge status={req.status} /></td>
                     </tr>
                   ))
                 )}

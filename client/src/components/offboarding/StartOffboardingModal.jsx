@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useId, useMemo } from 'react';
-import { Search, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
+import { AlertCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { getEmployees } from '../../api/employeesApi';
 import { getExistingOffboardingId } from '../../hooks/useOffboarding';
@@ -8,7 +8,7 @@ import { OFFBOARDING_REASONS, getOffboardableEmployees } from '../../utils/offbo
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import Field, { Input, Select, Textarea } from '../ui/Field';
-import { controlClass } from '../ui/fieldStyles';
+import EmployeePicker, { Identity } from '../hr/EmployeePicker';
 
 /**
  * Starts an exit for an employee. `onSubmit` is the hook's createRequest
@@ -16,97 +16,64 @@ import { controlClass } from '../ui/fieldStyles';
  * page). On success `onCreated(request)` runs; when the employee already has
  * an open exit, `onOpenExisting(requestId)` lets the parent open that one.
  */
-const StartOffboardingModal = ({ isOpen, onClose, onSubmit, onCreated, onOpenExisting, preselectedEmployee = null }) => {
+export default function StartOffboardingModal({ isOpen, ...props }) {
+  // A closed dialog must not retain a previous employee's details or load errors.
+  return isOpen ? <StartOffboarding key={props.preselectedEmployee?.id ?? 'directory'} {...props} /> : null;
+}
+
+function StartOffboarding({ onClose, onSubmit, onCreated, onOpenExisting, preselectedEmployee }) {
   const { user } = useAuth();
-  const [employees, setEmployees] = useState([]);
-  const [loadingEmployees, setLoadingEmployees] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [employees, setEmployees] = useState(null);
   const [loadError, setLoadError] = useState(null);
 
   const [search, setSearch] = useState('');
   const [employeeId, setEmployeeId] = useState('');
-  const [lastWorkingDate, setLastWorkingDate] = useState('');
+  const [lastWorkingDate, setLastWorkingDate] = useState(todayLocalISO);
   const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
   const [revokeAccess, setRevokeAccess] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  // { requestId } when the server says this employee already has an open exit
-  const [existing, setExisting] = useState(null);
-
+  const [existingId, setExistingId] = useState(null);
+  const summary = useRef(null);
   const preselectedId = preselectedEmployee?.id;
 
   useEffect(() => {
-    if (!isOpen) {
-      setSearch('');
-      setEmployeeId('');
-      setLastWorkingDate('');
-      setReason('');
-      setNotes('');
-      setRevokeAccess(true);
-      setExisting(null);
-      setLoadError(null);
-      return;
-    }
-    setLastWorkingDate(todayLocalISO());
-    setEmployeeId(preselectedId ? String(preselectedId) : '');
     if (preselectedId) return;
-
     let cancelled = false;
-    setLoadingEmployees(true);
     getEmployees()
       .then(res => {
         if (cancelled) return;
-        const list = res.data?.data || (Array.isArray(res.data) ? res.data : []);
-        setEmployees(Array.isArray(list) ? list : []);
+        const list = res.data?.data ?? res.data;
+        if (!Array.isArray(list)) throw new Error('Invalid employee list');
+        setEmployees(list);
       })
       .catch(err => {
         if (!cancelled) setLoadError(err.response?.data?.message || 'Could not load employees');
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingEmployees(false);
       });
     return () => { cancelled = true; };
-  }, [isOpen, preselectedId]);
+  }, [preselectedId, retry]);
 
   const actorIsDirector = Boolean(user?.isDirector || user?.role === 'director');
   const candidates = useMemo(
     () => getOffboardableEmployees(employees, user?.id, { actorIsDirector })
-      .slice()
       .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''))),
     [employees, user?.id, actorIsDirector]
   );
 
-  const filteredCandidates = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return candidates;
-    return candidates.filter(emp => (
-      (emp.name && emp.name.toLowerCase().includes(q))
-      || (emp.email && emp.email.toLowerCase().includes(q))
-      || (emp.department && emp.department.toLowerCase().includes(q))
-    ));
-  }, [candidates, search]);
-
-  // Keep the chosen employee in the list while a search hides them.
-  const selectedCandidate = candidates.find(emp => String(emp.id) === employeeId);
-  const options = selectedCandidate && !filteredCandidates.includes(selectedCandidate)
-    ? [selectedCandidate, ...filteredCandidates]
-    : filteredCandidates;
-
-  const selectedEmployee = preselectedEmployee || selectedCandidate || null;
-  // Without a login there is nothing to revoke; the server ignores the flag.
-  const showRevoke = !selectedEmployee || selectedEmployee.hasLogin !== false;
-
+  const selectedEmployee = preselectedEmployee || candidates.find(emp => emp.id === employeeId);
   const idPrefix = useId();
-
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (employeeId) summary.current?.focus();
+  }, [employeeId]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!employeeId || !lastWorkingDate) return;
+    if (submitting || existingId || !selectedEmployee || !lastWorkingDate) return;
     setSubmitting(true);
-    setExisting(null);
     try {
       const created = await onSubmit({
-        employeeId: Number(employeeId),
+        employeeId: Number(selectedEmployee.id),
         lastWorkingDate,
         reason: reason || undefined,
         notes: notes.trim() || undefined,
@@ -116,7 +83,7 @@ const StartOffboardingModal = ({ isOpen, onClose, onSubmit, onCreated, onOpenExi
       if (created && onCreated) onCreated(created);
     } catch (err) {
       const requestId = getExistingOffboardingId(err);
-      if (requestId) setExisting({ requestId });
+      if (requestId) setExistingId(requestId);
       // Other errors were shown as a toast by the hook.
     } finally {
       setSubmitting(false);
@@ -124,150 +91,126 @@ const StartOffboardingModal = ({ isOpen, onClose, onSubmit, onCreated, onOpenExi
   };
 
   const handleOpenExisting = () => {
-    const requestId = existing?.requestId;
     onClose();
-    if (requestId && onOpenExisting) onOpenExisting(requestId);
+    onOpenExisting(existingId);
   };
 
   const field = (name) => `${idPrefix}-${name}`;
 
   return (
-    <Modal
-      isOpen={isOpen}
+    <Modal fitViewport
+      isOpen
       // Can't be closed while the request is being sent.
       onClose={submitting ? () => {} : onClose}
       title="Start Offboarding"
       maxWidth="max-w-xl"
-      footer={(
+      footer={selectedEmployee && (
         <>
           <Button variant="ghost" onClick={onClose} disabled={submitting}>
             Cancel
           </Button>
           <Button
             type="submit"
-            form="offboarding-start-form"
+            form={field('start')}
             loading={submitting}
-            disabled={!employeeId || !lastWorkingDate}
+            disabled={!lastWorkingDate || Boolean(existingId)}
           >
             Start Offboarding
           </Button>
         </>
       )}
     >
-      <form id="offboarding-start-form" onSubmit={handleSubmit} className="space-y-5">
-        {/* Employee */}
-        {preselectedEmployee ? (
-          <div className="space-y-1">
-            <span className="text-sm font-medium text-primary">Employee</span>
-            <div className="px-3 py-2 bg-base border border-border rounded-lg">
-              <div className="text-sm font-medium text-primary">{preselectedEmployee.name}</div>
-              <div className="text-xs text-secondary">
-                {preselectedEmployee.email}{preselectedEmployee.department ? ` · ${preselectedEmployee.department}` : ''}
-              </div>
+      {!selectedEmployee ? (
+        <div className="space-y-3">
+          {!employees && !loadError ? <p role="status" className="text-sm text-secondary">Loading employees…</p> : loadError ? (
+            <div role="alert" className="space-y-3">
+              <p className="text-sm text-error">{loadError}</p>
+              <Button variant="secondary" onClick={() => { setLoadError(null); setRetry(n => n + 1); }}>Try again</Button>
             </div>
-          </div>
-        ) : (
-          <div className="space-y-2">
-            <label htmlFor={field('employee')} className="block text-sm font-medium text-primary">Employee <span className="text-error" aria-hidden="true">*</span></label>
-            <div className="relative">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-secondary" aria-hidden="true" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                aria-label="Search employees"
-                placeholder="Search by name, email or department…"
-                className={`${controlClass()} pl-9`}
-              />
-            </div>
-            <Select
-              id={field('employee')}
-              required
-              value={employeeId}
-              onChange={(e) => { setEmployeeId(e.target.value); setExisting(null); }}
-              disabled={loadingEmployees}
-            >
-              <option value="">
-                {loadingEmployees ? 'Loading employees…' : (options.length ? 'Select an employee…' : 'No matching employees')}
-              </option>
-              {options.map(emp => (
-                <option key={emp.id} value={emp.id}>
-                  {emp.name} ({emp.email}){emp.department ? ` · ${emp.department}` : ''}
-                </option>
-              ))}
-            </Select>
-            {loadError && (
-              <p role="alert" className="text-xs text-error">{loadError}</p>
-            )}
-            {!loadingEmployees && !loadError && (
-              <p className="text-xs text-secondary">Employees who already have an exit in progress are not listed.</p>
-            )}
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Field id={field('date')} label="Last working day" required>
-            <Input
-              type="date"
-              value={lastWorkingDate}
-              onChange={(e) => setLastWorkingDate(e.target.value)}
-            />
-          </Field>
-          <Field id={field('reason')} label="Reason">
-            <Select
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            >
-              <option value="">Not specified</option>
-              {OFFBOARDING_REASONS.map(r => (
-                <option key={r.value} value={r.value}>{r.label}</option>
-              ))}
-            </Select>
-          </Field>
+          ) : (
+            <EmployeePicker people={candidates} query={search} setQuery={setSearch}
+              choose={setEmployeeId} emptyHint="Only other active employees can be selected." />
+          )}
+          <p className="text-xs text-secondary">Employees with an exit in progress are excluded.</p>
         </div>
-
-        <Field id={field('notes')} label="Notes">
-          <Textarea
-            rows={3}
-            maxLength={2000}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Handover details, collection arrangements…"
-          />
-        </Field>
-
-        {showRevoke && (
-          <div className="flex items-start gap-3">
-            <input
-              id={field('revoke')}
-              type="checkbox"
-              checked={revokeAccess}
-              onChange={(e) => setRevokeAccess(e.target.checked)}
-              className="mt-0.5 w-4 h-4 rounded text-accent border-border focus:ring-accent cursor-pointer"
-            />
-            <label htmlFor={field('revoke')} className="text-sm text-primary cursor-pointer">
-              Revoke login access when completed
-              <span className="block text-xs text-secondary mt-0.5">They keep signing in until the offboarding is completed.</span>
-            </label>
-          </div>
-        )}
-
-        {existing && (
-          <div role="alert" className="flex flex-col sm:flex-row sm:items-center gap-3 bg-warning/10 border border-warning/20 text-warning rounded-lg p-3 text-sm">
-            <div className="flex items-start gap-2 flex-1">
-              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-              <span>This employee already has an offboarding in progress.</span>
-            </div>
-            {onOpenExisting && (
-              <Button variant="secondary" size="sm" onClick={handleOpenExisting}>
-                Open existing
-              </Button>
+      ) : (
+        <form id={field('start')} onSubmit={handleSubmit} className="space-y-5">
+          <div className="flex flex-wrap items-center gap-3 bg-accent/5 rounded-xl border border-border p-3">
+            <div ref={summary} tabIndex={-1} className="min-w-0 flex-1 outline-none"><Identity person={selectedEmployee} /></div>
+            {!preselectedId && (
+              <Button size="sm" variant="ghost" disabled={submitting} onClick={() => {
+                setEmployeeId('');
+                setExistingId(null);
+                setNotes('');
+                setReason('');
+                setLastWorkingDate(todayLocalISO());
+                setRevokeAccess(true);
+              }}>Change</Button>
             )}
           </div>
-        )}
-      </form>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field id={field('date')} label="Last working day" required>
+              <Input
+                type="date"
+                value={lastWorkingDate}
+                onChange={(e) => setLastWorkingDate(e.target.value)}
+              />
+            </Field>
+            <Field id={field('reason')} label="Reason">
+              <Select
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              >
+                <option value="">Not specified</option>
+                {OFFBOARDING_REASONS.map(r => (
+                  <option key={r.value} value={r.value}>{r.label}</option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          <Field id={field('notes')} label="Notes">
+            <Textarea
+              rows={3}
+              maxLength={2000}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Handover details, collection arrangements…"
+            />
+          </Field>
+
+          {selectedEmployee.hasLogin !== false && (
+            <div className="flex items-start gap-3">
+              <input
+                id={field('revoke')}
+                type="checkbox"
+                checked={revokeAccess}
+                onChange={(e) => setRevokeAccess(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded text-accent border-border focus:ring-accent cursor-pointer"
+              />
+              <label htmlFor={field('revoke')} className="text-sm text-primary cursor-pointer">
+                Revoke login access when completed
+                <span className="block text-xs text-secondary mt-0.5">They keep signing in until the offboarding is completed.</span>
+              </label>
+            </div>
+          )}
+
+          {existingId && (
+            <div role="alert" className="flex flex-col sm:flex-row sm:items-center gap-3 bg-warning/10 border border-warning/20 text-warning rounded-lg p-3 text-sm">
+              <div className="flex items-start gap-2 flex-1">
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>This employee already has an offboarding in progress.</span>
+              </div>
+              {onOpenExisting && (
+                <Button variant="secondary" size="sm" onClick={handleOpenExisting}>
+                  Open existing
+                </Button>
+              )}
+            </div>
+          )}
+        </form>
+      )}
     </Modal>
   );
-};
-
-export default StartOffboardingModal;
+}

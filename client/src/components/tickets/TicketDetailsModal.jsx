@@ -192,7 +192,7 @@ const TicketDetailsModal = ({ isOpen, onClose, ticket, onUpdate, onTransfer, onC
   );
 
   return (
-    <Modal
+    <Modal fitViewport
       isOpen={isOpen}
       onClose={onClose}
       maxWidth="max-w-2xl"

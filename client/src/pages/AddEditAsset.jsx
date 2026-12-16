@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Activity, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import BulkCsvUpload from '../components/forms/BulkCsvUpload';
@@ -63,8 +63,8 @@ export default function AddEditAsset() {
         icon={isEdit ? Edit3 : PlusCircle}
         title={isEdit ? `Edit Asset: ${asset?.name || `#${id}`}` : 'Register New Hardware Asset'}
         subtitle={isEdit
-          ? 'Modify asset metadata, specifications, and physical location.'
-          : 'Add a new hardware device with unique serial verification and optional immediate employee allocation.'}
+          ? 'Update hardware details and location.'
+          : 'Verify the serial number and optionally assign this device to an employee.'}
         leading={
           <Link
             aria-label="Go back"
@@ -91,15 +91,19 @@ export default function AddEditAsset() {
         </div>
       )}
 
-      {canBulkUpload && mode === 'bulk' ? (
-        <BulkCsvUpload />
-      ) : (
+      {/* Keep both drafts when switching modes. Hidden effects, including camera access, pause. */}
+      {canBulkUpload && (
+        <Activity mode={mode === 'bulk' ? 'visible' : 'hidden'}>
+          <BulkCsvUpload />
+        </Activity>
+      )}
+      <Activity mode={canBulkUpload && mode === 'bulk' ? 'hidden' : 'visible'}>
         <AddAssetForm
           initialData={isEdit ? asset : null}
           isEdit={isEdit}
           onSaveSuccess={isEdit ? handleSaveEdit : undefined}
         />
-      )}
+      </Activity>
     </div>
   );
 }

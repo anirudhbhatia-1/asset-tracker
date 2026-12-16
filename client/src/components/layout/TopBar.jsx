@@ -1,107 +1,54 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Search, Plus, Bell, Sun, Moon, LogOut, Menu, ChevronDown, Key, User } from 'lucide-react';
+import { Search, Plus, Bell, Sun, Moon, LogOut, ChevronRight, ChevronDown, Key, User } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
 import { useAuth } from '../../context/AuthContext';
 import ChangePasswordModal from './ChangePasswordModal';
 import useNotifications from '../../hooks/useNotifications';
 import NotificationPanel from './NotificationPanel';
-import usePaletteShortcut from '../../hooks/usePaletteShortcut';
-import { shortcutLabel } from '../../utils/searchPalette';
-// Bundled with the layout (small), so keys typed right after Ctrl+K are
-// never lost while a chunk downloads.
-import CommandPalette from '../search/CommandPalette';
+import { sectionName } from './navigation';
 
-const TopBar = ({ toggleSidebar }) => {
+const TopBar = ({ panel, showPanel }) => {
   const location = useLocation();
   const navigate = useNavigate();
-  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
-  const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const isUserMenuOpen = panel === 'account';
   const [isChangePasswordModalOpen, setIsChangePasswordModalOpen] = useState(false);
-  const [isNotificationPanelOpen, setIsNotificationPanelOpen] = useState(false);
+  const isNotificationPanelOpen = panel === 'notifications';
   const { theme, toggleTheme } = useTheme();
   const { user, logout, hasPermission } = useAuth();
   const { notifications, loading: notifLoading, hasUnread, refresh, markAsRead } = useNotifications();
-  const shortcut = shortcutLabel();
-
-  // Ctrl+K / ⌘K anywhere, or "/" outside text fields, opens global search.
-  usePaletteShortcut({
-    isOpen: isPaletteOpen,
-    onOpen: () => setIsPaletteOpen(true),
-    onClose: () => setIsPaletteOpen(false),
-  });
-
   const userMenuButtonRef = useRef(null);
 
-  // Close user menu on outside click
   useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (isUserMenuOpen && !e.target.closest('#user-menu-container')) {
-        setIsUserMenuOpen(false);
-      }
+    if (!isUserMenuOpen) return;
+    const outside = event => {
+      if (!event.target.closest?.('#user-menu-container')) showPanel(null);
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isUserMenuOpen]);
-
-  // Escape closes the user menu and returns focus to its button
-  useEffect(() => {
-    if (!isUserMenuOpen) return undefined;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        setIsUserMenuOpen(false);
-        userMenuButtonRef.current?.focus();
-      }
+    const escape = event => {
+      if (event.key !== 'Escape') return;
+      showPanel(null);
+      userMenuButtonRef.current?.focus();
     };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isUserMenuOpen]);
-
-  // Leaving the page (e.g. Back) closes search.
-  useEffect(() => {
-    setIsPaletteOpen(false);
-  }, [location.pathname]);
-
-  const openPalette = () => setIsPaletteOpen(true);
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [isUserMenuOpen, showPanel]);
 
   return (
-    <header className="h-[4.5rem] bg-surface/80 backdrop-blur-xl border-b border-border/80 sticky top-0 z-30 flex items-center justify-between px-4 sm:px-8 shadow-[0_1px_0_rgba(20,33,58,0.02)]">
+    <header className="app-glass h-[4.5rem] border-b border-border/80 sticky top-0 z-30 flex items-center justify-between px-4 sm:px-8 shadow-[0_1px_0_rgba(20,33,58,0.02)]">
         <>
-          {/* Page Title & Desktop Search */}
-          <div className="flex items-center gap-3 sm:gap-6 flex-1 max-w-xl overflow-hidden">
-            <button 
-              type="button"
-              onClick={toggleSidebar} 
-              className="p-2 -ml-2 rounded-lg text-secondary hover:bg-raised/50 hover:text-primary transition-colors hidden md:block"
-              aria-label="Toggle sidebar"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="md:hidden w-8 h-8 flex items-center justify-center shrink-0 dark:bg-white dark:rounded-lg dark:p-1">
-              <img 
-                src="/logo.png" 
-                alt="Thinkvibes Logo" 
-                className="w-full h-full object-contain pointer-events-none select-none"
-                draggable="false"
-                onContextMenu={(e) => e.preventDefault()}
-              />
-            </div>
-
-            
-            {/* Looks like a field from lg; opens the global search palette.
-                Below lg it's the icon button on the right. */}
-            <button
-              type="button"
-              onClick={openPalette}
-              aria-haspopup="dialog"
-              aria-keyshortcuts="Control+K Meta+K"
-              aria-label={`Search everything (${shortcut})`}
-              className="hidden lg:flex items-center gap-2.5 w-full max-w-md pl-3 pr-2 py-2 bg-raised/80 border border-border rounded-xl text-sm text-secondary hover:border-accent/50 hover:text-primary focus-visible:outline-none focus-visible:border-accent focus-visible:ring-1 focus-visible:ring-accent transition-colors cursor-text text-left"
-            >
-              <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="flex-1 truncate">Search everything…</span>
-              <kbd aria-hidden="true" className="shrink-0 font-sans text-[11px] font-medium px-1.5 py-0.5 rounded-md border border-border bg-surface text-secondary">{shortcut}</kbd>
-            </button>
+          <Link to="/" aria-label="Thinkvibes" className="md:hidden grid place-items-center size-11 rounded-xl dark:bg-white">
+            <img src="/logo.png" alt="" className="size-8 object-contain" />
+          </Link>
+          <div className="hidden md:flex items-center gap-2 min-w-0 text-sm text-secondary">
+            <span className="hidden lg:inline whitespace-nowrap">Asset Management</span>
+            <ChevronRight className="hidden lg:block size-4 shrink-0" aria-hidden="true" />
+            <span className="font-semibold text-primary truncate">{sectionName(location.pathname)}</span>
           </div>
 
           {/* Quick Actions & User Profile */}
@@ -109,8 +56,8 @@ const TopBar = ({ toggleSidebar }) => {
             
             <button
               type="button"
-              className="lg:hidden p-2.5 rounded-lg text-secondary hover:text-primary hover:bg-raised/50"
-              onClick={openPalette}
+              className="md:hidden p-2.5 rounded-lg text-secondary hover:text-primary hover:bg-raised/50"
+              onClick={() => showPanel('search')}
               aria-haspopup="dialog"
               aria-label="Open search"
             >
@@ -153,7 +100,7 @@ const TopBar = ({ toggleSidebar }) => {
                 aria-controls={isNotificationPanelOpen ? 'notification-panel' : undefined}
                 onClick={() => {
                   const newState = !isNotificationPanelOpen;
-                  setIsNotificationPanelOpen(newState);
+                  showPanel(newState ? 'notifications' : null);
                   if (newState) {
                     refresh();
                     markAsRead();
@@ -169,7 +116,7 @@ const TopBar = ({ toggleSidebar }) => {
               </button>
               <NotificationPanel
                 isOpen={isNotificationPanelOpen}
-                onClose={() => setIsNotificationPanelOpen(false)}
+                onClose={() => showPanel(null)}
                 notifications={notifications}
                 loading={notifLoading}
                 onMarkRead={markAsRead}
@@ -181,7 +128,7 @@ const TopBar = ({ toggleSidebar }) => {
               <button 
                 ref={userMenuButtonRef}
                 type="button"
-                onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+                onClick={() => showPanel(isUserMenuOpen ? null : 'account')}
                 aria-haspopup="menu"
                 aria-expanded={isUserMenuOpen}
                 aria-controls={isUserMenuOpen ? 'user-menu' : undefined}
@@ -191,8 +138,8 @@ const TopBar = ({ toggleSidebar }) => {
                 <div className="flex items-center justify-center w-8 h-8 rounded-full bg-accent/10 border border-accent/20 text-accent font-semibold text-xs uppercase shrink-0 shadow-sm">
                   {user?.email?.[0] || 'U'}
                 </div>
-                {/* Email and role from xl, so the search keeps its room on tablets. */}
-                <div className="hidden xl:block text-left min-w-0 max-w-xs">
+                {/* Email and role on wider screens. */}
+                <div className="hidden xl:block text-left min-w-0 max-w-48">
                   <span className="block text-xs font-semibold text-primary leading-none truncate">
                     {user?.email || 'User'}
                   </span>
@@ -205,7 +152,7 @@ const TopBar = ({ toggleSidebar }) => {
 
               {/* Dropdown Menu */}
               {isUserMenuOpen && (
-                <div id="user-menu" className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] bg-surface border border-border/80 rounded-xl shadow-xl overflow-hidden z-50 animate-fadeIn origin-top-right">
+                <div id="user-menu" className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-9rem)] overflow-y-auto! bg-surface border border-border/80 rounded-xl shadow-xl overflow-hidden z-50 animate-fadeIn origin-top-right">
                   {/* Dropdown Header (Full Email & Role) */}
                   <div className="px-4 py-4 border-b border-border/60 bg-base/50">
                     <p className="text-sm font-bold text-primary truncate" title={user?.email}>
@@ -220,7 +167,7 @@ const TopBar = ({ toggleSidebar }) => {
                     <button
                       type="button"
                       onClick={() => {
-                        setIsUserMenuOpen(false);
+                        showPanel(null);
                         navigate('/profile');
                       }}
                       className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-secondary hover:text-primary hover:bg-raised/50 transition-colors text-left"
@@ -232,7 +179,7 @@ const TopBar = ({ toggleSidebar }) => {
                     <button
                       type="button"
                       onClick={() => {
-                        setIsUserMenuOpen(false);
+                        showPanel(null);
                         setIsChangePasswordModalOpen(true);
                       }}
                       className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-secondary hover:text-primary hover:bg-raised/50 transition-colors text-left"
@@ -273,10 +220,6 @@ const TopBar = ({ toggleSidebar }) => {
             </div>
           </div>
         </>
-
-      {isPaletteOpen && (
-        <CommandPalette onClose={() => setIsPaletteOpen(false)} />
-      )}
 
       {/* Change Password Modal */}
       <ChangePasswordModal 

@@ -25,7 +25,7 @@ import ImportResultsPanel from '../components/inventory/ImportResultsPanel';
 import BulkItemsView from '../components/stock/BulkItemsView';
 import Button from '../components/ui/Button';
 import SegmentedControl from '../components/ui/SegmentedControl';
-import { Plus, RefreshCw, List, LayoutGrid, Download, Upload, Loader2, SlidersHorizontal, ChevronDown, FileSpreadsheet } from 'lucide-react';
+import { Package, Plus, RefreshCw, List, LayoutGrid, Download, Upload, Loader2, SlidersHorizontal, ChevronDown, FileSpreadsheet } from 'lucide-react';
 import { viewFromParams, withViewParam, countActiveFilters, initialViewMode } from '../utils/inventoryView';
 
 // Serialized assets (default) or bulk items kept as a count (?view=bulk).
@@ -61,6 +61,7 @@ export default function Inventory() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { categories, loading: categoriesLoading } = useCategories();
 
+  const [searchReset, setSearchReset] = useState(0);
   const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '');
   const [selectedCategoryId, setSelectedCategoryId] = useState(searchParams.get('categoryId') || 'all');
   const [selectedStatus, setSelectedStatus] = useState(searchParams.get('status') || 'all');
@@ -248,6 +249,7 @@ export default function Inventory() {
     && (!Array.isArray(assets) || assets.length === 0);
 
   const handleClearFilters = () => {
+    setSearchReset(n => n + 1);
     setSearchQuery('');
     setSelectedCategoryId('all');
     setSelectedStatus('all');
@@ -284,10 +286,15 @@ export default function Inventory() {
   const handleFileChange = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
-    setImporting(true);
+    if (!file || importing) return;
+    // A replacement selection invalidates the old preview even when rejected locally.
     setImportResult(null);
     setPendingImportFile(null);
+    if (!file.size || file.size > 10 * 1024 * 1024 || !/\.xlsx$/i.test(file.name)) {
+      toast.error('Choose a non-empty .xlsx workbook up to 10 MB.');
+      return;
+    }
+    setImporting(true);
     try {
       const res = await importAssetsExcel(file, { dryRun: true });
       setImportResult(res.data?.data);
@@ -300,7 +307,7 @@ export default function Inventory() {
   };
 
   const handleConfirmImport = async () => {
-    if (!pendingImportFile) return;
+    if (importing || !pendingImportFile) return;
     setImporting(true);
     try {
       const res = await importAssetsExcel(pendingImportFile);
@@ -334,14 +341,14 @@ export default function Inventory() {
     <div
       role="toolbar"
       aria-label="Inventory actions"
-      className="flex items-center gap-1 bg-surface border border-border rounded-xl p-1 shadow-sm"
+      className="flex flex-wrap items-center gap-1 bg-surface border border-border rounded-2xl p-1 shadow-xs max-w-full"
     >
       <button
         type="button"
         onClick={() => setViewMode('list')}
         aria-pressed={viewMode === 'list'}
         className={`inline-flex items-center justify-center min-w-10 min-h-10 md:min-w-0 md:min-h-0 p-2.5 md:p-1.5 rounded-lg transition-colors cursor-pointer ${
-          viewMode === 'list' ? 'bg-raised text-primary shadow-sm' : 'text-secondary hover:text-primary'
+          viewMode === 'list' ? 'bg-accent/10 text-accent shadow-sm' : 'text-secondary hover:text-primary'
         }`}
         title="List View"
         aria-label="List view"
@@ -353,7 +360,7 @@ export default function Inventory() {
         onClick={() => setViewMode('grid')}
         aria-pressed={viewMode === 'grid'}
         className={`inline-flex items-center justify-center min-w-10 min-h-10 md:min-w-0 md:min-h-0 p-2.5 md:p-1.5 rounded-lg transition-colors cursor-pointer ${
-          viewMode === 'grid' ? 'bg-raised text-primary shadow-sm' : 'text-secondary hover:text-primary'
+          viewMode === 'grid' ? 'bg-accent/10 text-accent shadow-sm' : 'text-secondary hover:text-primary'
         }`}
         title="Grid View"
         aria-label="Grid view"
@@ -438,7 +445,7 @@ export default function Inventory() {
       {importResult && (
         <ImportResultsPanel
           result={importResult}
-          onDismiss={() => setImportResult(null)}
+          onDismiss={handleCancelImport}
           onConfirm={handleConfirmImport}
           onCancel={handleCancelImport}
           onDownloadTemplate={downloadImportTemplate}
@@ -456,8 +463,7 @@ export default function Inventory() {
         </div>
       )}
 
-      {/* Ownership view */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <SegmentedControl
           label="Asset ownership"
           options={OWNERSHIP_OPTIONS}
@@ -467,14 +473,14 @@ export default function Inventory() {
         />
         {ownership === 'client' && (
           <p className="text-xs text-secondary">
-            Owned by clients: kept for records only and not counted in company totals.
+            Client assets are excluded from company totals.
           </p>
         )}
       </div>
 
       {/* Search Bar & Filter Toolbar */}
       <div className="space-y-3">
-        <SearchBar initialValue={searchQuery} onSearch={handleSearchChange} />
+        <SearchBar key={searchReset} initialValue={searchQuery} onSearch={handleSearchChange} />
         {/* On phones the filters sit behind a disclosure button. */}
         <Button
           variant="secondary"
@@ -514,6 +520,11 @@ export default function Inventory() {
 
       {/* Asset Data Table */}
       <div ref={resultsRegionRef}>
+      {!assetsLoading && !error && assets.length > 0 && (
+        <div role="status" className="text-xs text-secondary font-medium mb-2 tabular-nums">
+          {assetsRefreshing ? 'Updating…' : `${assets.length} ${assets.length === 1 ? 'asset' : 'assets'} shown`}
+        </div>
+      )}
       {showNoAssetsYet ? (
         <EmptyState
           title={ownership === 'client' ? 'No client assets yet' : 'No assets yet'}
@@ -611,10 +622,11 @@ export default function Inventory() {
     <div className="space-y-6 max-w-7xl mx-auto">
       {/* Page Header — "Add Asset" lives in the global TopBar */}
       <PageHeader
+        icon={Package}
         title="Hardware Inventory"
         subtitle={isBulk
           ? 'Items without serial numbers, like bags or cables, kept as a count.'
-          : 'Browse, filter, search, and manage the lifecycle of all registered hardware devices.'}
+          : 'Find devices by serial number, check availability and manage assignments.'}
         actions={isBulk ? bulkActions : assetActions}
       />
 

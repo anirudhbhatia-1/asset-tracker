@@ -86,12 +86,12 @@ export default function AssetDetail() {
       <div className="space-y-6 max-w-7xl mx-auto animate-pulse">
         <div className="h-4 w-32 bg-surface rounded" />
         {/* Same columns as the loaded page so nothing jumps when data arrives. */}
-        <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr] lg:grid-cols-3 gap-6">
-          <div className="md:col-span-1 lg:col-span-2 space-y-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div className="lg:col-span-2 space-y-6">
             <div className="h-72 bg-surface rounded-xl border border-border/60" />
             <div className="h-40 bg-surface rounded-xl border border-border/60" />
           </div>
-          <div className="md:col-span-1 lg:col-span-1">
+          <div>
             <div className="h-96 bg-surface rounded-xl border border-border/60" />
           </div>
         </div>
@@ -148,8 +148,8 @@ export default function AssetDetail() {
       </div>
 
       {/* Main Grid Layout: Specs/Lifecycle on Left (2 cols), Timeline on Right (1 col) */}
-      <div className="grid grid-cols-1 md:grid-cols-[2fr_1fr] lg:grid-cols-3 gap-6 items-start">
-        <div className="md:col-span-1 lg:col-span-2 space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        <div className="lg:col-span-2 space-y-6">
           {/* 1. Technical & Financial Specs Profile */}
           <SpecsProfile asset={asset} onUpdateAssetData={updateAssetData} readOnly={isReadOnly} />
 
@@ -179,7 +179,7 @@ export default function AssetDetail() {
         </div>
 
         {/* 4. Chronological Audit Timeline */}
-        <div className="md:col-span-1 lg:col-span-1 md:sticky md:top-24">
+        <div className="lg:sticky lg:top-24">
           <HistoryTimeline
             history={asset.history || []}
             tickets={assetTickets}

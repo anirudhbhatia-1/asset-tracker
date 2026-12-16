@@ -1,27 +1,33 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Search, X } from 'lucide-react';
 import { controlClass } from '../ui/fieldStyles';
 
-export default function SearchBar({ initialValue = '', onSearch, placeholder = 'Search by asset name, model, or serial number…', label = 'Search' }) {
+export default function SearchBar({ initialValue = '', onSearch, placeholder = 'Search by asset name, model, or serial number…', label = 'Search', maxLength }) {
+  const input = useRef(null);
   const [searchTerm, setSearchTerm] = useState(initialValue);
+  const [previousValue, setPreviousValue] = useState(initialValue);
 
-  // Sync state if initialValue changes from outside (e.g. clear filters)
-  useEffect(() => {
-    setSearchTerm(initialValue);
-  }, [initialValue]);
+  // Keep a trailing space while typing multiple words. Reset the draft for
+  // external URL changes, but don't move the cursor on our own updates.
+  if (previousValue !== initialValue) {
+    setPreviousValue(initialValue);
+    if (searchTerm.trim() !== initialValue) setSearchTerm(initialValue);
+  }
 
   // Debounce 300ms per PRD 6.2.1
   useEffect(() => {
+    if (searchTerm.trim() === initialValue.trim()) return;
     const handler = setTimeout(() => {
       onSearch(searchTerm.trim());
     }, 300);
 
     return () => clearTimeout(handler);
-  }, [searchTerm, onSearch]);
+  }, [searchTerm, initialValue, onSearch]);
 
   const handleClear = () => {
     setSearchTerm('');
-    onSearch('');
+    if (initialValue) onSearch('');
+    input.current?.focus();
   };
 
   return (
@@ -30,13 +36,15 @@ export default function SearchBar({ initialValue = '', onSearch, placeholder = '
         <Search className="w-4.5 h-4.5" />
       </div>
       <input
+        ref={input}
+        maxLength={maxLength}
         type="text"
         role="searchbox"
         aria-label={label}
         value={searchTerm}
         onChange={(e) => setSearchTerm(e.target.value)}
         placeholder={placeholder}
-        className={`${controlClass()} pl-10 pr-10 shadow-sm`}
+        className={`${controlClass()} px-10! h-11 bg-surface! shadow-xs`}
       />
       {searchTerm && (
         <button

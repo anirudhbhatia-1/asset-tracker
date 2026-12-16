@@ -132,7 +132,7 @@ const CreateTicketModal = ({ isOpen, onClose, onSubmit, initialType = 'issue', i
   };
 
   return (
-    <Modal
+    <Modal fitViewport
       isOpen={isOpen}
       onClose={onClose}
       title="Raise a Ticket"

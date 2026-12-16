@@ -1,31 +1,53 @@
-import React, { useState, useEffect } from 'react';
-import { Outlet } from 'react-router-dom';
+import React, { useCallback, useState, useEffect } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import OfflineBanner from './OfflineBanner';
+import usePaletteShortcut from '../../hooks/usePaletteShortcut';
+import CommandPalette from '../search/CommandPalette';
 import RouteErrorBoundary from '../ErrorBoundary';
 
-// The full 256px sidebar only auto-opens from xl (1280px); between 768 and
-// 1279px it starts as the 80px icon rail so tables keep their width.
+// Keep separate desktop and tablet choices so rotating a tablet or returning
+// from a narrow window doesn't overwrite the desktop layout.
 const WIDE_QUERY = '(min-width: 1280px)';
-const isWideScreen = () => typeof window === 'undefined' || window.matchMedia(WIDE_QUERY).matches;
+function sidebarPreference(wide) {
+  try {
+    const value = localStorage.getItem(wide ? 'sidebar.desktop' : 'sidebar.tablet');
+    if (value !== null) return value === 'open';
+  } catch { /* Storage may be disabled. */ }
+  return wide;
+}
 
 const MainLayout = () => {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(isWideScreen);
+  // Only one navigation overlay can be open. Changing history entries also
+  // closes it, so Back cannot revive an old menu over the destination.
+  const { key } = useLocation();
+  const [panel, setPanel] = useState(null);
+  if (panel && panel.key !== key) setPanel(null);
+  const showPanel = useCallback(name => setPanel(name ? { key, name } : null), [key]);
+  const isPaletteOpen = panel?.name === 'search';
+  const openSearch = () => showPanel('search');
+  const closeSearch = () => showPanel(null);
+  usePaletteShortcut({ isOpen: isPaletteOpen, onOpen: openSearch, onClose: closeSearch });
 
-  // Open on wide screens, collapsed below 1280px — but only when the width
-  // crosses that breakpoint, so ordinary resizes keep a manual toggle.
+  const [isSidebarOpen, setIsSidebarOpen] = useState(() => sidebarPreference(window.matchMedia(WIDE_QUERY).matches));
   useEffect(() => {
     const media = window.matchMedia(WIDE_QUERY);
-    const handleChange = (e) => setIsSidebarOpen(e.matches);
+    const handleChange = (event) => setIsSidebarOpen(sidebarPreference(event.matches));
     media.addEventListener('change', handleChange);
     return () => media.removeEventListener('change', handleChange);
   }, []);
 
-  const toggleSidebar = () => setIsSidebarOpen(prev => !prev);
+  const toggleSidebar = () => {
+    const wide = window.matchMedia(WIDE_QUERY).matches;
+    try {
+      localStorage.setItem(wide ? 'sidebar.desktop' : 'sidebar.tablet', isSidebarOpen ? 'closed' : 'open');
+    } catch { /* The in-memory toggle still works. */ }
+    setIsSidebarOpen(!isSidebarOpen);
+  };
 
   return (
-    <div className="min-h-screen bg-base text-primary flex">
+    <div className="app-shell min-h-dvh text-primary flex" style={{ '--sidebar-size': isSidebarOpen ? '17.5rem' : '4rem' }}>
       {/* First stop for keyboard users: jump past the sidebar and top bar. */}
       <a
         href="#main-content"
@@ -33,12 +55,13 @@ const MainLayout = () => {
       >
         Skip to Main Content
       </a>
-      <Sidebar isOpen={isSidebarOpen} />
+      <Sidebar isOpen={isSidebarOpen} onToggle={toggleSidebar} onSearch={openSearch}
+        moreOpen={panel?.name === 'more'} showPanel={showPanel} />
 
       {/* Main Content Area */}
-      <div className={`flex-1 flex flex-col min-w-0 transition-[margin] duration-300 pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 ${isSidebarOpen ? 'md:ml-64' : 'md:ml-20'}`}>
+      <div className="flex-1 flex flex-col min-w-0 transition-[margin-left] duration-200 ease-out pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 md:ml-(--sidebar-size)">
         <OfflineBanner />
-        <TopBar toggleSidebar={toggleSidebar} />
+        <TopBar panel={panel?.name} showPanel={showPanel} />
         {/* overflow-x-clip (not overflow-auto) so position: sticky children stick to the window scroll */}
         <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 xl:p-10 overflow-x-clip scroll-mt-20 focus:outline-none">
           {/* A page that fails to render shows a friendly error here; the
@@ -48,6 +71,7 @@ const MainLayout = () => {
           </RouteErrorBoundary>
         </main>
       </div>
+      {isPaletteOpen && <CommandPalette onClose={closeSearch} />}
     </div>
   );
 };

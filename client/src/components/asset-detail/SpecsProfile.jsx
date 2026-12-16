@@ -81,9 +81,9 @@ export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
   };
 
   return (
-    <div className="bg-surface rounded-xl border border-border/80 p-6 shadow-sm space-y-6">
+    <div className="bg-surface rounded-2xl border border-border/80 p-4 sm:p-6 wrap-anywhere shadow-sm space-y-6">
       {/* Header: Name, Category, Asset Type, Status, Edit Button */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-5">
         <div className="flex items-start gap-3.5 min-w-0">
           <Badge
             badgeChar={asset.categoryBadgeChar || asset.categoryName || '?'}
@@ -93,7 +93,7 @@ export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
           />
           <div className="min-w-0">
             <div className="flex items-center gap-2.5 flex-wrap">
-              <h2 className="text-xl font-bold text-primary tracking-tight line-clamp-2 break-words min-w-0" title={asset.name}>{asset.name}</h2>
+              <h1 className="text-xl font-bold text-primary tracking-tight wrap-anywhere min-w-0">{asset.name}</h1>
               <Pill size="md">
                 {asset.categoryName || 'Uncategorized'}
               </Pill>
@@ -105,7 +105,7 @@ export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-3 self-start sm:self-center shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusPill status={asset.status} />
           {asset.serialNumber && (
             <Button

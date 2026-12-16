@@ -249,7 +249,7 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
 
   return (
     <>
-      <Modal
+      <Modal fitViewport
         isOpen={isOpen}
         onClose={onClose}
         title={`Offboarding: ${data.employeeName || `#${request.id}`}`}
@@ -403,7 +403,7 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
       </Modal>
 
       {/* Missing confirmation */}
-      <Modal
+      <Modal fitViewport
         isOpen={!!missingItem}
         onClose={busyItemId ? () => {} : () => setMissingItem(null)}
         title="Report asset missing"
@@ -440,7 +440,7 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
       </Modal>
 
       {/* Cancel confirmation */}
-      <Modal
+      <Modal fitViewport
         isOpen={confirmCancel}
         onClose={cancelling ? () => {} : () => setConfirmCancel(false)}
         title="Cancel offboarding"
@@ -462,7 +462,7 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
       </Modal>
 
       {/* Complete confirmation */}
-      <Modal
+      <Modal fitViewport
         isOpen={completeOpen}
         onClose={completing ? () => {} : () => setCompleteOpen(false)}
         title="Complete offboarding"

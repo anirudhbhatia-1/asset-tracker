@@ -33,10 +33,10 @@ export default function DirectorDashboard() {
     <div className="space-y-6 max-w-7xl mx-auto pb-10 animate-fadeIn">
       {/* Header Banner */}
       <PageHeader
-        className="bg-gradient-to-r from-accent/20 via-surface to-raised border border-accent/30 rounded-xl p-6 shadow-xl"
+        className="pt-1"
         icon={ShieldCheck}
         title="Executive Super-Dashboard"
-        subtitle="Cross-team summary, per-team dashboard views, and access control."
+        subtitle="Monitor assets, service queues and new hires."
         actions={(
           <Link
             to="/settings/roles"
@@ -55,7 +55,7 @@ export default function DirectorDashboard() {
       <AttentionPanel />
 
       {/* Mode View Switcher Tabs (selected view is kept in the URL as ?tab=) */}
-      <div className="border-b border-border/80 pb-3">
+      <div className="flex min-w-0">
         <SegmentedControl
           label="Director view modes"
           value={activeTab}

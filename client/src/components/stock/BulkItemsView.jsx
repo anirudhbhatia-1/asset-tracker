@@ -63,10 +63,11 @@ export default function BulkItemsView({ createOpen, onCreateOpen, onCreateClose,
           onChange={(e) => onSearchChange(e.target.value)}
           aria-label="Search bulk items by name"
           placeholder="Search bulk items by name…"
-          className={`${controlClass()} pl-10 pr-4`}
+          className={`${controlClass()} pl-10! pr-4! h-11 bg-surface!`}
         />
       </div>
 
+      {loaded && !error && <p role="status" className="text-xs text-secondary tabular-nums">{visibleItems.length} of {items.length} bulk item types</p>}
       {error && (
         <div role="alert" className="bg-danger/10 border border-danger/30 rounded-xl p-4 text-sm text-danger flex items-center justify-between gap-3">
           <span>{error}</span>

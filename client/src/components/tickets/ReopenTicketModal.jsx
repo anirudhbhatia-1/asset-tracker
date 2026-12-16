@@ -31,7 +31,7 @@ export default function ReopenTicketModal({ ticket, onClose, onReopen }) {
   };
 
   return (
-    <Modal
+    <Modal fitViewport
       isOpen={!!ticket}
       onClose={handleClose}
       title={`Reopen ${ticketRef(ticket)}`}

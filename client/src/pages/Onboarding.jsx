@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { createPeopleMatcher } from '../utils/peopleSearch';
 import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Plus, Users, AlertCircle, Building2, MapPin } from 'lucide-react';
@@ -10,6 +11,7 @@ import OnboardingDetailsModal from '../components/hr/OnboardingDetailsModal';
 import { onActivateKey } from '../utils/a11y';
 import PageHeader from '../components/ui/PageHeader';
 import { formatDate } from '../utils/formatters';
+import SearchBar from '../components/inventory/SearchBar';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import EmptyState from '../components/ui/EmptyState';
 import Button from '../components/ui/Button';
@@ -21,6 +23,7 @@ const Onboarding = () => {
   
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('active'); // pending, in_progress, arranged
   const [requestsLoaded, setRequestsLoaded] = useState(false);
 
@@ -77,8 +80,9 @@ const Onboarding = () => {
     clearDeepLink();
   }, [clearDeepLink]);
 
+  const matches = createPeopleMatcher(query);
   const filteredRequests = requests.filter(r => {
-    if (filter === 'all') return true;
+    if (!matches(r.new_hire_name, r.new_hire_email, r.department, r.location)) return false;
     if (filter === 'active') return ['pending', 'in_progress', 'arranged'].includes(r.status);
     if (filter === 'completed') return ['completed', 'cancelled'].includes(r.status);
     return true;
@@ -101,28 +105,36 @@ const Onboarding = () => {
       />
 
       {/* Filters */}
-      <SegmentedControl
-        label="Request status"
-        value={filter}
-        onChange={setFilter}
-        options={[
-          { value: 'active', label: 'Active' },
-          { value: 'completed', label: 'Completed' },
-          { value: 'all', label: 'All' },
-        ]}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl
+          label="Request status"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: 'active', label: 'Active' },
+            { value: 'completed', label: 'Closed' },
+            { value: 'all', label: 'All' },
+          ]}
+        />
+        <div className="min-w-0 flex-1 basis-72 sm:max-w-sm">
+          <SearchBar label="Search onboarding requests" placeholder="Name, email or department"
+            initialValue={query} onSearch={setQuery} />
+        </div>
+      </div>
 
       {/* Error State */}
       {error && (
         <div className="bg-error/10 border border-error/20 text-error rounded-lg p-4 flex items-center gap-3">
           <AlertCircle className="w-5 h-5 shrink-0" />
-          <p className="text-sm font-medium">{error}</p>
+          <p role="alert" className="flex-1 text-sm font-medium">{error}</p>
+          <Button size="sm" variant="secondary" disabled={loading} onClick={() => fetchRequests()}>Retry</Button>
         </div>
       )}
 
-      {/* Requests Table (empty state sits outside the table so it isn't
-          clipped by the sideways-scrolling area on phones) */}
-      {!loading && filteredRequests.length === 0 ? (
+      {error && !requests.length ? null : !loading && !filteredRequests.length && query ? (
+        <EmptyState title="No matches in this view" description="Try a different name or change the status filter."
+          actionText="Clear search" onAction={() => setQuery('')} />
+      ) : !loading && filteredRequests.length === 0 ? (
         <EmptyState
           icon={Users}
           title="No onboarding requests found"
@@ -131,16 +143,14 @@ const Onboarding = () => {
             : filter === 'completed' ? 'No completed or cancelled requests yet.' : 'No onboarding requests have been submitted yet.'}
         />
       ) : (
-      <div className="bg-surface border border-border rounded-xl shadow-sm overflow-hidden">
-        {/* Scroll affordance */}
-        <div className="relative">
-          <div className="absolute top-0 right-0 bottom-0 w-8 bg-gradient-to-l from-surface to-transparent pointer-events-none z-10 md:hidden" />
-          <div className="overflow-x-auto pb-1">
-            <table aria-label="Onboarding requests" className="w-full text-left text-sm whitespace-nowrap">
+      <div className="request-list">
+        <div className="request-frame">
+          <div className="overflow-x-auto">
+            <table aria-label="Onboarding requests" className="w-full text-left text-sm wrap-anywhere">
               <thead className="bg-base border-b border-border text-secondary">
                 <tr>
                   <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">New Hire</th>
-                  <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">Role / Dept</th>
+                  <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">Department</th>
                   <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">Joining Date</th>
                   <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">Status</th>
                   {hasPermission('onboarding:fulfill') && <th scope="col" className="px-6 py-4 font-medium uppercase tracking-wider text-xs">Requested By</th>}
@@ -169,11 +179,11 @@ const Onboarding = () => {
                     onKeyDown={onActivateKey(() => setSelectedRequest(req))}
                     className="hover:bg-raised/30 transition-colors cursor-pointer group"
                   >
-                    <td className="px-6 py-4">
+                    <td data-label="" className="px-6 py-4">
                       <div className="font-medium text-primary group-hover:text-accent">{req.new_hire_name}</div>
                       {req.new_hire_email && <div className="text-xs text-secondary mt-0.5">{req.new_hire_email}</div>}
                     </td>
-                    <td className="px-6 py-4">
+                    <td data-label="Department" className="px-6 py-4">
                       <div className="flex items-center gap-2 text-primary">
                         <Building2 className="w-3.5 h-3.5 text-secondary" />
                         {req.department || '—'}
@@ -185,14 +195,14 @@ const Onboarding = () => {
                         </div>
                       )}
                     </td>
-                    <td className="px-6 py-4 font-medium text-primary">
+                    <td data-label="Joining date" className="px-6 py-4 font-medium text-primary">
                       {formatDate(req.joining_date)}
                     </td>
-                    <td className="px-6 py-4"><OnboardingStatusBadge status={req.status} /></td>
+                    <td data-label="Status" className="px-6 py-4"><OnboardingStatusBadge status={req.status} /></td>
                     {hasPermission('onboarding:fulfill') && (
-                      <td className="px-6 py-4 text-secondary">{req.requested_by_email}</td>
+                      <td data-label="Requested by" className="px-6 py-4 text-secondary">{req.requested_by_email}</td>
                     )}
-                    <td className="px-6 py-4 text-secondary">
+                    <td data-label="Submitted" className="px-6 py-4 text-secondary">
                       {formatDate(req.created_at)}
                     </td>
                   </tr>

@@ -42,6 +42,7 @@ const Tickets = () => {
     transferTicket, confirmCloseTicket, reopenTicket,
   } = useTickets(INITIAL_FILTERS);
 
+  const [searchReset, setSearchReset] = useState(0);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedTicket, setSelectedTicket] = useState(null);
   const [reopeningTicket, setReopeningTicket] = useState(null);
@@ -64,6 +65,7 @@ const Tickets = () => {
 
   // Which scope the current `tickets` list belongs to, so the deep-link
   // lookup below never searches a stale or still-loading list.
+  const scope = queueScope === 'my_queue' ? undefined : queueScope;
   const [loadedScope, setLoadedScope] = useState(null);
 
   // Deep link from notifications: /tickets?ticket=<id>
@@ -72,16 +74,12 @@ const Tickets = () => {
 
   useEffect(() => {
     let cancelled = false;
-    let scope;
-    if (queueScope === 'all') scope = 'all';
-    else if (queueScope === 'my_tickets') scope = 'my_tickets';
-    else scope = undefined; // default: my_queue
     setLoadedScope(null);
     fetchTickets({ scope }).then(() => {
       if (!cancelled) setLoadedScope(queueScope);
     });
     return () => { cancelled = true; };
-  }, [fetchTickets, queueScope]);
+  }, [fetchTickets, queueScope, scope]);
 
   const clearDeepLink = useCallback(() => {
     setSearchParams(prev => {
@@ -136,7 +134,19 @@ const Tickets = () => {
     clearDeepLink();
   }, [clearDeepLink]);
 
-  const visibleTickets = sortTickets(filterTickets(tickets, query), query.sort);
+  const scoped = filterTickets(tickets, { ...query, status: 'all' });
+  const active = filterTickets(scoped, { status: 'active' });
+  const totals = { all: scoped.length, active: active.length, done: scoped.length - active.length };
+  const statusOptions = STATUS_FILTERS.map(option => ({
+    ...option, count: loading || isPlaceholder || error ? undefined : totals[option.value],
+  }));
+  const visibleTickets = sortTickets(query.status === 'all' ? scoped : query.status === 'active' ? active
+    : filterTickets(scoped, { status: 'done' }), query.sort);
+  const clearFilters = () => {
+    // Also drop any text still waiting for the debounce timer.
+    setSearchReset(n => n + 1);
+    setQuery({ status: 'all', priority: undefined, q: undefined, queue: undefined });
+  };
   const isFiltered = query.status !== 'all' || query.priority !== 'all' || Boolean(query.q) || Boolean(query.queue);
   const showEmployee = isAdminOrHr && queueScope !== 'my_tickets';
 
@@ -155,9 +165,9 @@ const Tickets = () => {
       />
 
       {/* Filters */}
-      <div className="space-y-3">
+      <div className="space-y-3 rounded-2xl border border-border p-3 sm:p-4 bg-surface shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl label="Ticket status" value={query.status} onChange={(status) => setQuery({ status })} options={STATUS_FILTERS} />
+          <SegmentedControl label="Ticket status" value={query.status} onChange={(status) => setQuery({ status })} options={statusOptions} size="sm" />
 
           {showQueueToggle && (
             <SegmentedControl
@@ -183,17 +193,19 @@ const Tickets = () => {
             </button>
           )}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_auto] gap-2">
+        <div className="grid grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto] gap-2 [&>div:first-child]:max-lg:col-span-2">
           <SearchBar
+            key={searchReset}
+            maxLength={100}
             initialValue={query.q}
             onSearch={handleSearch}
             label="Search tickets"
             placeholder={showEmployee ? 'Search by title, person, device or TK number…' : 'Search by title, device or TK number…'}
           />
-          <Select aria-label="Priority" value={query.priority} onChange={(e) => setQuery({ priority: e.target.value })} className="sm:w-44">
+          <Select aria-label="Priority" value={query.priority} onChange={(e) => setQuery({ priority: e.target.value })} className="lg:w-44! min-w-0">
             {PRIORITY_FILTERS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </Select>
-          <Select aria-label="Sort tickets" value={query.sort} onChange={(e) => setQuery({ sort: e.target.value })} className="sm:w-44">
+          <Select aria-label="Sort tickets" value={query.sort} onChange={(e) => setQuery({ sort: e.target.value })} className="lg:w-44! min-w-0">
             {SORTS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </Select>
         </div>
@@ -202,14 +214,15 @@ const Tickets = () => {
       {error && (
         <div role="alert" className="bg-error/10 border border-error/20 text-error rounded-lg p-4 flex items-center gap-3">
           <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
-          <p className="text-sm font-medium">{error}</p>
+          <p className="text-sm font-medium flex-1">{error}</p>
+          <Button variant="secondary" size="sm" disabled={loading} onClick={() => fetchTickets({ scope })}>Retry</Button>
         </div>
       )}
 
       {/* Tickets (the empty state sits outside the table so it isn't
           clipped by the sideways-scrolling area). Skeleton rows only on the
           first load; switching views or reloading keeps the rows. */}
-      {!loading && visibleTickets.length === 0 ? (
+      {error && !visibleTickets.length ? null : !loading && visibleTickets.length === 0 ? (
         <EmptyState
           icon={TicketIcon}
           title="No Tickets Found"
@@ -218,14 +231,17 @@ const Tickets = () => {
             : (canRaiseTicket ? 'Nothing here yet. Raise a ticket to report a problem or request something.' : 'There are no tickets in this view.')}
           actionText={isFiltered ? 'Clear Filters' : (canRaiseTicket ? 'Raise Ticket' : undefined)}
           onAction={isFiltered
-            ? () => setQuery({ status: 'all', priority: undefined, q: undefined, queue: undefined })
+            ? clearFilters
             : (canRaiseTicket ? () => setIsCreateModalOpen(true) : undefined)}
         />
       ) : (
       <>
-      <p className="sr-only" aria-live="polite">{loading ? '' : `${visibleTickets.length} ticket${visibleTickets.length === 1 ? '' : 's'}`}</p>
+      <div className="flex items-center justify-between gap-3 text-xs text-secondary">
+        <span role="status">{loading || isPlaceholder ? 'Loading tickets…' : `${visibleTickets.length} ticket${visibleTickets.length === 1 ? '' : 's'} shown`}</span>
+        {isFiltered && <Button variant="ghost" size="sm" onClick={clearFilters}>Clear Filters</Button>}
+      </div>
       {/* Phones: one card per ticket */}
-      <ul aria-label="Support tickets" aria-busy={loading || undefined} className="md:hidden space-y-3">
+      <ul aria-label="Support tickets" aria-busy={loading || undefined} className="lg:hidden space-y-3">
         {loading ? [1, 2, 3].map((i) => (
           <li key={i} className="bg-surface border border-border rounded-xl p-4 animate-pulse space-y-2">
             <div className="h-4 bg-raised rounded w-48" />
@@ -243,7 +259,7 @@ const Tickets = () => {
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="font-medium text-primary truncate">{ticket.title}</div>
+                <div className="font-semibold text-primary line-clamp-2 wrap-anywhere">{ticket.title}</div>
                 <div className="text-xs text-secondary truncate mt-0.5">{ticket.description || 'No description'}</div>
               </div>
               <span className="font-mono text-xs text-secondary shrink-0">{ticketRef(ticket)}</span>
@@ -262,7 +278,7 @@ const Tickets = () => {
         ))}
       </ul>
 
-      <div className="hidden md:block bg-surface border border-border rounded-xl shadow-sm overflow-hidden">
+      <div className="hidden lg:block bg-surface border border-border rounded-2xl shadow-sm overflow-hidden">
         <div className={`overflow-x-auto pb-1 transition-opacity ${isPlaceholder ? 'opacity-60' : ''}`}>
           <table aria-label="Support tickets" aria-busy={loading || isPlaceholder || undefined} className="w-full text-left text-sm whitespace-nowrap">
             <thead className="bg-base border-b border-border text-secondary">
@@ -298,12 +314,12 @@ const Tickets = () => {
                     aria-label={`Open ticket ${ticketRef(ticket)}: ${ticket.title}`}
                     tabIndex={0}
                     onKeyDown={onActivateKey(() => setSelectedTicket(ticket))}
-                    className="hover:bg-raised/30 transition-colors cursor-pointer group focus-visible:outline-none focus-visible:bg-raised/40"
+                    className="hover:bg-accent/5 transition-colors cursor-pointer group focus-visible:-outline-offset-2"
                   >
                     <td className={`${TD} font-mono text-xs text-secondary group-hover:text-accent`}>{ticketRef(ticket)}</td>
                     <td className={TD}>
-                      <div className="font-medium text-primary max-w-xs truncate">{ticket.title}</div>
-                      <div className="text-xs text-secondary truncate max-w-xs mt-0.5">{ticket.description || 'No description'}</div>
+                      <div className="font-semibold text-primary max-w-xs whitespace-normal wrap-anywhere line-clamp-2">{ticket.title}</div>
+                      <div className="text-xs text-secondary truncate max-w-56 mt-0.5">{ticket.description || 'No description'}</div>
                     </td>
                     <td className={TD}><PriorityBadge priority={ticket.priority} /></td>
                     <td className={TD}>

@@ -395,7 +395,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
   ].filter(Boolean);
 
   const scrollToSection = (id) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
   };
 
   const errorCount = Object.values(errors).filter(Boolean).length;
@@ -411,7 +411,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
   });
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-8 bg-surface rounded-xl border border-border/80 p-6 sm:p-8 shadow-sm max-w-4xl mx-auto">
+    <form onSubmit={handleSubmit} className="space-y-8 bg-surface rounded-2xl border border-border/80 p-4 sm:p-8 shadow-sm max-w-4xl mx-auto">
       {/* Section index */}
       <nav aria-label="Form sections" className="flex flex-wrap items-center gap-2 -mt-1">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-secondary mr-1">Jump to:</span>
@@ -428,7 +428,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
       </nav>
 
       {/* Form Section 1: Core Specifications */}
-      <div id="asset-section-identity" className="space-y-6 scroll-mt-24">
+      <div id="asset-section-identity" className="space-y-6 scroll-mt-4">
         <div className="border-b border-border/60 pb-3">
           <h2 className="text-lg font-bold text-primary flex items-center gap-2">
             <Tag className="w-5 h-5 text-accent" />
@@ -641,7 +641,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
       </div>
 
       {/* Form Section 2: Financial & Operational Details */}
-      <div id="asset-section-financial" className="space-y-6 pt-4 border-t border-border/60 scroll-mt-24">
+      <div id="asset-section-financial" className="space-y-6 pt-4 border-t border-border/60 scroll-mt-4">
         <div className="border-b border-border/60 pb-3">
           <h2 className="text-lg font-bold text-primary flex items-center gap-2">
             <DollarSign className="w-5 h-5 text-accent" />
@@ -704,7 +704,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
 
       {/* Form Section: Dynamic Extended Specifications */}
       {categoryId && (
-        <div id="asset-section-extended" className="space-y-6 pt-4 border-t border-border/60 scroll-mt-24">
+        <div id="asset-section-extended" className="space-y-6 pt-4 border-t border-border/60 scroll-mt-4">
           <div className="border-b border-border/60 pb-3">
             <h2 className="text-lg font-bold text-primary flex items-center gap-2">
               <Cpu className="w-5 h-5 text-accent" />
@@ -789,7 +789,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
 
       {/* Form Section 3: Optional Immediate Allocation per PRD 6.7.3 */}
       {!isEdit && (
-        <div id="asset-section-allocation" className="space-y-6 pt-4 border-t border-border/60 scroll-mt-24">
+        <div id="asset-section-allocation" className="space-y-6 pt-4 border-t border-border/60 scroll-mt-4">
           <div className="flex items-center justify-between border-b border-border/60 pb-3">
             <div>
               <h2 className="text-lg font-bold text-primary flex items-center gap-2">
@@ -902,7 +902,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
 
       {/* Accessories / Sub-Assets */}
       {!isEdit && (
-        <div id="asset-section-accessories" className="space-y-4 pt-6 border-t border-border/60 scroll-mt-24">
+        <div id="asset-section-accessories" className="space-y-4 pt-6 border-t border-border/60 scroll-mt-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-primary flex items-center gap-2">
@@ -1057,18 +1057,18 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
       {/* Save bar — the form's only submit control. Sticky at the viewport
           bottom on md+; on phones it sits at the end of the form so it never
           covers inputs (the page already leaves room for the tab bar). */}
-      <div className="md:sticky md:bottom-0 z-20 -mx-6 sm:-mx-8 -mb-6 sm:-mb-8 px-6 sm:px-8 py-3 sm:py-4 bg-surface/95 backdrop-blur-md border-t border-border rounded-b-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="md:sticky md:bottom-0 z-20 -mx-4 sm:-mx-8 -mb-4 sm:-mb-8 px-4 sm:px-8 py-3 sm:py-4 bg-surface/95 backdrop-blur-md border-t border-border rounded-b-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className={`text-xs flex items-center gap-1.5 ${errorCount ? 'text-danger' : 'text-secondary'}`} aria-live="polite">
           {errorCount ? (
             <>
               <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span>{errorCount === 1 ? '1 field needs attention.' : `${errorCount} fields need attention.`}</span>
+              <button type="button" className="underline underline-offset-2 cursor-pointer" onClick={() => focusFirstInvalid(errors)}>{errorCount === 1 ? '1 field needs attention.' : `${errorCount} fields need attention.`}</button>
             </>
           ) : (
             <span>Fields marked <span className="text-danger">*</span> are required.</span>
           )}
         </p>
-        <div className="flex items-center justify-end gap-3">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Button
             type="button"
             variant="secondary"

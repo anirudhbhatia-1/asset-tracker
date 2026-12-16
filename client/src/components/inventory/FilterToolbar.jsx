@@ -1,4 +1,5 @@
 import React from 'react';
+import FilterStrip from '../ui/FilterStrip';
 import Badge from '../ui/Badge';
 import useLocations from '../../hooks/useLocations';
 import { STATUS_OPTIONS, WARRANTY_OPTIONS } from './filterOptions';
@@ -18,17 +19,13 @@ export default function FilterToolbar({
   const safeCategories = Array.isArray(categories) ? categories : [];
 
   return (
-    <div className="bg-surface/60 border border-border/60 rounded-xl p-4 space-y-3.5 shadow-sm">
-      {/* Top row: Category chips (wrap so none are cut off on small screens) */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-semibold text-secondary inline-flex items-center gap-1.5 shrink-0 mr-2 uppercase tracking-wider">
-          Category:
-        </span>
-
+    <div className="bg-surface border border-border rounded-2xl p-3 sm:px-4 space-y-2 shadow-xs">
+      <FilterStrip label="Asset categories" value={selectedCategoryId}>
         <button
           type="button"
+          aria-pressed={selectedCategoryId === 'all'}
           onClick={() => onSelectCategory('all')}
-          className={`px-3 py-1 rounded-full text-xs font-medium transition duration-150 active:scale-[0.97] shrink-0 cursor-pointer ${
+          className={`px-3 py-2 rounded-full text-xs font-medium transition duration-150 active:scale-[0.97] shrink-0 cursor-pointer ${
             selectedCategoryId === 'all'
               ? 'bg-accent text-on-accent shadow-sm ring-2 ring-accent/30 font-semibold'
               : 'bg-surface text-secondary border border-border hover:bg-raised/70 hover:text-primary active:bg-raised'
@@ -42,9 +39,10 @@ export default function FilterToolbar({
           return (
             <button
               key={cat.id}
+              aria-pressed={isActive}
               type="button"
               onClick={() => onSelectCategory(cat.id)}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition duration-150 active:scale-[0.97] shrink-0 inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`px-3 py-2 rounded-full text-xs font-medium transition duration-150 active:scale-[0.97] shrink-0 inline-flex items-center gap-1.5 cursor-pointer ${
                 isActive
                   ? 'bg-accent text-on-accent shadow-sm ring-2 ring-accent/30 font-semibold'
                   : 'bg-surface text-secondary border border-border hover:bg-raised/70 hover:text-primary active:bg-raised'
@@ -55,21 +53,21 @@ export default function FilterToolbar({
             </button>
           );
         })}
-      </div>
+      </FilterStrip>
 
       {/* Bottom row: Status, Location, Warranty dropdowns (clearing lives in the active-filters row) */}
       <div className="pt-2 border-t border-border/50 text-xs">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {/* Status Dropdown */}
-          <div className="flex items-center gap-2">
+          <div className="grid min-w-0 grid-cols-[4rem_1fr] sm:grid-cols-1 xl:grid-cols-[auto_1fr] items-center gap-1.5">
             <label htmlFor="status-filter" className="text-secondary font-medium">
-              Status:
+              Status
             </label>
             <select
               id="status-filter"
               value={selectedStatus}
               onChange={(e) => onSelectStatus(e.target.value)}
-              className="min-w-[120px] bg-surface border border-border rounded-lg px-2.5 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
+              className="min-w-0 w-full bg-base border border-border rounded-lg px-2.5 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
             >
               <option value="all">All Statuses</option>
               {STATUS_OPTIONS.map((opt) => (
@@ -79,15 +77,15 @@ export default function FilterToolbar({
           </div>
 
           {/* Location Dropdown */}
-          <div className="flex items-center gap-2">
+          <div className="grid min-w-0 grid-cols-[4rem_1fr] sm:grid-cols-1 xl:grid-cols-[auto_1fr] items-center gap-1.5">
             <label htmlFor="location-filter" className="text-secondary font-medium">
-              Location:
+              Location
             </label>
             <select
               id="location-filter"
               value={selectedLocation}
               onChange={(e) => onSelectLocation(e.target.value)}
-              className="min-w-[120px] bg-surface border border-border rounded-lg px-2.5 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
+              className="min-w-0 w-full bg-base border border-border rounded-lg px-2.5 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
             >
               <option value="all">All Locations</option>
               {locations.map((loc) => (
@@ -99,15 +97,15 @@ export default function FilterToolbar({
           </div>
 
           {/* Warranty Dropdown */}
-          <div className="flex items-center gap-2">
+          <div className="grid min-w-0 grid-cols-[4rem_1fr] sm:grid-cols-1 xl:grid-cols-[auto_1fr] items-center gap-1.5">
             <label htmlFor="warranty-filter" className="text-secondary font-medium">
-              Warranty:
+              Warranty
             </label>
             <select
               id="warranty-filter"
               value={selectedWarranty}
               onChange={(e) => onSelectWarranty(e.target.value)}
-              className="min-w-[120px] bg-surface border border-border rounded-lg px-2.5 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
+              className="min-w-0 w-full bg-base border border-border rounded-lg px-2.5 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
             >
               <option value="all">All Warranty</option>
               {WARRANTY_OPTIONS.map((opt) => (

@@ -47,19 +47,19 @@ export default function MetricCard({ title, subtitle, count = 0, icon: Icon, del
     <Wrapper
       onClick={onClick}
       type={onClick ? 'button' : undefined}
-      className={`bg-surface/95 rounded-xl p-5 border border-border/80 shadow-[0_3px_12px_rgba(20,33,58,0.035)] transition duration-200 flex flex-col justify-between text-left w-full
+      className={`bg-surface/95 rounded-2xl p-3.5 sm:p-5 min-w-0 border border-border/80 shadow-[0_3px_12px_rgba(20,33,58,0.035)] transition duration-200 flex flex-col justify-between text-left w-full
         ${onClick ? 'hover:-translate-y-0.5 hover:border-accent/45 hover:shadow-[0_10px_24px_rgba(20,33,58,0.08)] hover:bg-raised/70 cursor-pointer active:translate-y-0' : 'hover:border-border'}`}
     >
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.11em] text-secondary">{title}</span>
+      <div className="flex items-start gap-2 justify-between">
+        <span className="text-xs sm:text-sm font-semibold wrap-anywhere text-secondary">{title}</span>
         {Icon && (
-          <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 shadow-sm ${colorClass}`}>
+          <div className={`size-8 sm:size-10 rounded-xl border flex items-center justify-center shrink-0 shadow-sm ${colorClass}`}>
             <Icon className="w-4.5 h-4.5" />
           </div>
         )}
       </div>
-      <div className="mt-4 flex items-baseline justify-between">
-        <span className="text-[2rem] leading-none font-bold text-primary tracking-[-0.04em] tabular-nums">{displayCount}</span>
+      <div className="mt-3 flex flex-wrap items-baseline justify-between">
+        <span className="text-[1.8rem] sm:text-[2rem] leading-none font-bold text-primary tracking-[-0.04em] tabular-nums">{displayCount}</span>
         {delta && (
           <Pill tone={deltaPositive ? 'success' : 'danger'} size="md">
             <span className="inline-flex items-center gap-0.5">

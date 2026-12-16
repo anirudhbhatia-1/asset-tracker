@@ -150,7 +150,7 @@ const OnboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, o
   );
 
   return (
-    <Modal
+    <Modal fitViewport
       isOpen={isOpen}
       onClose={onClose}
       title={`Onboarding #${request.id}`}

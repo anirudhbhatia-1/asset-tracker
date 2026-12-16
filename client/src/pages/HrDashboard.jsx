@@ -89,32 +89,32 @@ export default function HrDashboard({ embedded = false }) {
       {!embedded && <AttentionPanel />}
 
       {/* HR Metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-surface/95 rounded-xl p-5 border border-border/80 shadow-[0_3px_12px_rgba(20,33,58,0.035)] flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-warning/10 border border-warning/15 flex items-center justify-center text-warning shrink-0">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="bg-surface/95 rounded-2xl p-3.5 lg:p-5 border border-border/80 shadow-[0_3px_12px_rgba(20,33,58,0.035)] flex items-center gap-4">
+          <div className="size-10 rounded-xl bg-warning/10 border border-warning/15 flex items-center justify-center text-warning shrink-0">
             <Users className="w-6 h-6" />
           </div>
           <div>
             <div className="text-2xl font-bold text-primary">{hrMetrics?.pending_onboardings || 0}</div>
-            <div className="text-xs font-semibold text-secondary uppercase tracking-wider mt-0.5">Pending Onboardings</div>
+            <div className="text-xs font-medium text-secondary mt-1">Pending Onboardings</div>
           </div>
         </div>
-        <div className="bg-surface/95 rounded-xl p-5 border border-border/80 shadow-[0_3px_12px_rgba(20,33,58,0.035)] flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-success/10 border border-success/15 flex items-center justify-center text-success shrink-0">
+        <div className="bg-surface/95 rounded-2xl p-3.5 lg:p-5 border border-border/80 shadow-[0_3px_12px_rgba(20,33,58,0.035)] flex items-center gap-4">
+          <div className="size-10 rounded-xl bg-success/10 border border-success/15 flex items-center justify-center text-success shrink-0">
             <Target className="w-6 h-6" />
           </div>
           <div>
             <div className="text-2xl font-bold text-primary">{hrMetrics?.arranged_this_month || 0}</div>
-            <div className="text-xs font-semibold text-secondary uppercase tracking-wider mt-0.5">Arranged This Month</div>
+            <div className="text-xs font-medium text-secondary mt-1">Arranged This Month</div>
           </div>
         </div>
-        <div className="bg-surface/95 rounded-xl p-5 border border-border/80 shadow-[0_3px_12px_rgba(20,33,58,0.035)] flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-info-blue/10 border border-info-blue/15 flex items-center justify-center text-info-blue shrink-0">
+        <div className="bg-surface/95 rounded-2xl p-3.5 lg:p-5 border border-border/80 shadow-[0_3px_12px_rgba(20,33,58,0.035)] flex items-center gap-4">
+          <div className="size-10 rounded-xl bg-info-blue/10 border border-info-blue/15 flex items-center justify-center text-info-blue shrink-0">
             <Laptop className="w-6 h-6" />
           </div>
           <div>
             <div className="text-2xl font-bold text-primary">{hrMetrics?.assets_allocated || 0}</div>
-            <div className="text-xs font-semibold text-secondary uppercase tracking-wider mt-0.5">Assets Allocated</div>
+            <div className="text-xs font-medium text-secondary mt-1">Assets Allocated</div>
           </div>
         </div>
       </div>
