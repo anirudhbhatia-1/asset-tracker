@@ -1,18 +1,19 @@
-import React, { useCallback, useEffect, useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  ClipboardCheck, Package, Laptop, MessageSquare, PlayCircle, CheckCircle2, XCircle, RefreshCw, History, Pencil,
+  ClipboardCheck, Package, Laptop, MessageSquare, PlayCircle, CheckCircle2, XCircle, RefreshCw, History, Pencil, QrCode,
 } from 'lucide-react';
 import { assetAuditsApi } from '../../api/assetAuditsApi';
 import { useAuth } from '../../context/AuthContext';
+import QrLabelsModal from '../inventory/QrLabelsModal';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import Pill from '../ui/Pill';
 import Field, { Input, Textarea } from '../ui/Field';
 import { formatDateTime } from '../../utils/formatters';
 import {
-  AUDIT_STATUS, ITEM_RESULTS, RESULT_CHOICES, describeAuditEvent, describeAuditProgress, describeFindings, findingProblem,
+  AUDIT_STATUS, ITEM_RESULTS, RESULT_CHOICES, auditLabelIssue, canLabelAuditItem, describeAuditEvent, describeAuditProgress, describeFindings, findingProblem,
 } from '../../utils/assetAudits';
 
 const errorMessage = (err, fallback) => err?.response?.data?.message || fallback;
@@ -28,7 +29,7 @@ const ResultPill = ({ result }) => {
 };
 
 /** One checklist row; open audits get an inline "record finding" form. */
-function AuditItemRow({ item, editable, showHolding, canOpenAsset, onSave }) {
+function AuditItemRow({ item, editable, showHolding, canOpenAsset, onLabel, labelIssue, onSave }) {
   const [editing, setEditing] = useState(false);
   const [result, setResult] = useState(item.result === 'pending' ? 'verified' : item.result);
   const [remarks, setRemarks] = useState(item.remarks || '');
@@ -68,7 +69,7 @@ function AuditItemRow({ item, editable, showHolding, canOpenAsset, onSave }) {
   return (
     <li className="bg-base/80 p-3 rounded-xl border border-border/80">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex items-start gap-2.5 min-w-0">
+        <div className="flex items-start gap-2.5 min-w-0 flex-1 basis-32">
           <Icon className="w-4 h-4 mt-0.5 text-accent shrink-0" aria-hidden="true" />
           <div className="min-w-0">
             {item.assetId && canOpenAsset ? (
@@ -80,14 +81,15 @@ function AuditItemRow({ item, editable, showHolding, canOpenAsset, onSave }) {
             )}
             <p className="text-[11px] text-secondary">
               {[
-                item.serialNumber && <span key="sn" className="font-mono">{item.serialNumber}</span>,
+                item.serialNumber && <span key="sn" className="font-mono break-all">{item.serialNumber}</span>,
                 item.categoryName,
                 isStock && `on record: ${item.expectedQuantity}${item.foundQuantity !== null && item.foundQuantity !== undefined ? ` · found: ${item.foundQuantity}` : ''}`,
               ].filter(Boolean).reduce((acc, part, i) => (i ? [...acc, ' · ', part] : [part]), [])}
             </p>
+            {labelIssue && <p className="text-xs text-secondary mt-1">{labelIssue}</p>}
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 max-sm:ml-auto">
           {showHolding && !item.stillHeld && (
             <Pill tone="info" title="Returned or reassigned since the audit started">No longer held</Pill>
           )}
@@ -96,13 +98,23 @@ function AuditItemRow({ item, editable, showHolding, canOpenAsset, onSave }) {
             <Pill tone="info" title="Their bulk quantity changed after this was checked">Now holds {item.heldQuantity}</Pill>
           )}
           <ResultPill result={item.result} />
-          {editable && !editing && (
-            <Button size="sm" variant="secondary" onClick={startEditing} aria-label={`${item.result === 'pending' ? 'Check' : 'Change finding for'} ${item.name}`}>
-              {item.result === 'pending' ? <ClipboardCheck className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
-              <span>{item.result === 'pending' ? 'Check' : 'Change'}</span>
-            </Button>
-          )}
         </div>
+        {(onLabel || (editable && !editing)) && (
+          <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end">
+            {onLabel && (
+              <Button size="sm" variant="secondary" onClick={onLabel} aria-label={`QR label for ${item.name} (${item.serialNumber})`}>
+                <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
+                QR label
+              </Button>
+            )}
+            {editable && !editing && (
+              <Button size="sm" variant="secondary" onClick={startEditing} aria-label={`${item.result === 'pending' ? 'Check' : 'Change finding for'} ${item.name}`}>
+                {item.result === 'pending' ? <ClipboardCheck className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
+                <span>{item.result === 'pending' ? 'Check' : 'Change'}</span>
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {!editing && (item.remarks || item.checkedAt) && (
@@ -210,7 +222,6 @@ function AuditTimeline({ events }) {
 export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onChanged }) {
   const { user, hasPermission } = useAuth();
   const [audit, setAudit] = useState(null);
-  const [loading, setLoading] = useState(false);
   const [remark, setRemark] = useState('');
   const [addingRemark, setAddingRemark] = useState(false);
   const [closing, setClosing] = useState(null); // 'complete' | 'cancel'
@@ -218,30 +229,21 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
   const [busy, setBusy] = useState(false);
   const idBase = useId();
   const auditId = initial?.id;
-
-  const load = useCallback(async () => {
-    if (!auditId) return;
-    setLoading(true);
-    try {
-      setAudit(await assetAuditsApi.getById(auditId));
-    } catch (err) {
-      toast.error(errorMessage(err, 'Could not load the audit'));
-      onClose();
-    } finally {
-      setLoading(false);
-    }
-  }, [auditId, onClose]);
+  const [labelSelection, setLabelSelection] = useState(null); // 'all' or a checklist item ID
 
   useEffect(() => {
-    if (!isOpen) {
-      setAudit(null);
-      setRemark('');
-      setClosing(null);
-      setCloseNote('');
-      return;
-    }
-    load();
-  }, [isOpen, load]);
+    if (!isOpen || !auditId) return;
+    // Ignore late responses after closing or switching to another audit.
+    let active = true;
+    assetAuditsApi.getById(auditId).then((fresh) => {
+      if (active) setAudit(fresh);
+    }).catch((err) => {
+      if (!active) return;
+      toast.error(errorMessage(err, 'Could not load the audit'));
+      onClose();
+    });
+    return () => { active = false; };
+  }, [isOpen, auditId, onClose]);
 
   const applyUpdate = (updated) => {
     setAudit(updated);
@@ -254,6 +256,27 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
   const canPerform = hasPermission('asset_audits:perform') && !isOwn;
   const pending = audit?.counts?.pending ?? 0;
   const canOpenAssets = hasPermission('assets:read');
+
+  const showLabels = audit && audit.status !== 'cancelled' && !closing;
+  const labelItems = showLabels ? audit.items.filter(canLabelAuditItem) : [];
+  const previewItems = labelSelection === 'all' ? labelItems : labelItems.filter(item => item.id === labelSelection);
+
+  // The preview can stay open while another auditor edits the checklist.
+  const validateLabels = async (selected, signal) => {
+    const fresh = await assetAuditsApi.getById(audit.id, signal);
+    if (signal.aborted) return false;
+    const current = new Map(fresh.items.filter(canLabelAuditItem).map(item => [item.id, item]));
+    const valid = fresh.status !== 'cancelled' && selected.every(item => {
+      const match = current.get(item.id);
+      return match && match.assetId === item.assetId && match.serialNumber === item.serialNumber;
+    });
+    if (!valid) {
+      setLabelSelection(null);
+      applyUpdate(fresh);
+      toast.error('The audit changed. Review the updated checklist before printing.');
+    }
+    return valid;
+  };
 
   // After a failed change (e.g. someone else completed the audit meanwhile)
   // show the audit as it is now rather than what this screen last loaded.
@@ -346,11 +369,11 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
       maxWidth="max-w-3xl"
       footer={footer}
     >
-      {!audit && loading ? (
+      {!audit ? (
         <div className="space-y-3 animate-pulse">
           {[1, 2, 3].map((i) => <div key={i} className="h-14 bg-base rounded-xl border border-border/60" />)}
         </div>
-      ) : audit && (
+      ) : (
         <div className="space-y-6">
           {/* Summary: who, when, overall result */}
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-base/60 p-4 rounded-xl border border-border/60">
@@ -406,10 +429,24 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
 
           {/* Checklist */}
           <section className="space-y-3" aria-labelledby={`${idBase}-items`}>
-            <h4 id={`${idBase}-items`} className="text-xs font-semibold text-secondary uppercase tracking-wider flex items-center gap-2 border-b border-border/60 pb-2.5">
-              <ClipboardCheck className="w-4 h-4 text-accent" aria-hidden="true" />
-              Items ({audit.items.length})
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+              <h4 id={`${idBase}-items`} className="text-xs font-semibold text-secondary uppercase tracking-wider flex items-center gap-2">
+                <ClipboardCheck className="w-4 h-4 text-accent" aria-hidden="true" />
+                Items ({audit.items.length})
+              </h4>
+              {labelItems.length > 0 && (
+                <Button size="sm" variant="secondary" onClick={() => setLabelSelection('all')}>
+                  <QrCode className="w-4 h-4" aria-hidden="true" />
+                  Print QR labels ({labelItems.length})
+                </Button>
+              )}
+            </div>
+            <QrLabelsModal
+              isOpen={isOpen && previewItems.length > 0}
+              assets={previewItems}
+              validateLabels={validateLabels}
+              onClose={() => setLabelSelection(null)}
+            />
             {audit.items.length === 0 ? (
               <p className="text-xs text-secondary">The employee held no assets or bulk items when this audit started.</p>
             ) : (
@@ -419,8 +456,10 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
                     key={`${item.id}-${item.checkedAt || ''}`}
                     item={item}
                     editable={canPerform && isOpenAudit && !closing}
-                    showHolding={isOpenAudit}
+                    showHolding={isOpenAudit || (showLabels && item.kind === 'asset')}
+                    labelIssue={showLabels && auditLabelIssue(item)}
                     canOpenAsset={canOpenAssets}
+                    onLabel={showLabels && canLabelAuditItem(item) ? () => setLabelSelection(item.id) : undefined}
                     onSave={handleCheck}
                   />
                 ))}

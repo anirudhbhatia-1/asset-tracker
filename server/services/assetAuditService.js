@@ -63,6 +63,7 @@ const mapItem = (row) => ({
   // Whether the employee still holds it now (for open audits: the record
   // may have changed since the audit started).
   stillHeld: Boolean(row.still_held),
+  serialMatchesInventory: Boolean(row.serial_matches_inventory),
   heldQuantity: row.held_quantity === null || row.held_quantity === undefined ? null : Number(row.held_quantity),
 });
 
@@ -240,8 +241,8 @@ const getAuditById = async (id) => {
   const [{ rows: items }, { rows: events }] = await Promise.all([
     reader.query(`
       SELECT i.*, cb.name AS checked_by_name,
-             CASE WHEN i.item_kind = 'asset' THEN EXISTS (
-                    SELECT 1 FROM assets h WHERE h.id = i.asset_id AND h.assigned_to = au.employee_id AND h.status = 'in-use')
+             a.serial_number = i.serial_number AS serial_matches_inventory,
+             CASE WHEN i.item_kind = 'asset' THEN a.assigned_to = au.employee_id AND a.status = 'in-use'
                   ELSE EXISTS (
                     SELECT 1 FROM stock_holdings sh WHERE sh.stock_item_id = i.stock_item_id AND sh.employee_id = au.employee_id)
              END AS still_held,
@@ -249,6 +250,7 @@ const getAuditById = async (id) => {
               WHERE i.item_kind = 'stock' AND sh.stock_item_id = i.stock_item_id AND sh.employee_id = au.employee_id) AS held_quantity
       FROM asset_audit_items i
       JOIN asset_audits au ON au.id = i.audit_id
+      LEFT JOIN assets a ON a.id = i.asset_id
       LEFT JOIN employees cb ON cb.id = i.checked_by
       WHERE i.audit_id = $1
       ORDER BY (i.item_kind = 'stock'), i.item_name, i.id`, [id]),

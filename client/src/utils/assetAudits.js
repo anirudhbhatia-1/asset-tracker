@@ -22,6 +22,20 @@ export const ITEM_RESULTS = {
 
 export const RESULT_CHOICES = ['verified', 'damaged', 'missing'];
 
+// Audit serials are historical. Only label devices still held under that serial.
+export function auditLabelIssue(item) {
+  if (item.kind !== 'asset' || !item.stillHeld || item.result === 'missing') return null;
+  if (!item.serialNumber?.trim()) return 'No serial number for a QR label.';
+  if (!item.assetId || !item.serialMatchesInventory || item.serialNumber !== item.serialNumber.trim()) {
+    return 'Serial differs from inventory. Check the device before labelling.';
+  }
+  return null;
+}
+
+export const canLabelAuditItem = (item) => Boolean(
+  item.kind === 'asset' && item.stillHeld && item.result !== 'missing' && !auditLabelIssue(item)
+);
+
 const EVENT_VERBS = {
   started: 'started the audit',
   item_checked: 'checked',

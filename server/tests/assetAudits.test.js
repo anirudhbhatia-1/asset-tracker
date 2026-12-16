@@ -80,7 +80,11 @@ describe('asset audits', () => {
 
     const item = (assetId) => audit.items.find((i) => i.assetId === assetId);
     const stockItem = audit.items.find((i) => i.stockItemId === stockId);
-    expect(stockItem).toMatchObject({ kind: 'stock', expectedQuantity: 3 });
+    expect(stockItem).toMatchObject({ kind: 'stock', expectedQuantity: 3, serialMatchesInventory: false });
+    expect(item(laptop.id)).toMatchObject({ serialNumber: laptop.serialNumber, serialMatchesInventory: true });
+
+    const scan = await request(app).get(`/api/serial/scan/${encodeURIComponent(item(laptop.id).serialNumber)}`).set(it).expect(200);
+    expect(scan.body.data.id).toBe(laptop.id);
 
     // Missing / damaged need a remark.
     const noRemark = await request(app).patch(`/api/asset-audits/${audit.id}/items/${item(phone.id).id}`).set(it)
@@ -127,6 +131,13 @@ describe('asset audits', () => {
       .send({ result: 'verified' })).status).toBe(409);
     await request(app).post(`/api/asset-audits/${audit.id}/remarks`).set(it)
       .send({ note: 'Phone returned to office next day' }).expect(201);
+
+    // Serial corrections must invalidate old labels without rewriting the audit.
+    await pool.query('UPDATE assets SET serial_number = $1 WHERE id = $2', [`FIX-${unique()}`, laptop.id]);
+    const history = await request(app).get(`/api/asset-audits/${audit.id}`).set(it).expect(200);
+    expect(history.body.data.items.find((i) => i.assetId === laptop.id)).toMatchObject({
+      serialNumber: laptop.serialNumber, serialMatchesInventory: false, stillHeld: true,
+    });
 
     // History per employee.
     const list = await request(app).get(`/api/asset-audits?employeeId=${person.id}`).set(it);

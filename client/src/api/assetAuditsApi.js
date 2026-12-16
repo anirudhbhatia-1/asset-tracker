@@ -6,7 +6,7 @@ export const assetAuditsApi = {
   // filters: { status?: 'in_progress'|'completed'|'cancelled', employeeId? }
   getAll: (filters = {}) => api.get('/asset-audits', { params: filters }).then((res) => res.data.data),
 
-  getById: (id) => api.get(`/asset-audits/${id}`).then((res) => res.data.data),
+  getById: (id, signal) => api.get(`/asset-audits/${id}`, { signal }).then((res) => res.data.data),
 
   // data: { employeeId, note? }
   start: (data) => api.post('/asset-audits', data).then((res) => res.data.data),

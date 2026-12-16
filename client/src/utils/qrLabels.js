@@ -1,12 +1,14 @@
 import { escapeHtml } from './html';
 
+export const LABEL_COMPANY = 'Thinkvibes Asset Tag';
+
 /**
  * A printable HTML page with a grid of asset QR labels. `labels` are
  * { name, serial, model?, svg }: text is escaped; `svg` must be markup the
  * app generated itself (a QR code rendered from the serial). No scripts:
  * the caller prints the window, which the production CSP requires.
  */
-export function buildLabelSheetHtml(labels, { title = 'Asset QR labels', company = 'Thinkvibes Asset Tag' } = {}) {
+export function buildLabelSheetHtml(labels, { title = 'Asset QR labels', company = LABEL_COMPANY } = {}) {
   const cells = labels.map((label) => `
       <div class="tag">
         <div class="company">${escapeHtml(company)}</div>
@@ -24,14 +26,14 @@ export function buildLabelSheetHtml(labels, { title = 'Asset QR labels', company
     <style>
       * { margin: 0; padding: 0; box-sizing: border-box; }
       @page { margin: 10mm; }
-      body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: white; padding: 12px; color: #111827; }
-      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
-      .tag { border: 1.5px dashed #d1d5db; border-radius: 10px; padding: 10px; text-align: center; break-inside: avoid; page-break-inside: avoid; }
-      .company { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #6b7280; margin-bottom: 6px; }
-      svg { display: block; margin: 0 auto 6px; width: 120px; height: 120px; }
+      body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: white; color: #111827; }
+      .grid { font-size: 0; }
+      .tag { display: inline-block; vertical-align: top; width: 44mm; margin: 0 2mm 2mm 0; border: 0.25mm dashed #808080; padding: 2mm; overflow-wrap: anywhere; text-align: center; break-inside: avoid; page-break-inside: avoid; }
+      .company { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #6b7280; margin-bottom: 1mm; }
+      svg { display: block; margin: 0 auto; width: 28mm; height: 28mm; }
       .noqr { height: 120px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #9ca3af; }
       .name { font-size: 12px; font-weight: 700; margin-bottom: 3px; word-break: break-word; }
-      .serial { font-size: 10px; font-family: 'Courier New', monospace; color: #4f46e5; background: #eef2ff; padding: 2px 6px; border-radius: 4px; display: inline-block; word-break: break-all; }
+      .serial { font-size: 11px; font-family: 'Courier New', monospace; color: #111827; font-weight: bold; word-break: break-all; }
       .model { font-size: 9px; color: #6b7280; margin-top: 3px; }
     </style>
   </head>

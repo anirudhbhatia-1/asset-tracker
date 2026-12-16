@@ -198,6 +198,7 @@ export default function AssetAudits() {
       />
 
       <AuditDetailsModal
+        key={selected?.id ?? 'closed'}
         isOpen={!!selected}
         audit={selected}
         onClose={closeDetails}
