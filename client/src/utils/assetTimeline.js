@@ -29,3 +29,37 @@ export function buildAssetTimeline(history = [], tickets = [], assetId = null) {
   // Array.prototype.sort is stable, so same-timestamp entries keep input order.
   return entries.sort((a, b) => toTime(b.at) - toTime(a.at));
 }
+
+/**
+ * Who has held an asset, newest first, from its history:
+ * [{ key, name, from, assignedBy, note, to, returnedBy, how }].
+ * `to` is null while they still have it.
+ */
+export function holderPeriods(history = []) {
+  const oldestFirst = (Array.isArray(history) ? history : [])
+    .map((event, index) => ({ event, index }))
+    // The server sends newest first, so equal times keep their real order reversed.
+    .sort((a, b) => toTime(a.event.eventAt) - toTime(b.event.eventAt) || b.index - a.index);
+  const periods = [];
+  let open = null;
+  const close = (event) => {
+    if (!open) return;
+    open.to = event.eventAt;
+    open.returnedBy = event.performedBy || null;
+    open.how = event.eventType;
+    open = null;
+  };
+  for (const { event, index } of oldestFirst) {
+    if (event.eventType === 'assigned') {
+      close(event);
+      open = {
+        key: event.id ?? index, name: event.employeeName || 'Unknown employee', from: event.eventAt,
+        assignedBy: event.performedBy || null, note: event.note || null, to: null, returnedBy: null, how: null,
+      };
+      periods.push(open);
+    } else if (['returned', 'retired', 'deleted'].includes(event.eventType)) {
+      close(event);
+    }
+  }
+  return periods.reverse();
+}

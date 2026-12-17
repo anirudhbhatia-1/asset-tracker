@@ -63,6 +63,7 @@ export default function MyAssetModal({ asset, onClose, canOpenFullPage = false, 
           </div>
 
           <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {asset.assetTag && <Field label="Asset ID" mono>{asset.assetTag}</Field>}
             <Field label="Serial number" mono>{asset.serialNumber}</Field>
             {asset.assignedDate && <Field label="With you since">{formatDate(asset.assignedDate)}</Field>}
             {showsPrice(asset) && <Field label="Price">{asset.costCents > 0 ? formatCurrency(asset.costCents / 100) : 'Not recorded'}</Field>}

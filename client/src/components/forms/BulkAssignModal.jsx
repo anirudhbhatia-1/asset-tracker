@@ -45,6 +45,7 @@ export default function BulkAssignModal({ isOpen, onClose, employee, onSuccess }
     return assets.filter(a =>
       a.name?.toLowerCase().includes(q) ||
       a.serialNumber?.toLowerCase().includes(q) ||
+      a.assetTag?.toLowerCase().includes(q) ||
       a.model?.toLowerCase().includes(q)
     );
   }, [assets, search]);
@@ -224,7 +225,7 @@ export default function BulkAssignModal({ isOpen, onClose, employee, onSuccess }
                                 {asset.name}
                               </div>
                               <div className="text-xs text-secondary mt-0.5 flex items-center gap-2">
-                                <span className="font-mono">{asset.serialNumber}</span>
+                                <span className="font-mono">{[asset.assetTag, asset.serialNumber].filter(Boolean).join(' · ')}</span>
                                 {asset.model && <span className="truncate">· {asset.model}</span>}
                               </div>
                             </div>

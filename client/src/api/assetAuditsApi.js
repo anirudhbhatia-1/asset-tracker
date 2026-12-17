@@ -1,5 +1,8 @@
 import api from './axiosInstance';
 
+const REPORT_TIMEOUT_MS = 60000;
+const withoutBlanks = filters => Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
+
 // Asset audits (permissions asset_audits:read / asset_audits:perform).
 // Every mutation answers the full audit: { ...audit, items, timeline }.
 export const assetAuditsApi = {
@@ -8,7 +11,21 @@ export const assetAuditsApi = {
 
   labels: signal => api.get('/asset-audits/labels', { signal }).then(res => res.data.data),
   confirmLabels: items => api.post('/asset-audits/labels', {
-    labels: items.map(({ id, assetId, serialNumber }) => ({ id, assetId, serialNumber })),
+    labels: items.map(({ id, assetId, assetTag }) => ({ id, assetId, assetTag })),
+  }),
+
+  // Totals plus one row per employee; `since` (YYYY-MM-DD) ignores older audits.
+  overview: (since, signal) => api.get('/asset-audits/overview', { params: { since }, signal }).then(res => res.data.data),
+
+  // Every recorded check of one asset, newest first.
+  assetFindings: (assetId, signal) => api.get(`/asset-audits/assets/${assetId}/findings`, { signal }).then(res => res.data.data),
+
+  // type: 'employees'|'assets'|'missing'|'damaged'; filters: { from?, to?, q? }
+  report: (type, filters, signal) => api.get(`/asset-audits/reports/${type}`, {
+    params: withoutBlanks(filters), signal, timeout: REPORT_TIMEOUT_MS,
+  }).then(res => res.data.data),
+  reportFile: (type, filters, format) => api.get(`/asset-audits/reports/${type}`, {
+    params: { ...withoutBlanks(filters), format }, responseType: 'blob', timeout: REPORT_TIMEOUT_MS,
   }),
 
   candidates: (employeeId, signal) => api.get('/asset-audits/candidates', {

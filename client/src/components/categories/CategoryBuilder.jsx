@@ -3,7 +3,19 @@ import { Check } from 'lucide-react';
 import Badge from '../ui/Badge';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
-import Field, { Input, Textarea } from '../ui/Field';
+import Field, { Input, Select, Textarea } from '../ui/Field';
+import { Label, LabelStyles } from '../labels/LabelPages';
+import { MAX_QR_MM, MIN_QR_MM, resolveLabelSize } from '../../utils/labelSizes';
+
+// Form fields hold text; empty means "use the default".
+const labelFields = (category) => ({
+  tagPrefix: category?.tagPrefix || '',
+  qrMm: category?.labelSettings?.qrMm ?? '',
+  widthMm: category?.labelSettings?.widthMm ?? '',
+  heightMm: category?.labelSettings?.heightMm ?? '',
+  layout: category?.labelSettings?.layout ?? '',
+});
+const toMm = (text) => (String(text).trim() === '' ? null : Number(text));
 
 const COLOR_OPTIONS = [
   { label: 'Indigo', value: '#6366f1' },
@@ -21,9 +33,10 @@ export default function CategoryBuilder({ isOpen, onClose, onSave, initialData }
     name: '',
     description: '',
     badgeChar: '',
-    color: '#6366f1'
+    color: '#6366f1',
+    ...labelFields(null),
   });
-  
+
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -33,19 +46,36 @@ export default function CategoryBuilder({ isOpen, onClose, onSave, initialData }
           name: initialData.name || '',
           description: initialData.description || '',
           badgeChar: initialData.badgeChar || '',
-          color: initialData.color || '#6366f1'
+          color: initialData.color || '#6366f1',
+          ...labelFields(initialData),
         });
       } else {
-        setFormData({ name: '', description: '', badgeChar: '', color: '#6366f1' });
+        setFormData({ name: '', description: '', badgeChar: '', color: '#6366f1', ...labelFields(null) });
       }
     }
   }, [isOpen, initialData]);
 
+  const labelSettings = {
+    qrMm: toMm(formData.qrMm), widthMm: toMm(formData.widthMm), heightMm: toMm(formData.heightMm), layout: formData.layout || null,
+  };
+  const size = resolveLabelSize(formData.name, labelSettings);
+  const defaults = resolveLabelSize(formData.name, { qrMm: labelSettings.qrMm, layout: labelSettings.layout });
+  const outOfRange = (value, min, max) => value !== null && !(value >= min && value <= max);
+  const qrProblem = outOfRange(labelSettings.qrMm, MIN_QR_MM, MAX_QR_MM) && `Use ${MIN_QR_MM} to ${MAX_QR_MM} mm.`;
+  const widthProblem = outOfRange(labelSettings.widthMm, defaults.widthMm, 100) && `Use ${defaults.widthMm} to 100 mm for this code.`;
+  const heightProblem = outOfRange(labelSettings.heightMm, defaults.heightMm, 100) && `Use ${defaults.heightMm} to 100 mm for this code.`;
+  const prefixProblem = formData.tagPrefix && !/^[A-Z]{2,4}$/.test(formData.tagPrefix) && 'Use 2 to 4 letters.';
+  const invalid = !formData.name.trim() || qrProblem || widthProblem || heightProblem || prefixProblem;
+  const codeShown = (!prefixProblem && formData.tagPrefix) || initialData?.tagPrefix || 'ACC';
+  const set = (field) => (e) => setFormData({ ...formData, [field]: e.target.value });
+
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (invalid || isSubmitting) return;
     setIsSubmitting(true);
     try {
-      await onSave(formData);
+      const { name, description, badgeChar, color, tagPrefix } = formData;
+      await onSave({ name, description, badgeChar, color, tagPrefix, labelSettings });
       onClose();
     } catch {
       // The parent already showed the error toast; keep the builder open.
@@ -65,7 +95,7 @@ export default function CategoryBuilder({ isOpen, onClose, onSave, initialData }
           <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>
             Cancel
           </Button>
-          <Button onClick={handleSubmit} disabled={isSubmitting || !formData.name.trim()}>
+          <Button onClick={handleSubmit} disabled={isSubmitting || Boolean(invalid)}>
             {isSubmitting ? 'Saving…' : 'Save Category'}
           </Button>
         </>
@@ -120,6 +150,44 @@ export default function CategoryBuilder({ isOpen, onClose, onSave, initialData }
             placeholder="e.g. L"
           />
         </Field>
+
+        <fieldset className="rounded-xl border border-border p-4 space-y-4">
+          <legend className="px-1 text-sm font-semibold text-primary">Asset ID and QR label</legend>
+          <Field id="catPrefix" label="Asset ID code" error={prefixProblem || undefined}
+            hint={`New assets get TV-${codeShown}-0001 and so on; client-owned ones CLI-${codeShown}-0001. IDs already given out never change.`}>
+            <Input type="text" maxLength={4} value={formData.tagPrefix} placeholder="Auto"
+              onChange={(e) => setFormData({ ...formData, tagPrefix: e.target.value.toUpperCase() })} className="!w-24 font-mono" />
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field id="catQr" label="QR code (mm)" error={qrProblem || undefined}>
+              <Input type="number" inputMode="decimal" min={MIN_QR_MM} max={MAX_QR_MM} step="0.5" value={formData.qrMm} onChange={set('qrMm')}
+                placeholder={`${resolveLabelSize(formData.name).qrMm} (default)`} />
+            </Field>
+            <Field id="catLayout" label="Label design">
+              <Select value={formData.layout} onChange={set('layout')}>
+                <option value="">Automatic</option>
+                <option value="full">Full: company, name, ID</option>
+                <option value="compact">Compact: code and ID</option>
+              </Select>
+            </Field>
+            <Field id="catWidth" label="Label width (mm)" error={widthProblem || undefined}>
+              <Input type="number" inputMode="decimal" max={100} step="0.5" value={formData.widthMm} onChange={set('widthMm')} placeholder={`${defaults.widthMm} (default)`} />
+            </Field>
+            <Field id="catHeight" label="Label height (mm)" error={heightProblem || undefined}>
+              <Input type="number" inputMode="decimal" max={100} step="0.5" value={formData.heightMm} onChange={set('heightMm')} placeholder={`${defaults.heightMm} (default)`} />
+            </Field>
+          </div>
+          <figure className="rounded-lg bg-raised p-3 overflow-x-auto">
+            <LabelStyles />
+            <div className="ls-cut mx-auto relative" style={{ width: `${size.widthMm}mm`, height: `${size.heightMm}mm` }}>
+              <Label label={{ assetTag: `TV-${codeShown}-0001`, name: formData.name || 'Asset name', size }} style={{ left: 0, top: 0 }} />
+            </div>
+            <figcaption className="mt-2 text-center text-xs text-secondary">
+              Label {size.widthMm} × {size.heightMm} mm, code {size.qrMm} mm.
+              {size.qrMm < 15 && ' Print one and scan it with a phone before doing a batch.'}
+            </figcaption>
+          </figure>
+        </fieldset>
 
         <div>
           <span className="block text-sm font-medium text-primary mb-3">Theme Color</span>

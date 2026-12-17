@@ -3,11 +3,16 @@ const { todayISO } = require('../utils/dates');
 const { escapeLike } = require('../utils/like');
 const historyService = require('./historyService');
 const auditService = require('./auditService');
+const { assetTagAsSerialProblem } = require('../utils/assetTag');
+const { LABEL_COLUMNS, mapLabelSettings } = require('../utils/labelSettings');
 
 const mapAsset = (row) => {
   if (!row) return null;
   return {
     id: row.id,
+    // Permanent internal ID (TV-LAP-0001), assigned by the database.
+    assetTag: row.asset_tag || null,
+    labelSettings: mapLabelSettings(row),
     name: row.name,
     categoryId: row.category_id,
     categoryName: row.category_name || null,
@@ -61,6 +66,11 @@ const mapAsset = (row) => {
   };
 };
 
+const assertRealSerial = (serial) => {
+  const problem = assetTagAsSerialProblem(serial);
+  if (problem) throw Object.assign(new Error(problem), { statusCode: 400 });
+};
+
 const serialExists = async (serial) => {
   const { rows } = await pool.query(
     'SELECT 1 FROM assets WHERE LOWER(serial_number) = LOWER($1) LIMIT 1', [serial]
@@ -71,14 +81,14 @@ const serialExists = async (serial) => {
 // Minimal fields for pickers that hand out stock.
 const getAvailableCompanyAssets = async (categoryId = null) => {
   const { rows } = await pool.query(`
-    SELECT a.id, a.name, a.serial_number, a.category_id, c.name AS category_name
+    SELECT a.id, a.name, a.asset_tag, a.serial_number, a.category_id, c.name AS category_name
     FROM assets a LEFT JOIN categories c ON c.id = a.category_id
     WHERE a.status = 'available' AND a.asset_type = 'company'
       AND ($1::int IS NULL OR a.category_id = $1)
     ORDER BY a.name, a.serial_number
   `, [categoryId]);
   return rows.map((row) => ({
-    id: row.id, name: row.name, serialNumber: row.serial_number,
+    id: row.id, name: row.name, assetTag: row.asset_tag, serialNumber: row.serial_number,
     categoryId: row.category_id, categoryName: row.category_name,
   }));
 };
@@ -119,7 +129,7 @@ const getAssets = async (filters = {}) => {
     const likeQuery = `%${escapeLike(String(filters.q))}%`;
     params.push(likeQuery);
     const pos = params.length;
-    conditions.push(`(a.name ILIKE $${pos} OR a.model ILIKE $${pos} OR a.serial_number ILIKE $${pos})`);
+    conditions.push(`(a.name ILIKE $${pos} OR a.model ILIKE $${pos} OR a.serial_number ILIKE $${pos} OR a.asset_tag ILIKE $${pos})`);
   }
 
   if (filters.warranty && filters.warranty !== 'all') {
@@ -144,7 +154,7 @@ const getAssets = async (filters = {}) => {
 
   const sql = `
     SELECT a.*,
-           c.name AS category_name, c.badge_char AS category_badge_char, c.color AS category_color,
+           c.name AS category_name, c.badge_char AS category_badge_char, c.color AS category_color, ${LABEL_COLUMNS},
            e.name AS assignee_name, e.email AS assignee_email, e.department AS assignee_department, e.avatar_url AS assignee_avatar_url
     FROM assets a
     LEFT JOIN categories c ON a.category_id = c.id
@@ -160,7 +170,7 @@ const getAssets = async (filters = {}) => {
 const getAssetById = async (id, client = pool) => {
   const result = await client.query(`
     SELECT a.*,
-           c.name AS category_name, c.badge_char AS category_badge_char, c.color AS category_color,
+           c.name AS category_name, c.badge_char AS category_badge_char, c.color AS category_color, ${LABEL_COLUMNS},
            e.name AS assignee_name, e.email AS assignee_email, e.department AS assignee_department, e.avatar_url AS assignee_avatar_url,
            parent.name AS parent_asset_name, parent.serial_number AS parent_serial_number
     FROM assets a
@@ -181,27 +191,44 @@ const getAssetById = async (id, client = pool) => {
   return asset;
 };
 
+// Scanner lookup: the Asset ID on new QR labels, or the serial number (older
+// labels and manufacturer barcodes). An Asset ID match wins.
 // options.withHistory — also load the full history (the scanner doesn't show it).
 const getAssetBySerial = async (serialNumber, { withHistory = false } = {}) => {
   const result = await pool.query(`
     SELECT a.*,
-           c.name AS category_name, c.badge_char AS category_badge_char, c.color AS category_color,
+           c.name AS category_name, c.badge_char AS category_badge_char, c.color AS category_color, ${LABEL_COLUMNS},
            e.name AS assignee_name, e.email AS assignee_email, e.department AS assignee_department, e.avatar_url AS assignee_avatar_url,
-           parent.name AS parent_asset_name, parent.serial_number AS parent_serial_number
+           parent.name AS parent_asset_name, parent.serial_number AS parent_serial_number,
+           la.result AS last_audit_result, la.checked_at AS last_audit_at, la.checked_by_name AS last_audit_by
     FROM assets a
     LEFT JOIN categories c ON a.category_id = c.id
     LEFT JOIN employees e ON a.assigned_to = e.id
     LEFT JOIN assets parent ON a.parent_id = parent.id
-    WHERE LOWER(a.serial_number) = LOWER($1)
+    LEFT JOIN LATERAL (
+      SELECT i.result, i.checked_at, cb.name AS checked_by_name
+      FROM asset_audit_items i
+      JOIN asset_audits au ON au.id = i.audit_id AND au.status <> 'cancelled'
+      LEFT JOIN employees cb ON cb.id = i.checked_by
+      WHERE i.asset_id = a.id AND i.checked_at IS NOT NULL
+      ORDER BY i.checked_at DESC, i.id DESC LIMIT 1
+    ) la ON true
+    WHERE a.asset_tag = UPPER($1) OR LOWER(a.serial_number) = LOWER($1)
+    ORDER BY (a.asset_tag = UPPER($1)) DESC
+    LIMIT 1
   `, [serialNumber]);
 
   if (result.rows.length === 0) {
-    const err = new Error('No asset with this serial number');
+    const err = new Error('No asset with this Asset ID or serial number');
     err.statusCode = 404;
     throw err;
   }
 
-  const asset = mapAsset(result.rows[0]);
+  const [found] = result.rows;
+  const asset = mapAsset(found);
+  asset.lastAudit = found.last_audit_at
+    ? { result: found.last_audit_result, checkedAt: found.last_audit_at, checkedByName: found.last_audit_by || null }
+    : null;
   if (withHistory) asset.history = await historyService.getAssetHistory(asset.id);
   return asset;
 };
@@ -216,6 +243,8 @@ const createAsset = async (data, actorUser = null) => {
     os, msOffice, antiVirus, warrantyPlan, warrantyUpgrade,
     color, hardwareType, clientName, returnDate, receivedOn,
   } = data;
+
+  [serialNumber, ...(Array.isArray(subAssets) ? subAssets.map((sub) => sub.serialNumber) : [])].forEach(assertRealSerial);
 
   const existing = await pool.query('SELECT id FROM assets WHERE LOWER(serial_number) = LOWER($1)', [serialNumber]);
   if (existing.rows.length > 0) {
@@ -353,6 +382,7 @@ const updateAsset = async (id, data, actorUser = null) => {
   }
 
   if (serialNumber && serialNumber !== current.serialNumber) {
+    assertRealSerial(serialNumber);
     const existing = await pool.query('SELECT id FROM assets WHERE LOWER(serial_number) = LOWER($1) AND id != $2', [serialNumber, id]);
     if (existing.rows.length > 0) {
       const err = new Error('Serial number already exists');

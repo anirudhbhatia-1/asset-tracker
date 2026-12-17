@@ -1,5 +1,6 @@
 const { pool } = require('../db');
 const { queryPage } = require('../utils/pagination');
+const { LABEL_COLUMNS, mapLabelSettings } = require('../utils/labelSettings');
 
 const mapCategory = (row) => {
   if (!row) return null;
@@ -9,13 +10,16 @@ const mapCategory = (row) => {
     description: row.description || null,
     badgeChar: row.badge_char || null,
     color: row.color || null,
+    // Code in the Asset IDs of new assets in this category (TV-LAP-0001).
+    tagPrefix: row.tag_prefix,
+    labelSettings: mapLabelSettings(row),
     createdAt: row.created_at,
     assetCount: row.asset_count !== undefined ? Number(row.asset_count) : undefined,
   };
 };
 
 const CATEGORY_LIST_SQL = `
-    SELECT c.id, c.name, c.description, c.badge_char, c.color, c.created_at,
+    SELECT c.id, c.name, c.description, c.badge_char, c.color, c.created_at, c.tag_prefix, ${LABEL_COLUMNS},
            COUNT(a.id) AS asset_count{{total}}
     FROM categories c
     LEFT JOIN assets a ON c.id = a.category_id AND a.asset_type <> 'client'
@@ -34,7 +38,7 @@ const getCategories = async (page = null) => {
 
 const getCategoryById = async (id) => {
   const result = await pool.query(`
-    SELECT c.id, c.name, c.description, c.badge_char, c.color, c.created_at,
+    SELECT c.id, c.name, c.description, c.badge_char, c.color, c.created_at, c.tag_prefix, ${LABEL_COLUMNS},
            COUNT(a.id) AS asset_count
     FROM categories c
     LEFT JOIN assets a ON c.id = a.category_id AND a.asset_type <> 'client'
@@ -51,8 +55,9 @@ const getCategoryById = async (id) => {
 };
 
 const createCategory = async (data) => {
-  const { name, description, badgeChar, color } = data;
-  
+  const { name, description, badgeChar, color, tagPrefix } = data;
+  const label = data.labelSettings || {};
+
   // Check unique name
   const existing = await pool.query('SELECT id FROM categories WHERE name = $1', [name]);
   if (existing.rows.length > 0) {
@@ -62,17 +67,21 @@ const createCategory = async (data) => {
   }
 
   const result = await pool.query(`
-    INSERT INTO categories (name, description, badge_char, color, created_at)
-    VALUES ($1, $2, $3, $4, NOW())
+    INSERT INTO categories (name, description, badge_char, color, tag_prefix,
+                            label_qr_mm, label_width_mm, label_height_mm, label_layout, created_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
     RETURNING id
-  `, [name, description ?? null, badgeChar ?? null, color ?? null]);
+  `, [name, description ?? null, badgeChar ?? null, color ?? null, tagPrefix || null,
+    label.qrMm ?? null, label.widthMm ?? null, label.heightMm ?? null, label.layout ?? null]);
 
   return getCategoryById(result.rows[0].id);
 };
 
 const updateCategory = async (id, data) => {
   const current = await getCategoryById(id); // throws 404 if not found
-  const { name, description, badgeChar, color } = data;
+  const { name, description, badgeChar, color, tagPrefix } = data;
+  // Sent as a whole: a size left out (or null) goes back to the default.
+  const label = data.labelSettings === undefined ? current.labelSettings : data.labelSettings || {};
 
   if (name && name !== current.name) {
     const existing = await pool.query('SELECT id FROM categories WHERE name = $1 AND id != $2', [name, id]);
@@ -88,13 +97,23 @@ const updateCategory = async (id, data) => {
     SET name = $1,
         description = $2,
         badge_char = $3,
-        color = $4
-    WHERE id = $5
+        color = $4,
+        tag_prefix = $5,
+        label_qr_mm = $6,
+        label_width_mm = $7,
+        label_height_mm = $8,
+        label_layout = $9
+    WHERE id = $10
   `, [
     name !== undefined ? name : current.name,
     description !== undefined ? description : current.description,
     badgeChar !== undefined ? badgeChar : current.badgeChar,
     color !== undefined ? color : current.color,
+    tagPrefix || current.tagPrefix,
+    label.qrMm ?? null,
+    label.widthMm ?? null,
+    label.heightMm ?? null,
+    label.layout ?? null,
     id
   ]);
 

@@ -132,7 +132,7 @@ export default function HistoryTimeline({ history = [], tickets = [], assetId = 
       <CardHeader
         icon={History}
         level={3}
-        title="Audit History Timeline"
+        title="Activity Timeline"
         actions={(
           <span className="text-xs font-mono text-secondary">
             {entries.length} {entries.length === 1 ? 'Event' : 'Events'}
@@ -145,7 +145,7 @@ export default function HistoryTimeline({ history = [], tickets = [], assetId = 
         <EmptyState
           size="sm"
           icon={History}
-          title="No audit history events recorded for this asset."
+          title="Nothing recorded for this asset yet."
           description=""
         />
       ) : (

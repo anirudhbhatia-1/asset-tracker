@@ -130,7 +130,7 @@ export default function AssetTable({ assets = [], loading = false, refreshing = 
               </th>
 
               {renderSortableHeader('name', 'Asset Name / Model')}
-              {renderSortableHeader('serialNumber', 'Serial Number')}
+              {renderSortableHeader('serialNumber', 'Asset ID / Serial')}
               {renderSortableHeader('status', 'Status')}
               {renderSortableHeader('warrantyExpiryDate', 'Warranty', FROM_XL)}
               {renderSortableHeader('location', 'Location', WIDE_ONLY)}

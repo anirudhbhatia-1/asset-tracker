@@ -130,6 +130,7 @@ const RULES = [
   'available / retired and nobody had it: leave Issued To Email, Date of Issue and Return Date empty.',
   'Dates: type them as dates (e.g. 03-Dec-2026). They show as DD-MMM-YYYY so you can see at once if Excel read the day and month the wrong way round. No future dates.',
   'Serial Number is stored as text, so long numbers keep every digit. Paste with "Paste Special → Values" so the formatting stays.',
+  'Asset IDs (TV-LAP-0001, CLI-LAP-0001) are given out automatically on import. Serial Number is always the manufacturer’s serial, never an Asset ID.',
   'A new employee must be added in AssetTrack (Employees) before items can be issued to them; then download a fresh template.',
   'Upload with Inventory → Import Excel. You will see every error and change first; nothing is saved until you confirm.',
 ];

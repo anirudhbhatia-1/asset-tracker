@@ -1,8 +1,8 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  ClipboardCheck, Package, Laptop, MessageSquare, PlayCircle, CheckCircle2, XCircle, RefreshCw, History, Pencil, QrCode,
+  ClipboardCheck, Package, Laptop, MessageSquare, PlayCircle, CheckCircle2, XCircle, RefreshCw, History, Pencil, QrCode, ScanLine,
 } from 'lucide-react';
 import { assetAuditsApi } from '../../api/assetAuditsApi';
 import { useAuth } from '../../context/AuthContext';
@@ -13,7 +13,7 @@ import Pill from '../ui/Pill';
 import Field, { Input, Textarea } from '../ui/Field';
 import { formatDateTime } from '../../utils/formatters';
 import {
-  AUDIT_STATUS, ITEM_RESULTS, RESULT_CHOICES, auditLabelIssue, canLabelAuditItem, describeAuditEvent, describeAuditProgress, describeFindings, findingProblem,
+  AUDIT_STATUS, ITEM_RESULTS, RESULT_CHOICES, canLabelAuditItem, describeAuditEvent, describeAuditProgress, describeFindings, findAuditItem, findingProblem, serialChanged,
 } from '../../utils/assetAudits';
 
 const errorMessage = (err, fallback) => err?.response?.data?.message || fallback;
@@ -29,7 +29,7 @@ const ResultPill = ({ result }) => {
 };
 
 /** One checklist row; open audits get an inline "record finding" form. */
-function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding, canOpenAsset, onLabel, labelIssue, onSave }) {
+function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding, canOpenAsset, onLabel, onSave }) {
   const [result, setResult] = useState(item.result === 'pending' ? 'verified' : item.result);
   const [remarks, setRemarks] = useState(item.remarks || '');
   const [found, setFound] = useState(String(item.foundQuantity ?? item.expectedQuantity));
@@ -72,12 +72,13 @@ function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding,
             )}
             <p className="text-[11px] text-secondary">
               {[
+                item.assetTag && <span key="tag" className="font-mono font-semibold text-primary">{item.assetTag}</span>,
                 item.serialNumber && <span key="sn" className="font-mono break-all">{item.serialNumber}</span>,
                 item.categoryName,
                 isStock && `on record: ${item.expectedQuantity}${item.foundQuantity !== null && item.foundQuantity !== undefined ? ` · found: ${item.foundQuantity}` : ''}`,
               ].filter(Boolean).reduce((acc, part, i) => (i ? [...acc, ' · ', part] : [part]), [])}
             </p>
-            {labelIssue && <p className="text-xs text-secondary mt-1">{labelIssue}</p>}
+            {serialChanged(item) && <p className="text-xs text-warning mt-1">The serial number in inventory has changed since this was listed. Check it against the device.</p>}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 max-sm:ml-auto">
@@ -94,7 +95,7 @@ function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding,
         {(onLabel || (editable && !editing)) && (
           <div className="flex items-center gap-2 max-sm:w-full max-sm:justify-end">
             {onLabel && (
-              <Button size="sm" variant="secondary" onClick={onLabel} aria-label={`QR label for ${item.name} (${item.serialNumber})`}>
+              <Button size="sm" variant="secondary" onClick={onLabel} aria-label={`QR label for ${item.name} (${item.assetTag})`}>
                 <QrCode className="w-3.5 h-3.5" aria-hidden="true" />
                 QR label
               </Button>
@@ -228,6 +229,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
   const idBase = useId();
   const auditId = initial?.id;
   const [labelSelection, setLabelSelection] = useState(null); // 'all' or a checklist item ID
+  const [code, setCode] = useState('');
 
   useEffect(() => {
     if (!isOpen || !auditId) return;
@@ -265,7 +267,11 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
   };
   const showLabels = audit && audit.status !== 'cancelled' && !closing && !saving;
   const labelItems = showLabels ? audit.items.filter(canLabelAuditItem) : [];
-  const previewItems = labelSelection === 'all' ? labelItems : labelItems.filter(item => item.id === labelSelection);
+  const verifiedLabels = labelItems.filter(item => item.result === 'verified').length;
+  // Same object while nothing changes, so an open preview isn't laid out again.
+  const previewItems = useMemo(() => (audit?.items || [])
+    .filter(item => canLabelAuditItem(item) && (labelSelection === 'all' || item.id === labelSelection))
+    .map(item => ({ ...item, employeeId: audit.employeeId, employeeName: audit.employeeName })), [audit, labelSelection]);
 
   // The preview can stay open while another auditor edits the checklist.
   const validateLabels = async (selected, signal) => {
@@ -274,7 +280,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
     const current = new Map(fresh.items.filter(canLabelAuditItem).map(item => [item.id, item]));
     const valid = fresh.status !== 'cancelled' && selected.every(item => {
       const match = current.get(item.id);
-      return match && match.assetId === item.assetId && match.serialNumber === item.serialNumber;
+      return match && match.assetTag === item.assetTag && match.result === item.result;
     });
     if (!valid) {
       setLabelSelection(null);
@@ -305,6 +311,18 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
     } finally {
       setBusy(false);
     }
+  };
+
+  // A handheld scanner types the code and presses Enter; so can a person.
+  const handleFind = (e) => {
+    e.preventDefault();
+    const item = findAuditItem(audit.items, code);
+    if (!item) {
+      toast.error(`${code.trim()} is not on ${audit.employeeName}'s checklist`);
+      return;
+    }
+    setCode('');
+    setEditingId(item.id);
   };
 
   const handleAddRemark = async (e) => {
@@ -480,13 +498,24 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
               {labelItems.length > 0 && (
                 <Button size="sm" variant="secondary" onClick={() => setLabelSelection('all')}>
                   <QrCode className="w-4 h-4" aria-hidden="true" />
-                  Print QR labels ({labelItems.length})
+                  Print QR labels{verifiedLabels > 0 && ` (${verifiedLabels})`}
                 </Button>
               )}
             </div>
+            {canPerform && isOpenAudit && audit.items.some(item => item.assetTag) && !editing && (
+              <form onSubmit={handleFind} className="flex gap-2">
+                <label htmlFor={`${idBase}-find`} className="sr-only">Find an item by Asset ID or serial number</label>
+                <Input id={`${idBase}-find`} value={code} disabled={saving} autoComplete="off" onChange={e => setCode(e.target.value)}
+                  placeholder="Scan or type an Asset ID or serial…" className="flex-1 font-mono placeholder:font-sans" />
+                <Button type="submit" variant="secondary" disabled={!code.trim() || saving}>
+                  <ScanLine className="w-4 h-4" aria-hidden="true" />Find
+                </Button>
+              </form>
+            )}
             <QrLabelsModal
-              isOpen={isOpen && previewItems.length > 0}
+              isOpen={Boolean(isOpen && showLabels && labelSelection && previewItems.length)}
               assets={previewItems}
+              isSelected={labelSelection === 'all' ? item => item.result === 'verified' : undefined}
               validateLabels={validateLabels}
               onConfirm={hasPermission('asset_audits:perform') ? async items => {
                 await assetAuditsApi.confirmLabels(items);
@@ -509,7 +538,6 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
                     onEdit={setEditingId}
                     editorRef={editorRef}
                     showHolding={isOpenAudit || (showLabels && item.kind === 'asset')}
-                    labelIssue={showLabels && auditLabelIssue(item)}
                     canOpenAsset={canOpenAssets}
                     onLabel={showLabels && canLabelAuditItem(item) ? () => setLabelSelection(item.id) : undefined}
                     onSave={handleCheck}

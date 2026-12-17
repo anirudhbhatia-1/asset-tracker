@@ -238,7 +238,7 @@ export default function EmployeeAssetDrawer({ isOpen, onClose, employee }) {
                         <ExternalLink className="w-3.5 h-3.5 text-secondary opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                       </Link>
                       <div className="flex items-center gap-2.5 text-xs text-secondary mt-0.5">
-                        <span className="font-mono text-accent/90 font-medium">{asset.serialNumber}</span>
+                        <span className="font-mono text-accent/90 font-medium">{[asset.assetTag, asset.serialNumber].filter(Boolean).join(' · ')}</span>
                         {asset.model && <span className="text-secondary truncate">· {asset.model}</span>}
                       </div>
                     </div>

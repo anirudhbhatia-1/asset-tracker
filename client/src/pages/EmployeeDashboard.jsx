@@ -153,7 +153,7 @@ export default function EmployeeDashboard({ embedded = false }) {
                           <div className="min-w-0 flex-1">
                             <div className="text-sm font-semibold text-primary truncate group-hover:text-accent transition-colors">{asset.name}</div>
                             <div className="flex items-center gap-2.5 text-xs text-secondary mt-0.5">
-                              <span className="font-mono text-accent">{asset.serialNumber}</span>
+                              <span className="font-mono text-accent">{[asset.assetTag, asset.serialNumber].filter(Boolean).join(' · ')}</span>
                               {asset.model && <span className="truncate">· {asset.model}</span>}
                             </div>
                           </div>

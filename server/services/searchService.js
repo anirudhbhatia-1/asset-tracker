@@ -15,18 +15,20 @@ const ticketIdFrom = (q) => {
 
 const searchAssets = async (pattern, q, limit) => {
   const { rows } = await pool.query(`
-    SELECT a.id, a.name, a.serial_number, a.status, a.asset_type,
+    SELECT a.id, a.name, a.asset_tag, a.serial_number, a.status, a.asset_type,
            c.name AS category_name, e.name AS assigned_to_name
     FROM assets a
     LEFT JOIN categories c ON c.id = a.category_id
     LEFT JOIN employees e ON e.id = a.assigned_to AND a.status = 'in-use'
     WHERE a.name ILIKE $1 OR a.serial_number ILIKE $1 OR a.model ILIKE $1 OR a.brand ILIKE $1
-    ORDER BY (LOWER(a.serial_number) = LOWER($2)) DESC, (a.name ILIKE $3) DESC, a.name, a.id
+       OR a.asset_tag ILIKE $1
+    ORDER BY (LOWER(a.serial_number) = LOWER($2) OR a.asset_tag = UPPER($2)) DESC, (a.name ILIKE $3) DESC, a.name, a.id
     LIMIT $4
   `, [`%${pattern}%`, q, `${pattern}%`, limit]);
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
+    assetTag: row.asset_tag,
     serialNumber: row.serial_number,
     status: row.status,
     assetType: row.asset_type || 'company',

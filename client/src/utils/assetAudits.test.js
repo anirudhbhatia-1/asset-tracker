@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeAuditEvent, findingProblem } from './assetAudits';
+import { describeAuditEvent, findAuditItem, findingProblem, periodStart } from './assetAudits';
 
 const asset = { kind: 'asset', expectedQuantity: 1 };
 const stock = { kind: 'stock', expectedQuantity: 3 };
@@ -27,5 +27,27 @@ describe('describeAuditEvent', () => {
     expect(describeAuditEvent({ type: 'item_checked', actorName: 'Asha', itemName: 'Laptop (SN1)', result: 'verified' }))
       .toBe('Asha checked Laptop (SN1): Verified');
     expect(describeAuditEvent({ type: 'item_added', itemName: 'Phone (SN2)' })).toBe('Phone (SN2) was added to the checklist');
+  });
+});
+
+describe('finding a checklist item by code', () => {
+  const items = [
+    { id: 1, assetTag: 'TV-LAP-0001', serialNumber: 'PF5' },
+    { id: 2, assetTag: 'TV-ACC-0002', serialNumber: 'TV-LAP-0001' },
+    { id: 3, kind: 'stock' },
+  ];
+  it('matches the Asset ID first, then the serial, in any case', () => {
+    expect(findAuditItem(items, ' tv-lap-0001 ').id).toBe(1);
+    expect(findAuditItem(items, 'pf5').id).toBe(1);
+    expect(findAuditItem(items, 'nope')).toBeNull();
+    expect(findAuditItem(items, ' ')).toBeNull();
+  });
+});
+
+describe('periodStart', () => {
+  it('goes back whole months, clamped to the end of a shorter month', () => {
+    expect(periodStart('all')).toBeUndefined();
+    expect(periodStart('3', new Date(2026, 4, 31))).toBe('2026-02-28');
+    expect(periodStart('12', new Date(2026, 11, 17))).toBe('2025-12-17');
   });
 });

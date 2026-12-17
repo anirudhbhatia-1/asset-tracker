@@ -52,7 +52,7 @@ export const SEARCH_GROUPS = [
     label: 'Assets',
     toItem: (a) => ({
       label: a.name || a.serialNumber || `Asset #${a.id}`,
-      sublabel: joinParts(a.serialNumber, a.categoryName, a.assignedToName && `With ${a.assignedToName}`, a.assetType === 'client' && 'Client'),
+      sublabel: joinParts(a.assetTag, a.serialNumber, a.categoryName, a.assignedToName && `With ${a.assignedToName}`, a.assetType === 'client' && 'Client'),
       status: a.status,
       href: `/inventory/${a.id}`,
     }),

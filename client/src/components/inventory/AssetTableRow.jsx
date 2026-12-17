@@ -91,8 +91,9 @@ const AssetTableRow = memo(function AssetTableRow({ asset, selectable = false, s
         </div>
       </td>
 
-      {/* Serial Number (Monospace per Design 2.2) */}
+      {/* Asset ID over serial number (Monospace per Design 2.2) */}
       <td className="px-3 py-3.5 whitespace-nowrap">
+        {asset.assetTag && <span className="block mb-1 font-mono text-xs font-semibold text-primary select-all">{asset.assetTag}</span>}
         <span
           title={asset.serialNumber}
           className="inline-block align-middle max-w-[150px] truncate font-mono text-xs text-secondary bg-surface/80 px-2 py-1 rounded border border-border/80 select-all"

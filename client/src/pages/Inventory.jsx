@@ -198,6 +198,9 @@ export default function Inventory() {
     if (selectedIds.size) setSelectedIds(new Set());
   }
   const selectedAssets = useMemo(() => selectedAssetsOf(assets, selectedIds), [assets, selectedIds]);
+  // The label sheet can group by whoever has each asset.
+  const labelAssets = useMemo(() => selectedAssets.map((a) => (a.status === 'in-use' && a.assigneeName
+    ? { ...a, employeeId: a.assignedTo, employeeName: a.assigneeName, employeeEmail: a.assigneeEmail } : a)), [selectedAssets]);
   const selectedIdList = useMemo(() => selectedAssets.map((a) => a.id), [selectedAssets]);
   const toggleSelect = useCallback((id) => setSelectedIds((prev) => toggleSelected(prev, id)), []);
   const selectMany = useCallback((ids, checked) => setSelectedIds((prev) => setManySelected(prev, ids, checked)), []);
@@ -612,7 +615,7 @@ export default function Inventory() {
       <QrLabelsModal
         isOpen={bulkDialog === 'qr'}
         onClose={closeBulkDialog}
-        assets={selectedAssets}
+        assets={labelAssets}
       />
     </>
   );

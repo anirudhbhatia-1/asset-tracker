@@ -1,3 +1,5 @@
+import { toLocalISODate } from './dates';
+
 // Labels and tones shared by the audit list, checklist and timeline.
 
 export const AUDIT_STATUS = {
@@ -22,19 +24,55 @@ export const ITEM_RESULTS = {
 
 export const RESULT_CHOICES = ['verified', 'damaged', 'missing'];
 
-// Audit serials are historical. Only label devices still held under that serial.
-export function auditLabelIssue(item) {
-  if (item.kind !== 'asset' || !item.stillHeld || item.result === 'missing') return null;
-  if (!item.serialNumber?.trim()) return 'No serial number for a QR label.';
-  if (!item.assetId || !item.serialMatchesInventory || item.serialNumber !== item.serialNumber.trim()) {
-    return 'Serial differs from inventory. Check the device before labelling.';
-  }
-  return null;
+// Labels carry the permanent Asset ID, so a corrected serial is no obstacle.
+export const canLabelAuditItem = (item) => Boolean(
+  item.kind === 'asset' && item.assetId && item.assetTag && item.stillHeld && item.result !== 'missing'
+);
+
+// Worth a look while the device is in hand, but doesn't stop anything.
+export const serialChanged = (item) => Boolean(
+  item.kind === 'asset' && item.assetId && item.serialNumber && item.serialMatchesInventory === false
+);
+
+/** The checklist item a scanned or typed code names (Asset ID or serial). */
+export function findAuditItem(items, code) {
+  const wanted = String(code || '').trim().toLowerCase();
+  if (!wanted) return null;
+  return items.find((item) => item.assetTag?.toLowerCase() === wanted)
+    || items.find((item) => item.serialNumber?.trim().toLowerCase() === wanted) || null;
 }
 
-export const canLabelAuditItem = (item) => Boolean(
-  item.kind === 'asset' && item.stillHeld && item.result !== 'missing' && !auditLabelIssue(item)
-);
+// Where an employee's current items stand in their latest audit.
+export const EMPLOYEE_AUDIT_STATUS = {
+  not_started: { label: 'Not started', tone: 'neutral' },
+  in_progress: { label: 'In progress', tone: 'warning' },
+  recheck: { label: 'New items to check', tone: 'info' },
+  completed: { label: 'Completed', tone: 'success' },
+};
+
+export const AUDIT_REPORTS = [
+  { value: 'employees', label: 'By employee' },
+  { value: 'assets', label: 'Asset history' },
+  { value: 'missing', label: 'Missing' },
+  { value: 'damaged', label: 'Damaged' },
+];
+
+export const AUDIT_PERIODS = [
+  { value: 'all', label: 'Audits from any time' },
+  { value: '3', label: 'Last 3 months' },
+  { value: '6', label: 'Last 6 months' },
+  { value: '12', label: 'Last 12 months' },
+];
+
+/** First day of an AUDIT_PERIODS option (YYYY-MM-DD), undefined for 'all'. */
+export function periodStart(period, today = new Date()) {
+  const months = Number(period);
+  if (!months) return undefined;
+  // Day 0 of the next month is this month's last day: 31 May back 3 months
+  // is 28 or 29 February, not 3 March.
+  const lastDay = new Date(today.getFullYear(), today.getMonth() - months + 1, 0).getDate();
+  return toLocalISODate(new Date(today.getFullYear(), today.getMonth() - months, Math.min(today.getDate(), lastDay)));
+}
 
 const EVENT_VERBS = {
   started: 'started the audit',

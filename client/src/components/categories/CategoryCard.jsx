@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import Badge from '../ui/Badge';
+import { defaultQrMm } from '../../utils/labelSizes';
 import { Edit2, Trash2, Box, ArrowRight } from 'lucide-react';
 
 export default function CategoryCard({ category, onEdit, onDelete, canManage = true }) {
@@ -46,6 +47,9 @@ export default function CategoryCard({ category, onEdit, onDelete, canManage = t
 
         <p className="text-sm text-secondary line-clamp-2 min-h-[40px] mb-5">
           {category.description || 'No description provided for this category.'}
+        </p>
+        <p className="text-xs text-secondary -mt-3 mb-4">
+          <span className="font-mono whitespace-nowrap">TV-{category.tagPrefix}</span> · QR {category.labelSettings?.qrMm ?? defaultQrMm(category.name)}{'\u00a0'}mm
         </p>
 
         <div className="flex items-center gap-2 p-3 bg-base/50 rounded-xl border border-border/50 mb-5">

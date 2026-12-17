@@ -1,46 +1,47 @@
 import { escapeHtml } from './html';
+import { PAGE_SIZES } from './labelLayout';
 
 export const LABEL_COMPANY = 'Thinkvibes Asset Tag';
 
-/**
- * A printable HTML page with a grid of asset QR labels. `labels` are
- * { name, serial, model?, svg }: text is escaped; `svg` must be markup the
- * app generated itself (a QR code rendered from the serial). No scripts:
- * the caller prints the window, which the production CSP requires.
- */
-export function buildLabelSheetHtml(labels, { title = 'Asset QR labels', company = LABEL_COMPANY } = {}) {
-  const cells = labels.map((label) => `
-      <div class="tag">
-        <div class="company">${escapeHtml(company)}</div>
-        ${label.svg || '<div class="noqr">No serial number</div>'}
-        <div class="name">${escapeHtml(label.name)}</div>
-        <div class="serial">${escapeHtml(label.serial)}</div>
-        ${label.model ? `<div class="model">${escapeHtml(label.model)}</div>` : ''}
-      </div>`).join('');
+// Shared by the preview and the print window, so both look the same.
+// Black on white only: labels are printed, whatever the app's theme.
+export const LABEL_CSS = `
+.ls-page { position: relative; overflow: hidden; background: #fff; color: #000; font-family: Arial, Helvetica, sans-serif; text-align: center; }
+.ls-page * { margin: 0; padding: 0; box-sizing: border-box; }
+.ls-heading { position: absolute; height: 4.5mm; line-height: 4.2mm; font-size: 9pt; font-weight: 700; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 0.2mm solid #000; }
+.ls-label { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; background: #fff; color: #000; text-align: center; font-family: Arial, Helvetica, sans-serif; }
+.ls-cut .ls-label { outline: 0.2mm dashed #777; outline-offset: -0.1mm; }
+.ls-label svg { display: block; flex: none; }
+.ls-company { height: 3mm; line-height: 3mm; font-size: 5.5pt; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.ls-name { width: 100%; padding: 0 1mm !important; max-height: 5.8mm; line-height: 2.9mm; font-size: 7pt; font-weight: 700; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ls-tag { height: 3.8mm; line-height: 3.8mm; font-family: 'Courier New', Courier, monospace; font-weight: 700; font-size: 9pt; white-space: nowrap; }
+.ls-compact .ls-tag { height: 3mm; line-height: 3mm; font-size: 6.5pt; }
+.ls-foot { position: absolute; left: 10mm; right: 10mm; bottom: 3.5mm; font-size: 6.5pt; color: #555; }
+`;
 
+/**
+ * A printable HTML page around label pages the app rendered itself
+ * (`pagesHtml`). No scripts: the caller prints the window, which the
+ * production CSP requires. Margins are part of each page, so the browser
+ * adds none, and a page is a hair shorter than the paper so rounding can't
+ * push out a blank one.
+ */
+export function buildLabelSheetHtml(pagesHtml, { title = 'Asset QR labels', orientation = 'portrait' } = {}) {
+  const { width, height } = PAGE_SIZES[orientation];
   return `<!DOCTYPE html>
 <html>
   <head>
     <meta charset="utf-8">
     <title>${escapeHtml(title)}</title>
     <style>
-      * { margin: 0; padding: 0; box-sizing: border-box; }
-      @page { margin: 10mm; }
-      body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: white; color: #111827; }
-      .grid { font-size: 0; }
-      .tag { display: inline-block; vertical-align: top; width: 44mm; margin: 0 2mm 2mm 0; border: 0.25mm dashed #808080; padding: 2mm; overflow-wrap: anywhere; text-align: center; break-inside: avoid; page-break-inside: avoid; }
-      .company { font-size: 9px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #6b7280; margin-bottom: 1mm; }
-      svg { display: block; margin: 0 auto; width: 28mm; height: 28mm; }
-      .noqr { height: 120px; display: flex; align-items: center; justify-content: center; font-size: 11px; color: #9ca3af; }
-      .name { font-size: 12px; font-weight: 700; margin-bottom: 3px; word-break: break-word; }
-      .serial { font-size: 11px; font-family: 'Courier New', monospace; color: #111827; font-weight: bold; word-break: break-all; }
-      .model { font-size: 9px; color: #6b7280; margin-top: 3px; }
+      @page { size: A4 ${orientation}; margin: 0; }
+      html, body { margin: 0; padding: 0; background: #fff; }
+      ${LABEL_CSS}
+      .ls-page { width: ${width}mm !important; height: ${height - 0.5}mm !important; break-after: page; break-inside: avoid; }
+      .ls-page:last-child { break-after: auto; }
     </style>
   </head>
-  <body>
-    <div class="grid">${cells}
-    </div>
-  </body>
+  <body>${pagesHtml}</body>
 </html>`;
 }
 

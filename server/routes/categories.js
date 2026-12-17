@@ -8,6 +8,19 @@ const { validateSession, requirePermission } = require('../middleware/validateSe
 
 const router = express.Router();
 
+// Asset ID code and QR label size (millimetres; null = default size).
+const mm = (field, min, max) => body(`labelSettings.${field}`).optional({ nullable: true })
+  .isFloat({ min, max }).withMessage(`${field} must be between ${min} and ${max} mm`).toFloat();
+const tagAndLabelRules = [
+  body('tagPrefix').optional({ nullable: true, checkFalsy: true }).isString().trim().toUpperCase()
+    .matches(/^[A-Z]{2,4}$/).withMessage('Asset ID code must be 2 to 4 letters'),
+  body('labelSettings').optional({ nullable: true }).isObject(),
+  mm('qrMm', 10, 60),
+  mm('widthMm', 14, 100),
+  mm('heightMm', 14, 100),
+  body('labelSettings.layout').optional({ nullable: true }).isIn(['full', 'compact']),
+];
+
 router.use(validateSession);
 
 // GET /api/categories — list all categories
@@ -54,6 +67,7 @@ router.post('/', [
   body('description').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 500 }),
   body('badgeChar').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 1 }).withMessage('badgeChar must be at most 1 character'),
   body('color').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 50 }),
+  ...tagAndLabelRules,
   validateRequest,
 ], async (req, res, next) => {
   try {
@@ -75,6 +89,7 @@ router.put('/:id', [
   body('description').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 500 }),
   body('badgeChar').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 1 }),
   body('color').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 50 }),
+  ...tagAndLabelRules,
   validateRequest,
 ], async (req, res, next) => {
   try {

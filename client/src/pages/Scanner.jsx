@@ -50,11 +50,11 @@ export default function Scanner() {
         showAsset(assetData);
         toast.success(`Asset identified: ${assetData.name || assetData.serialNumber}`);
       } else {
-        setScanError(`No asset found for serial number: "${serialText}"`);
+        setScanError(`No asset found for "${serialText}"`);
       }
     } catch (err) {
       if (err?.status === 404 || err?.response?.status === 404 || err?.message?.toLowerCase().includes('not found')) {
-        setScanError(`No asset found for serial number: "${serialText}"`);
+        setScanError(`No asset found for "${serialText}"`);
       } else {
         const msg = err.response?.data?.message || err.message || 'Error resolving serial tag';
         setScanError(msg);
@@ -151,7 +151,7 @@ export default function Scanner() {
       <PageHeader
         className="border-b border-border pb-5"
         title="Barcode & Serial Scanner"
-        subtitle="Decode QR tags or 1D barcodes with your camera, or type a serial number to look up an asset."
+        subtitle="Decode QR tags or 1D barcodes with your camera, or type an Asset ID or serial number to look up an asset."
         actions={<>
           {isScanning && cameraAvailable ? (
             <Button variant="secondary" size="sm" onClick={stopScanner}>
@@ -192,13 +192,13 @@ export default function Scanner() {
 
         {/* Manual serial entry — runs the same lookup as a camera decode */}
         <form onSubmit={handleManualLookup} className="w-full max-w-xl mx-auto flex items-center gap-2">
-          <label htmlFor="manual-serial" className="sr-only">Serial number</label>
+          <label htmlFor="manual-serial" className="sr-only">Asset ID or serial number</label>
           <Input
             id="manual-serial"
             type="text"
             value={manualSerial}
             onChange={(e) => setManualSerial(e.target.value)}
-            placeholder="Enter serial number…"
+            placeholder="Enter Asset ID or serial number…"
             autoComplete="off"
             className="flex-1 min-w-0 font-mono placeholder:font-sans"
           />

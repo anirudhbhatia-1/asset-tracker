@@ -760,6 +760,7 @@ describe('Excel import: template consistency rules', () => {
         row({ 'Serial Number': 'M-NA', Status: 'in-use', 'Issued To Email': '#N/A', 'Date of Issue': '2026-11-01' }),
         row({ 'Serial Number': 'M-BACKWARDS', Status: 'available', 'Issued To Email': 'a@x.com', 'Date of Issue': '2026-11-01', 'Return Date': '2026-10-01' }),
         row({ 'Serial Number': 'M-INUSE-RET', Status: 'in-use', 'Issued To Email': 'a@x.com', 'Date of Issue': '2026-11-01', 'Return Date': '2026-11-20' }),
+        row({ 'Serial Number': 'TV-ACC-0012', Status: 'available' }),
         row({ 'Serial Number': 'M-FUTURE', Status: 'in-use', 'Issued To Email': 'a@x.com', 'Date of Issue': '2099-01-01' }),
         row({ 'Serial Number': 'M-NOCAT', Status: 'available', 'Hardware Type': '', Category: '' }),
         row({ 'Serial Number': 'M-OK', Status: 'in-use', 'Issued To Email': 'a@x.com', 'Date of Issue': '2026-11-01', 'Return Date': '2026-01-05' }),
@@ -774,6 +775,7 @@ describe('Excel import: template consistency rules', () => {
     expect(messages['M-NA']).toContain('"#N/A" is not an email address');
     expect(messages['M-BACKWARDS']).toContain('Return Date 2026-10-01 is before Date of Issue 2026-11-01');
     expect(messages['M-INUSE-RET']).toContain('Status is in-use but Return Date is 2026-11-20');
+    expect(messages['TV-ACC-0012']).toContain('is an Asset ID, not a serial number');
     expect(messages['M-FUTURE']).toContain('Date of Issue 2099-01-01 is in the future');
     expect(messages['M-NOCAT']).toContain('Category is empty');
     // An older return followed by a new issue is fine.

@@ -8,7 +8,7 @@ import { Copy, Check, Edit2, MapPin, DollarSign, Calendar, ShieldCheck, Building
 import toast from 'react-hot-toast';
 import { getWarrantyStatus, formatDate, getWarrantyDaysLeft } from '../../utils/formatters';
 import useLocations from '../../hooks/useLocations';
-import QrTagModal from './QrTagModal';
+import QrLabelsModal from '../inventory/QrLabelsModal';
 
 export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
   const [isEditing, setIsEditing] = useState(false);
@@ -107,12 +107,12 @@ export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
 
         <div className="flex flex-wrap items-center gap-2">
           <StatusPill status={asset.status} />
-          {asset.serialNumber && (
+          {asset.assetTag && (
             <Button
               variant="secondary"
               size="sm"
               onClick={() => setIsQrModalOpen(true)}
-              title="Generate & Print QR Asset Tag"
+              title="Preview and print the QR label"
             >
               <QrCode className="w-3.5 h-3.5" />
               <span>QR Tag</span>
@@ -230,6 +230,13 @@ export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
       ) : (
         /* Grid of Spec Attributes in View Mode */
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-sm">
+          {/* Permanent internal ID, next to the manufacturer's serial */}
+          <div className="bg-base/60 p-3.5 rounded-xl border border-border/60">
+            <span className="text-xs font-semibold text-secondary uppercase tracking-wider block mb-1">Asset ID</span>
+            <span className="font-mono text-sm text-primary font-semibold select-all">{asset.assetTag || 'Not assigned'}</span>
+            <span className="block text-xs text-secondary mt-0.5">Permanent. Stays the same when the asset changes hands.</span>
+          </div>
+
           {/* Serial Number with Copy */}
           <div className="bg-base/60 p-3.5 rounded-xl border border-border/60 flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -252,7 +259,7 @@ export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
           </div>
 
           {/* Location */}
-          <div className="bg-base/60 p-3.5 rounded-xl border border-border/60 flex items-center gap-3">
+          <div className="bg-base/60 p-3.5 rounded-xl border border-border/60 flex items-center gap-3 sm:col-span-2">
             <div className="w-9 h-9 rounded-lg bg-surface flex items-center justify-center text-secondary shrink-0">
               <MapPin className="w-4.5 h-4.5" />
             </div>
@@ -323,10 +330,10 @@ export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
         </div>
       )}
 
-      <QrTagModal
+      <QrLabelsModal
         isOpen={isQrModalOpen}
         onClose={() => setIsQrModalOpen(false)}
-        asset={asset}
+        assets={[asset]}
       />
     </div>
   );

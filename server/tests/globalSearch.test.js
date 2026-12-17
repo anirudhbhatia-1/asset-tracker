@@ -102,7 +102,7 @@ describe('GET /api/search results', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.assets.map((a) => a.id)).toEqual([exact.id, partial.id]);
     expect(res.body.data.assets[0]).toEqual({
-      id: exact.id, name: `Zulu ${token}`, serialNumber: serial, status: 'available',
+      id: exact.id, name: `Zulu ${token}`, assetTag: exact.assetTag, serialNumber: serial, status: 'available',
       assetType: 'company', categoryName: expect.any(String), assignedToName: null,
     });
 

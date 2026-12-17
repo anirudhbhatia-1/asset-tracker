@@ -2,6 +2,7 @@ const ExcelJS = require('exceljs');
 const { checkXlsxStructure, createRowCounter, tooManyRowsError, MAX_DATA_ROWS_PER_SHEET } = require('./spreadsheetLimits');
 const { pool, withTransaction } = require('../db');
 const historyService = require('./historyService');
+const { assetTagAsSerialProblem } = require('../utils/assetTag');
 const {
   unwrapExcelValue,
   optionalExcelText,
@@ -203,8 +204,9 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
     a.assignee_deleted_at && a.assignee_email ? departedHolderNote(a.assignee_email) : null,
   ].filter(Boolean).join('\n');
   const cost = (a) => (a.cost_cents ? a.cost_cents / 100 : '');
-  const trailing = (a) => [a.category_name || '', a.location || '', a.parent_serial_number || '', a.name || ''];
-  const TRAILING_HEADERS = ['Category', 'Location', 'Parent Serial', 'Asset Name'];
+  const trailing = (a) => [a.category_name || '', a.location || '', a.parent_serial_number || '', a.name || '', a.asset_tag || ''];
+  // Asset ID is for reference: the importer ignores it (the database assigns it).
+  const TRAILING_HEADERS = ['Category', 'Location', 'Parent Serial', 'Asset Name', 'Asset ID'];
 
   // ── Sheet 1: Laptops ──
   const laptopSheet = workbook.addWorksheet('Laptops');
@@ -439,6 +441,11 @@ const parseSheetRow = (excelRow, rowNum, sheetName, layout, lookups, nextSerial)
   const rawSerial = optionalExcelText(serialValue);
   if (rawSerial && SCIENTIFIC_SERIAL_PATTERN.test(rawSerial)) {
     problems.push(`Serial Number "${rawSerial}" looks like Excel scientific notation, so its digits are lost; re-enter the full serial`);
+  }
+
+  for (const serial of [rawSerial, text('adaptorSerial')]) {
+    const problem = assetTagAsSerialProblem(serial);
+    if (problem) problems.push(problem);
   }
 
   // ── Money ──

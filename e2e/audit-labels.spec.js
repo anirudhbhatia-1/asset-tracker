@@ -1,184 +1,296 @@
 import { test, expect } from '@playwright/test';
 
-async function openAudit(page, status = 'in_progress', items) {
-  const user = { id: 1, name: 'Auditor', permissions: ['asset_audits:read', 'asset_audits:perform', 'assets:read'] };
-  const device = (id, overrides = {}) => ({
-    id, kind: 'asset', assetId: id + 100, name: 'Laptop', serialNumber: `SN-${id}`,
-    stillHeld: true, serialMatchesInventory: true, result: 'pending', ...overrides,
-  });
-  const audit = {
-    id: 7, status, employeeId: 2, employeeName: 'Test Employee',
-    startedAt: '2026-12-01T00:00:00Z', counts: { total: 7, pending: 5 },
-    items: items ?? [
-      device(1), device(2, { result: 'damaged' }), device(3, { result: 'missing' }),
-      device(4, { stillHeld: false }), device(5, { serialMatchesInventory: false }),
-      device(6, { serialNumber: ' ' }), device(7, { kind: 'stock', expectedQuantity: 3 }),
-    ],
-  };
+const MM = 96 / 25.4;
+const row = (id, overrides = {}) => ({
+  id, assetId: id + 100, assetTag: `TV-LAP-${String(id).padStart(4, '0')}`, name: `Laptop ${id}`, serialNumber: `SN-${id}`,
+  categoryName: 'Laptop', labelSettings: {}, result: 'verified', printedAt: null,
+  employeeId: 1, employeeName: 'Anirudh Dua', employeeEmail: 'anirudh@company.test', department: 'IT', status: 'completed', ...overrides,
+});
+const rahul = { employeeId: 2, employeeName: 'Rahul Sharma', employeeEmail: 'rahul@company.test' };
+
+async function start(page, { audit, labels = [], permissions = ['asset_audits:read', 'asset_audits:perform', 'assets:read'] } = {}) {
+  const user = { id: 9, name: 'Auditor', permissions };
+  const state = { labels, saved: [], audit };
   await page.addInitScript((account) => {
     sessionStorage.setItem('token', 'test');
     sessionStorage.setItem('user', JSON.stringify(account));
     const open = window.open.bind(window);
     window.open = (...args) => {
       const popup = open(...args);
-      if (!popup) return null;
-      popup.print = () => { popup.document.body.dataset.printed = 'true'; };
+      if (popup) popup.print = () => { popup.document.body.dataset.printed = 'true'; };
       return popup;
     };
   }, user);
   await page.route('/api/**', route => {
-    const path = new URL(route.request().url()).pathname;
-    const data = path.endsWith('/auth/me') ? user : path.endsWith('/asset-audits/7') ? audit : [];
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/asset-audits/labels') && request.method() === 'POST') {
+      state.saved = request.postDataJSON().labels;
+      const ids = new Set(state.saved.map(item => item.id));
+      state.labels = state.labels.map(item => (ids.has(item.id) ? { ...item, printedAt: '2026-12-10T10:00:00Z' } : item));
+      return route.fulfill({ json: { data: ids.size } });
+    }
+    const data = path.endsWith('/auth/me') ? user : path.endsWith('/asset-audits/labels') ? state.labels
+      : path.endsWith('/asset-audits/7') ? state.audit : [];
     return route.fulfill({ json: { data } });
   });
-  await page.goto('/audits?audit=7');
-  await expect(page.getByText('Items (' + audit.items.length + ')')).toBeVisible();
-  return audit;
+  return state;
 }
 
-test('audit labels print only eligible devices and preserve an unfinished finding', async ({ page }) => {
-  await openAudit(page);
-  await page.getByRole('button', { name: 'Check Laptop' }).first().click();
-  await page.getByRole('textbox', { name: 'Remark', exact: true }).fill('Draft finding');
-  await page.getByRole('button', { name: 'QR label for Laptop (SN-1)' }).click();
-  await expect(page.locator('[data-qr-for] svg')).toHaveCount(1);
-  await expect(page.locator('[data-qr-for]')).toContainText('SN-1');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('textbox', { name: 'Remark', exact: true })).toHaveValue('Draft finding');
-  await page.getByRole('button', { name: 'Print QR labels (2)' }).click();
-  const preview = page.getByRole('dialog', { name: 'QR labels (2)' });
-  await expect(preview.locator('[data-qr-for]')).toHaveCount(2);
-  expect(await preview.evaluate(el => [...el.querySelectorAll('div')].every(d => d.scrollWidth <= d.clientWidth + 1))).toBe(true);
+const printSheet = async (page, name = 'Print labels') => {
   const popup = page.waitForEvent('popup');
-  await page.getByRole('button', { name: 'Print labels', exact: true }).click();
+  await page.getByRole('button', { name, exact: true }).click();
   const sheet = await popup;
   await expect(sheet.locator('body')).toHaveAttribute('data-printed', 'true');
-  await expect(sheet.locator('.serial')).toHaveText(['SN-1', 'SN-2']);
-  await expect(sheet.locator('.tag svg')).toHaveCount(2);
-  await expect(sheet.locator('body')).not.toContainText('Test Employee');
-});
+  return sheet;
+};
 
-test('completed audits can reprint a subset and reset the selection on reopen', async ({ page }) => {
-  await openAudit(page, 'completed');
-  const batch = page.getByRole('button', { name: 'Print QR labels (2)' });
-  await batch.click();
-  await page.getByRole('button', { name: 'Clear all' }).click();
-  const print = page.getByRole('button', { name: 'Print labels', exact: true });
-  await expect(print).toBeDisabled();
-  await page.getByLabel('Include Laptop (SN-2)').check();
-  const popup = page.waitForEvent('popup');
-  await print.click();
-  const sheet = await popup;
-  await expect(sheet.locator('.serial')).toHaveText(['SN-2']);
-  await sheet.close();
-  await page.keyboard.press('Escape');
-  await batch.click();
-  await expect(page.getByText('2 of 2 selected')).toBeVisible();
-});
+test.describe('printing for several employees', () => {
+  test('selects verified assets by default, groups them by employee and records what printed', async ({ page }) => {
+    const state = await start(page, { labels: [
+      row(1), row(2, { categoryName: 'Adaptor', assetTag: 'TV-ACC-0001', name: 'Adaptor' }), row(3, { result: 'damaged' }),
+      row(4, rahul), row(5, { ...rahul, result: 'pending' }), row(6, { ...rahul, printedAt: '2026-12-01T10:00:00Z' }),
+    ] });
+    await page.goto('/audits');
+    await page.getByRole('tab', { name: 'Print labels' }).click();
+    const print = page.getByRole('button', { name: 'Print Selected QR Labels' });
+    await expect(print).toBeDisabled();
+    await page.getByRole('button', { name: 'Select all', exact: true }).click();
+    await expect(page.getByText('2 employees · 3 QR labels')).toBeVisible();
 
-test('a changed serial invalidates an open preview and refreshes the checklist', async ({ page }) => {
-  const audit = await openAudit(page);
-  const single = page.getByRole('button', { name: 'QR label for Laptop (SN-1)' });
-  await single.click();
-  audit.items[0].serialMatchesInventory = false;
-  await page.getByRole('button', { name: 'Print label', exact: true }).click();
-  await expect(page.getByText(/The audit changed/)).toBeVisible();
-  await expect(single).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Print QR labels (1)' })).toBeVisible();
-  await expect.poll(() => page.context().pages().length).toBe(1);
-});
+    // A damaged asset is off by default and can be added by hand.
+    await page.getByText('Choose assets (3)').first().click();
+    await expect(page.getByLabel('Select Laptop 3 (TV-LAP-0003)')).not.toBeChecked();
+    await page.getByLabel('Select Laptop 3 (TV-LAP-0003)').check();
+    await expect(page.getByText('2 employees · 4 QR labels')).toBeVisible();
+    await page.getByLabel('Select Laptop 3 (TV-LAP-0003)').uncheck();
 
-test('cancelled audits have no print controls', async ({ page }) => {
-  await openAudit(page, 'cancelled');
-  await expect(page.getByRole('button', { name: /QR label/i })).toHaveCount(0);
-});
+    await print.click();
+    const preview = page.getByRole('dialog', { name: 'Print QR labels (3)' });
+    await expect(preview.getByText('3 labels · 2 employees · 1 A4 page')).toBeVisible();
+    const sheet = await printSheet(page);
+    await expect(sheet.locator('.ls-page')).toHaveCount(1);
+    await expect(sheet.locator('.ls-heading')).toHaveText(['Anirudh Dua', 'Rahul Sharma']);
+    await expect(sheet.locator('.ls-tag')).toHaveText(['TV-LAP-0001', 'TV-ACC-0001', 'TV-LAP-0004']);
+    // Both people share one row of the page.
+    const tops = await sheet.locator('.ls-heading').evaluateAll(all => all.map(h => h.getBoundingClientRect().top));
+    expect(tops[0]).toBe(tops[1]);
+    // The name heads the group; it is never on a label.
+    await expect(sheet.locator('.ls-label').filter({ hasText: /Anirudh|Rahul/ })).toHaveCount(0);
+    await sheet.close();
 
-test('blocked popups and a failed serial check leave a retryable preview', async ({ page }) => {
-  await openAudit(page);
-  await page.getByRole('button', { name: 'QR label for Laptop (SN-1)' }).click();
-  await page.evaluate(() => {
-    const open = window.open;
-    window.open = () => { window.open = open; return null; };
+    // Cancelled first, then one label failed.
+    await page.getByRole('button', { name: 'Not printed' }).click();
+    expect(state.saved).toHaveLength(0);
+    await printSheet(page);
+    await page.getByLabel('Include Laptop 4 (TV-LAP-0004)').uncheck();
+    await page.getByRole('button', { name: 'Mark printed' }).click();
+    await expect(page.getByText('2 verified · 2 printed')).toBeVisible();
+    expect(state.saved).toEqual([{ id: 1, assetId: 101, assetTag: 'TV-LAP-0001' }, { id: 2, assetId: 102, assetTag: 'TV-ACC-0001' }]);
+    // Select all now leaves the printed ones out, unless asked to include them.
+    await page.getByRole('button', { name: 'Select all', exact: true }).click();
+    await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
+    await page.getByLabel('Include already printed').check();
+    await page.getByRole('button', { name: 'Select all', exact: true }).click();
+    await expect(page.getByText('2 employees · 4 QR labels')).toBeVisible();
+    await page.getByLabel('Include already printed').uncheck();
+    await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
   });
-  const print = page.getByRole('button', { name: 'Print label', exact: true });
-  await print.click();
-  await expect(page.getByText(/Allow pop-ups/)).toBeVisible();
-  await page.route('/api/asset-audits/7', route => route.abort(), { times: 1 });
-  await print.click();
-  await expect(page.getByText(/Could not prepare the labels/)).toBeVisible();
-  await expect(print).toBeEnabled();
-  const popup = page.waitForEvent('popup');
-  await print.click();
-  await expect((await popup).locator('.serial')).toHaveText(['SN-1']);
+
+  test('clicking a name selects that person, even with nothing verified yet', async ({ page }) => {
+    await start(page, { labels: [
+      row(1), row(2, { result: 'damaged' }),
+      row(3, { ...rahul, status: 'in_progress', result: 'pending' }), row(4, { ...rahul, status: 'in_progress', result: 'damaged' }),
+    ] });
+    await page.goto('/audits?view=labels');
+    await page.getByRole('button', { name: 'Select all', exact: true }).click();
+    await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
+    await page.getByText('Rahul Sharma', { exact: true }).click();
+    const box = page.getByLabel(/Select Rahul Sharma/);
+    await expect(box).toBeChecked();
+    await expect(page.getByText('Includes 2 assets not marked verified')).toBeVisible();
+    await expect(page.getByText('2 employees · 3 QR labels')).toBeVisible();
+
+    // One taken out by hand: partly ticked. Clicking again completes it, then clears it.
+    await page.getByText('Choose assets (2)').last().click();
+    await page.getByLabel('Select Laptop 4 (TV-LAP-0004)').uncheck();
+    expect(await box.evaluate(el => [el.checked, el.indeterminate])).toEqual([false, true]);
+    await box.click();
+    await expect(page.getByLabel('Select Laptop 4 (TV-LAP-0004)')).toBeChecked();
+    await box.click();
+    await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
+  });
+
+  test('deselects all, searches, and refuses a batch that changed meanwhile', async ({ page }) => {
+    const state = await start(page, { labels: [row(1), row(4, rahul)] });
+    await page.goto('/audits?view=labels');
+    await page.getByRole('button', { name: 'Select all', exact: true }).click();
+    await page.getByRole('button', { name: 'Deselect all' }).click();
+    await expect(page.getByText('0 employees · 0 QR labels')).toBeVisible();
+    await page.getByRole('searchbox', { name: 'Find employees for labels' }).fill('rahul');
+    await page.getByLabel(/Select Rahul Sharma/).check();
+    await page.getByRole('searchbox', { name: 'Find employees for labels' }).fill('anirudh');
+    await expect(page.getByText('(1 not shown by this search)')).toBeVisible();
+    await page.getByRole('button', { name: 'Print Selected QR Labels' }).click();
+    state.labels = [row(1)];
+    await page.getByRole('button', { name: 'Print label', exact: true }).click();
+    await expect(page.getByText(/changed. Review the updated list/)).toBeVisible();
+    await expect.poll(() => page.context().pages().length).toBe(1);
+  });
 });
 
-test('long labels wrap and stay within their print borders', async ({ page }) => {
-  const devices = Array.from({ length: 40 }, (_, id) => ({
-    id: id + 1, assetId: id + 100, kind: 'asset', stillHeld: true, serialMatchesInventory: true,
-    name: 'Workstation'.repeat(5), serialNumber: String(id).padStart(100, 'A'), result: 'verified',
+test('a big batch prints on exact A4 pages with no blanks, in either orientation', async ({ page }) => {
+  const kinds = ['Laptop', 'Monitor', 'Adaptor', 'Mouse', 'Headphone'];
+  const labels = Array.from({ length: 120 }, (_, i) => row(i + 1, {
+    employeeId: Math.floor(i / 5), employeeName: `Person ${Math.floor(i / 5)}`, employeeEmail: `p${Math.floor(i / 5)}@x.test`,
+    categoryName: kinds[i % 5], name: i % 7 ? `Asset ${i}` : 'Workstation'.repeat(8),
   }));
-  await openAudit(page, 'completed', devices);
-  await page.getByRole('button', { name: 'Print QR labels (40)' }).click();
-  const popup = page.waitForEvent('popup');
-  await page.getByRole('button', { name: 'Print labels', exact: true }).click();
-  const sheet = await popup;
-  await expect(sheet.locator('.tag')).toHaveCount(40);
-  expect(await sheet.locator('.tag').evaluateAll(tags => tags.every(tag =>
-    tag.scrollWidth <= tag.clientWidth && Math.abs(tag.getBoundingClientRect().width - 44 * 96 / 25.4) < 1
-  ))).toBe(true);
-  const proof = await page.context().newPage();
-  await proof.setContent(await sheet.content());
-  // Print a copy so afterprint on the real popup doesn't close the PDF stream.
-  const pdf = await proof.pdf({ format: 'A4' });
-  expect(pdf.toString('latin1').match(/\/Type\s*\/Page\b/g).length).toBeGreaterThan(1);
+  await start(page, { labels });
+  await page.goto('/audits?view=labels');
+  await page.getByRole('button', { name: 'Select all', exact: true }).click();
+  await page.getByRole('button', { name: 'Print Selected QR Labels' }).click();
+
+  for (const [orientation, width, height] of [['Portrait', 210, 297], ['Landscape', 297, 210]]) {
+    await page.getByRole('tab', { name: orientation }).click();
+    const sheet = await printSheet(page);
+    const pages = await sheet.locator('.ls-page').count();
+    expect(pages).toBeGreaterThan(1);
+    await expect(sheet.locator('.ls-label')).toHaveCount(120);
+    // Every label and its text stay inside the label, and labels inside the page.
+    expect(await sheet.locator('.ls-page').evaluateAll(all => all.every(p => {
+      const bounds = p.getBoundingClientRect();
+      return [...p.querySelectorAll('.ls-label')].every(l => {
+        const b = l.getBoundingClientRect();
+        return b.left >= bounds.left && b.right <= bounds.right && b.bottom <= bounds.bottom
+          && l.scrollWidth <= l.clientWidth + 1 && l.scrollHeight <= l.clientHeight + 1;
+      });
+    }))).toBe(true);
+    // A headless copy, so afterprint on the popup doesn't close the PDF stream.
+    const proof = await page.context().newPage();
+    await proof.setContent(await sheet.content());
+    const pdf = (await proof.pdf({ preferCSSPageSize: true })).toString('latin1');
+    expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(pages);
+    const box = pdf.match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/);
+    expect(Math.abs(Number(box[1]) - width * 72 / 25.4)).toBeLessThan(1.5);
+    expect(Math.abs(Number(box[2]) - height * 72 / 25.4)).toBeLessThan(1.5);
+    await proof.close();
+    await sheet.close();
+    await page.getByRole('button', { name: 'Not printed' }).click();
+  }
 });
 
-test('inventory can still print the selected device with its model', async ({ page }) => {
-  await openAudit(page);
+test('labels print at their category size and the codes decode to the Asset ID', async ({ page }) => {
+  await start(page, { labels: [
+    row(1), row(2, { categoryName: 'Mouse', assetTag: 'TV-ACC-0002' }),
+    row(3, { categoryName: 'Adaptor', assetTag: 'TV-ACC-12345', labelSettings: { qrMm: 10 } }),
+  ] });
+  await page.goto('/audits?view=labels');
+  await page.getByRole('button', { name: 'Select all', exact: true }).click();
+  await page.getByRole('button', { name: 'Print Selected QR Labels' }).click();
+  const sheet = await printSheet(page);
+  const sizes = await sheet.locator('.ls-label svg').evaluateAll(all => all.map(s => s.getBoundingClientRect().width));
+  // The code itself is 21/29 of the drawing; the rest is its blank border.
+  expect(sizes.map(px => Math.round((px / MM) * 21 / 29))).toEqual([25, 12, 10]);
+
+  // Drawn at about 200 dpi, like an ordinary office printer, then read back.
+  await page.addScriptTag({ path: 'client/node_modules/@zxing/library/umd/index.min.js' });
+  const svgs = await sheet.locator('.ls-label svg').evaluateAll(all => all.map(s => s.outerHTML));
+  const decoded = await page.evaluate(async ({ markup, widths }) => {
+    const read = async (svg, size) => {
+      const image = new Image();
+      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"'))}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = Math.round(size);
+      canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+      const { HTMLCanvasElementLuminanceSource, BinaryBitmap, HybridBinarizer, QRCodeReader } = window.ZXing;
+      return new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(new HTMLCanvasElementLuminanceSource(canvas)))).getText();
+    };
+    return Promise.all(markup.map((svg, i) => read(svg, widths[i] * 200 / 96)));
+  }, { markup: svgs, widths: sizes });
+  expect(decoded).toEqual(['TV-LAP-0001', 'TV-ACC-0002', 'TV-ACC-12345']);
+});
+
+test.describe('from one audit', () => {
+  const item = (id, overrides = {}) => ({
+    ...row(id), kind: 'asset', stillHeld: true, serialMatchesInventory: true, ...overrides,
+  });
+  const audit = (status = 'in_progress', items) => {
+    const list = items || [
+      item(1, { result: 'pending' }), item(2), item(3, { result: 'missing' }), item(4, { stillHeld: false }),
+      item(5, { result: 'damaged', serialMatchesInventory: false }), { id: 6, kind: 'stock', name: 'Cable', expectedQuantity: 3, result: 'pending' },
+    ];
+    return { id: 7, status, employeeId: 2, employeeName: 'Test Employee', startedAt: '2026-12-01T00:00:00Z', counts: { total: list.length, pending: 2 }, items: list };
+  };
+  const open = async (page, data) => {
+    const state = await start(page, { audit: data });
+    await page.goto('/audits?audit=7');
+    await expect(page.getByText(`Items (${data.items.length})`)).toBeVisible();
+    return state;
+  };
+
+  test('starts with verified assets, never offers missing ones, and keeps an unfinished finding', async ({ page }) => {
+    await open(page, audit());
+    await page.getByPlaceholder(/Scan or type an Asset ID/).fill('tv-lap-0001');
+    await page.keyboard.press('Enter');
+    await page.getByRole('textbox', { name: 'Remark', exact: true }).fill('Draft finding');
+    await expect(page.getByRole('button', { name: 'QR label for Laptop 3 (TV-LAP-0003)' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'QR label for Laptop 4 (TV-LAP-0004)' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Print QR labels (1)' }).click();
+    await expect(page.getByText('1 of 3 selected')).toBeVisible();
+    const sheet = await printSheet(page);
+    await expect(sheet.locator('.ls-tag')).toHaveText(['TV-LAP-0002']);
+    await sheet.close();
+    await page.getByRole('button', { name: 'Not printed' }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('textbox', { name: 'Remark', exact: true })).toHaveValue('Draft finding');
+  });
+
+  test('an asset marked missing meanwhile stops the print', async ({ page }) => {
+    const state = await open(page, audit('completed'));
+    await page.getByRole('button', { name: 'QR label for Laptop 2 (TV-LAP-0002)' }).click();
+    state.audit = audit('completed', [item(2, { result: 'missing' })]);
+    await page.getByRole('button', { name: 'Print label', exact: true }).click();
+    await expect(page.getByText(/The audit changed/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /QR label/ })).toHaveCount(0);
+    await expect.poll(() => page.context().pages().length).toBe(1);
+  });
+
+  test('cancelled audits have no print controls', async ({ page }) => {
+    await open(page, audit('cancelled'));
+    await expect(page.getByRole('button', { name: /QR label/i })).toHaveCount(0);
+  });
+
+  test('a blocked pop-up or failed check leaves a preview that can be retried', async ({ page }) => {
+    await open(page, audit());
+    await page.getByRole('button', { name: 'QR label for Laptop 2 (TV-LAP-0002)' }).click();
+    await page.evaluate(() => {
+      const original = window.open;
+      window.open = () => { window.open = original; return null; };
+    });
+    const print = page.getByRole('button', { name: 'Print label', exact: true });
+    await print.click();
+    await expect(page.getByText(/Allow pop-ups/)).toBeVisible();
+    await page.route('/api/asset-audits/7', route => route.abort(), { times: 1 });
+    await print.click();
+    await expect(page.getByText(/Could not prepare the labels/)).toBeVisible();
+    await expect((await printSheet(page, 'Print label')).locator('.ls-tag')).toHaveText(['TV-LAP-0002']);
+  });
+});
+
+test('inventory prints a selection, with the employee heading optional', async ({ page }) => {
+  await start(page);
   await page.route(/\/api\/assets(\?|$)/, route => route.fulfill({ json: {
-    data: [{ id: 1, name: 'Test laptop', status: 'available', serialNumber: 'LT-123', model: 'Model A' }], total: 1,
+    data: [{ ...row(1), status: 'in-use', assignedTo: 2, assigneeName: 'Riya', employeeName: undefined, employeeId: undefined }], total: 1,
   } }));
   await page.goto('/inventory');
-  await page.getByRole('checkbox', { name: /Select Test laptop/ }).check();
+  await page.getByRole('checkbox', { name: /Select Laptop 1/ }).check();
   await page.getByRole('button', { name: 'QR labels' }).click();
-  const popup = page.waitForEvent('popup');
-  await page.getByRole('button', { name: 'Print label', exact: true }).click();
-  const sheet = await popup;
-  await expect(sheet.locator('.model')).toHaveText('Model A');
-  await expect(sheet.locator('.serial')).toHaveText('LT-123');
-});
-
-test('combine two employees, cancel safely and confirm only the printed subset', async ({ page }) => {
-  const audit = await openAudit(page);
-  const rows = audit.items.slice(0,2).map((item,i) => ({...item, employeeId:i+2, employeeName:['Riya','Sam'][i], printedAt:null}));
-  let saved = [];
-  await page.route('/api/asset-audits/labels', route => {
-    if (route.request().method() === 'POST') {
-      saved = route.request().postDataJSON().labels;
-      rows[0].printedAt = new Date().toISOString();
-    }
-    return route.fulfill({json:{data:rows}});
-  });
-  await page.goto('/audits');
-  await page.getByRole('button',{name:'Batch print'}).click();
-  await page.getByText('Select visible').click();
-  await page.getByText('Preview sheet').click();
-  const print = page.getByRole('button',{name:'Print labels',exact:true});
-  const popup = page.waitForEvent('popup');
-  await print.click();
-  const sheet = await popup;
-  await expect(sheet.locator('.serial')).toHaveText(['SN-1','SN-2']);
-  await expect(sheet.locator('body')).not.toContainText('Riya');
-  await sheet.close();
-  await page.getByRole('button',{name:'Not printed'}).click();
-  expect(saved).toHaveLength(0);
-  await print.click();
-  await page.getByText('Confirm successful labels (2 of 2)').waitFor();
-  await page.getByLabel('Include Laptop (SN-2)').uncheck();
-  await page.getByRole('button',{name:'Mark printed'}).click();
-  await expect(page.getByText('1 of 1 printed')).toBeVisible();
-  expect(saved.map(item => item.id)).toEqual([1]);
-  await expect(page.getByRole('checkbox',{name:/Riya/})).toBeDisabled();
-  await page.getByLabel('Include printed labels').check();
-  await expect(page.getByRole('checkbox',{name:/Riya/})).toBeEnabled();
+  await expect(page.locator('.ls-heading')).toHaveText('Riya');
+  await page.getByLabel('Group by employee').uncheck();
+  await page.getByLabel('Cutting lines').uncheck();
+  const sheet = await printSheet(page, 'Print label');
+  await expect(sheet.locator('.ls-heading')).toHaveCount(0);
+  await expect(sheet.locator('.ls-cut')).toHaveCount(0);
+  await expect(sheet.locator('.ls-name')).toHaveText('Laptop 1');
 });

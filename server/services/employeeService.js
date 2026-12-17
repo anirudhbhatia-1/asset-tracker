@@ -50,6 +50,7 @@ const mapAssetMini = (row) => {
     categoryBadgeChar: row.category_badge_char || null,
     categoryColor: row.category_color || null,
     model: row.model || null,
+    assetTag: row.asset_tag || null,
     serialNumber: row.serial_number,
     assetType: row.asset_type || 'company',
     status: row.status,
@@ -176,7 +177,7 @@ const getEmployeeAssets = async (id, { showCompanyCost = true } = {}) => {
   const result = await pool.query(`
     SELECT a.*, c.name AS category_name, c.badge_char AS category_badge_char, c.color AS category_color,
       COALESCE((
-        SELECT json_agg(json_build_object('id', ch.id, 'name', ch.name, 'serialNumber', ch.serial_number) ORDER BY ch.name)
+        SELECT json_agg(json_build_object('id', ch.id, 'name', ch.name, 'assetTag', ch.asset_tag, 'serialNumber', ch.serial_number) ORDER BY ch.name)
         FROM assets ch WHERE ch.parent_id = a.id AND ch.assigned_to = a.assigned_to AND ch.status = 'in-use'
       ), '[]') AS accessories
     FROM assets a

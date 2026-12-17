@@ -317,7 +317,7 @@ const TicketDetailsModal = ({ isOpen, onClose, ticket, onUpdate, onTransfer, onC
                     <Select value={resolvedAssetId} onChange={(e) => { setResolvedAssetId(e.target.value); setFormError(null); }}>
                       <option value="">No asset</option>
                       {assets.map(a => (
-                        <option key={a.id} value={a.id}>{a.name} ({a.serialNumber})</option>
+                        <option key={a.id} value={a.id}>{a.name} ({[a.assetTag, a.serialNumber].filter(Boolean).join(', ')})</option>
                       ))}
                     </Select>
                   </Field>

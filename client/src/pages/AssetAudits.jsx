@@ -1,37 +1,49 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ClipboardCheck, AlertCircle, Search, ChevronRight, Printer } from 'lucide-react';
+import { ClipboardCheck, AlertCircle, BarChart3, FileText, Search, ChevronRight, Printer } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { assetAuditsApi } from '../api/assetAuditsApi';
 import PageHeader from '../components/ui/PageHeader';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import EmptyState from '../components/ui/EmptyState';
 import Button from '../components/ui/Button';
-import BatchLabels from '../components/audits/BatchLabels';
+import AuditProgress from '../components/audits/AuditProgress';
+import AuditReports from '../components/audits/AuditReports';
+import LabelPrinting from '../components/audits/LabelPrinting';
 import StartAuditModal from '../components/audits/StartAuditModal';
 import AuditDetailsModal, { AuditStatusPill } from '../components/audits/AuditDetailsModal';
 import { getInitials } from '../utils/initials';
 import { controlClass } from '../components/ui/fieldStyles';
 import { formatDateTime } from '../utils/formatters';
-import { AUDIT_FILTERS, describeAuditProgress, describeFindings } from '../utils/assetAudits';
+import { AUDIT_FILTERS, AUDIT_REPORTS, describeAuditProgress, describeFindings } from '../utils/assetAudits';
+
+const VIEWS = [
+  { value: 'audits', label: 'Audits', icon: ClipboardCheck },
+  { value: 'progress', label: 'Progress', icon: BarChart3 },
+  { value: 'labels', label: 'Print labels', icon: Printer },
+  { value: 'reports', label: 'Reports', icon: FileText },
+];
 
 /**
  * Asset audits. Deep links: ?audit=<id> opens one, ?employee=<id> lists
- * one person's audit history.
+ * one person's audit history, ?view=progress|labels|reports (&report=…).
  */
 export default function AssetAudits() {
   const { hasPermission } = useAuth();
-  const [batch, setBatch] = useState(false);
   const canPerform = hasPermission('asset_audits:perform');
   const [searchParams, setSearchParams] = useSearchParams();
   const employeeFilter = searchParams.get('employee');
   const deepLinkId = searchParams.get('audit');
+  const view = VIEWS.some(option => option.value === searchParams.get('view')) ? searchParams.get('view') : 'audits';
+  const reportType = AUDIT_REPORTS.some(option => option.value === searchParams.get('report')) ? searchParams.get('report') : 'employees';
 
   const [filter, setFilter] = useState(employeeFilter ? 'all' : 'in_progress');
   const [audits, setAudits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isStartOpen, setIsStartOpen] = useState(false);
+  // From a Progress row: skips choosing who.
+  const [startFor, setStartFor] = useState(null);
   const [search, setSearch] = useState('');
   const [revision, setRevision] = useState(0);
   const reload = () => setRevision(n => n + 1);
@@ -71,6 +83,14 @@ export default function AssetAudits() {
     return next;
   }, { replace: true });
 
+  const showView = (next, report) => setSearchParams((prev) => {
+    const params = new URLSearchParams(prev);
+    if (next === 'audits') params.delete('view'); else params.set('view', next);
+    if (report) params.set('report', report);
+    if (next !== 'reports') params.delete('report');
+    return params;
+  }, { replace: true });
+
   const closeDetails = useCallback(() => {
     setSearchParams((prev) => {
       if (!prev.has('audit')) return prev;
@@ -91,18 +111,27 @@ export default function AssetAudits() {
         icon={ClipboardCheck}
         title="Asset audits"
         subtitle="Check assigned equipment, record findings and print QR labels."
-        actions={<>
-          <Button variant="secondary" onClick={() => setBatch(true)}><Printer className="size-4" />Batch print</Button>
-          {canPerform && (
+        actions={canPerform && (
           <Button onClick={() => setIsStartOpen(true)}>
             <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
             Start audit
           </Button>
-          )}
-        </>}
+        )}
       />
-      {batch && <BatchLabels onClose={() => setBatch(false)} canConfirm={canPerform} />}
+      <SegmentedControl label="Audit sections" value={view} options={VIEWS} onChange={value => showView(value)} />
 
+      {view === 'progress' && (
+        <AuditProgress revision={revision} canPerform={canPerform}
+          onOpenAudit={id => setParam('audit', id)}
+          onStartAudit={person => { setStartFor({ id: person.employeeId }); setIsStartOpen(true); }}
+          onOpenReport={type => showView('reports', type)} />
+      )}
+      {view === 'labels' && <LabelPrinting key={revision} canConfirm={canPerform} />}
+      {view === 'reports' && (
+        <AuditReports type={reportType} onTypeChange={type => showView('reports', type)} onOpenAudit={id => setParam('audit', id)} />
+      )}
+
+      {view === 'audits' && <>
       <div className="flex flex-wrap items-center gap-3">
         <SegmentedControl label="Filter by status" value={filter} options={AUDIT_FILTERS}
           className="max-sm:grid! max-sm:grid-cols-2 max-sm:w-full max-sm:[&>button]:justify-center max-sm:[&>button]:min-h-10"
@@ -177,10 +206,12 @@ export default function AssetAudits() {
           })}
         </ul>
       )}
+      </>}
 
       <StartAuditModal
         isOpen={isStartOpen}
-        onClose={() => setIsStartOpen(false)}
+        preselectedEmployee={startFor}
+        onClose={() => { setIsStartOpen(false); setStartFor(null); }}
         onStarted={audit => openStarted(audit.id, audit.employeeId)}
         onOpenExisting={openStarted}
       />

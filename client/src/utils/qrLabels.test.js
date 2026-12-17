@@ -2,13 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildLabelSheetHtml, closeAfterPrint } from './qrLabels';
 
 describe('buildLabelSheetHtml', () => {
-  it('escapes text and includes no scripts', () => {
-    const html = buildLabelSheetHtml([{ name: '<img src=x onerror=alert(1)>', serial: 'S"1', svg: '<svg></svg>' }, { name: 'B', serial: '' }]);
-    expect(html).not.toContain('<img');
-    expect(html).toContain('&lt;img');
-    expect(html).toContain('S&quot;1');
-    expect(html).toContain('<svg></svg>');
-    expect(html).toContain('No serial number');
+  it('sets the A4 orientation, adds no browser margins and includes no scripts', () => {
+    const html = buildLabelSheetHtml('<div class="ls-page"></div>', { title: '<b>Labels</b>', orientation: 'landscape' });
+    expect(html).toContain('@page { size: A4 landscape; margin: 0; }');
+    expect(html).toContain('width: 297mm');
+    expect(html).toContain('<div class="ls-page"></div>');
+    expect(html).toContain('&lt;b&gt;Labels');
     expect(html).not.toMatch(/<script/i);
   });
 });

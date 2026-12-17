@@ -30,7 +30,7 @@ export default function LaserViewfinder({ onRetryCamera }) {
       <div className="mt-5 flex flex-col sm:flex-row items-center gap-3 relative z-10">
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-warning/10 border border-warning/20 text-warning text-xs font-medium">
           <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />
-          <span>Enter the serial number below to look it up</span>
+          <span>Enter the Asset ID or serial below</span>
         </div>
 
         {onRetryCamera && (

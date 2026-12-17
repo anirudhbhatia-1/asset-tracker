@@ -11,6 +11,7 @@ export function addRecentScan(list, asset, limit = RECENT_SCANS_LIMIT) {
   const entry = {
     id: asset.id,
     name: asset.name,
+    assetTag: asset.assetTag,
     serialNumber: asset.serialNumber,
     status: asset.status,
     assetType: asset.assetType,

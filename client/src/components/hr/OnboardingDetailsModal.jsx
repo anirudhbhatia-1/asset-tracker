@@ -234,7 +234,7 @@ const OnboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, o
                               {getFulfilmentCandidates(assets, item)
                                 .filter(a => !linkedAssetIds.has(a.id))
                                 .map(a => (
-                                  <option key={a.id} value={a.id}>{a.name} ({a.serialNumber})</option>
+                                  <option key={a.id} value={a.id}>{a.name} ({[a.assetTag, a.serialNumber].filter(Boolean).join(', ')})</option>
                                 ))}
                             </Select>
                             <Button

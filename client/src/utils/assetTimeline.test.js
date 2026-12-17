@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAssetTimeline } from './assetTimeline';
+import { buildAssetTimeline, holderPeriods } from './assetTimeline';
 
 describe('buildAssetTimeline', () => {
   const history = [
@@ -25,5 +25,23 @@ describe('buildAssetTimeline', () => {
   it('tolerates missing or non-array inputs', () => {
     expect(buildAssetTimeline(undefined, null, 1)).toEqual([]);
     expect(buildAssetTimeline(history).map(e => e.kind)).toEqual(['history', 'history']);
+  });
+});
+
+describe('holderPeriods', () => {
+  it('lists every holder newest first, including a direct reassignment', () => {
+    // Newest first, as the server sends it; the reassignment has one timestamp.
+    const history = [
+      { id: 5, eventType: 'assigned', employeeName: 'Rahul', performedBy: 'IT', eventAt: '2026-03-01T10:00:00Z' },
+      { id: 4, eventType: 'returned', employeeName: 'Riya', performedBy: 'IT', eventAt: '2026-03-01T10:00:00Z' },
+      { id: 3, eventType: 'updated', eventAt: '2026-02-01T10:00:00Z' },
+      { id: 2, eventType: 'assigned', employeeName: 'Riya', performedBy: 'Admin', eventAt: '2026-01-01T10:00:00Z' },
+      { id: 1, eventType: 'created', eventAt: '2026-01-01T09:00:00Z' },
+    ];
+    expect(holderPeriods(history)).toMatchObject([
+      { name: 'Rahul', assignedBy: 'IT', to: null },
+      { name: 'Riya', assignedBy: 'Admin', to: '2026-03-01T10:00:00Z', returnedBy: 'IT', how: 'returned' },
+    ]);
+    expect(holderPeriods([])).toEqual([]);
   });
 });

@@ -1,8 +1,12 @@
 const express = require('express');
-const { body, query } = require('express-validator');
+const { body, param, query } = require('express-validator');
 const validateRequest = require('../middleware/validateRequest');
 const { validateSession, requirePermission } = require('../middleware/validateSession');
 const assetAuditService = require('../services/assetAuditService');
+const reportService = require('../services/assetAuditReportService');
+const { reportToXlsx, reportToPdf } = require('../utils/reportFiles');
+const auditService = require('../services/auditService');
+const { todayISO } = require('../utils/dates');
 const { parsePagination } = require('../utils/pagination');
 
 const router = express.Router();
@@ -16,6 +20,7 @@ const requireNumericParam = (req, res, next, value, name) => (
 );
 router.param('id', requireNumericParam);
 router.param('itemId', requireNumericParam);
+router.param('assetId', requireNumericParam);
 
 const remarkField = (field, max = 2000) => body(field).optional({ nullable: true }).isString()
   .isLength({ max }).withMessage(`${field} must be at most ${max} characters`);
@@ -73,12 +78,65 @@ router.post('/labels', [
   body('labels').isArray({ min: 1, max: 500 }),
   body('labels.*.id').isInt({ min: 1, max: 2147483647 }).toInt(),
   body('labels.*.assetId').isInt({ min: 1, max: 2147483647 }).toInt(),
-  body('labels.*.serialNumber').isString().notEmpty(),
+  body('labels.*.assetTag').isString().notEmpty(),
   validateRequest,
 ], async (req, res, next) => {
   try {
     res.json({ data: await assetAuditService.confirmLabels(req.user, req.body.labels) });
   } catch (err) { next(err); }
+});
+
+const isoDate = (field) => query(field).optional().isString().bail()
+  .matches(/^\d{4}-\d{2}-\d{2}$/).bail().isISO8601({ strict: true }).withMessage(`${field} must be a date (YYYY-MM-DD)`);
+
+// GET /api/asset-audits/overview?since=YYYY-MM-DD — where every employee's
+// current items stand in their latest audit, with company-wide totals.
+router.get('/overview', [
+  requirePermission('asset_audits:read'), isoDate('since'), validateRequest,
+], async (req, res, next) => {
+  try {
+    res.json({ data: await reportService.getOverview({ since: req.query.since }) });
+  } catch (err) { next(err); }
+});
+
+// GET /api/asset-audits/assets/:assetId/findings — every check of one asset
+router.get('/assets/:assetId/findings', requirePermission('asset_audits:read'), async (req, res, next) => {
+  try {
+    res.json({ data: await reportService.getAssetFindings(Number(req.params.assetId)) });
+  } catch (err) { next(err); }
+});
+
+// GET /api/asset-audits/reports/:type?format=json|xlsx|pdf&from=&to=&q=
+router.get('/reports/:type', [
+  requirePermission('asset_audits:read'),
+  param('type').isIn(reportService.REPORT_TYPES).withMessage('Unknown report'),
+  query('format').optional().isString().isIn(['json', 'xlsx', 'pdf']),
+  isoDate('from'),
+  isoDate('to'),
+  query('q').optional().isString().trim().isLength({ max: 100 }),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    const { format = 'json', from, to, q } = req.query;
+    if (from && to && from > to) {
+      return res.status(400).json({ error: true, message: 'The start date is after the end date', code: 400 });
+    }
+    const report = await reportService.buildReport(req.params.type, { from, to, q });
+    if (format === 'json') {
+      const rows = report.rows.slice(0, reportService.SCREEN_ROWS);
+      return res.json({ data: { ...report, rows, total: report.rows.length } });
+    }
+    const file = format === 'xlsx' ? await reportToXlsx(report) : await reportToPdf(report);
+    await auditService.record(undefined, {
+      eventType: 'data.exported', actor: req.user, targetType: 'system', targetName: 'Asset audits',
+      details: { entity: 'asset_audits', report: req.params.type, format, count: report.rows.length },
+    });
+    res.setHeader('Content-Type', format === 'pdf' ? 'application/pdf'
+      : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename=AssetTrack_${report.fileName}_${todayISO()}.${format}`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.end(file);
+  } catch (err) { return next(err); }
 });
 
 // GET /api/asset-audits/:id — the audit with its checklist and timeline

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Search, X } from 'lucide-react';
 import { controlClass } from '../ui/fieldStyles';
 
-export default function SearchBar({ initialValue = '', onSearch, placeholder = 'Search by asset name, model, or serial number…', label = 'Search', maxLength }) {
+export default function SearchBar({ initialValue = '', onSearch, placeholder = 'Search by name, model, Asset ID or serial number…', label = 'Search', maxLength }) {
   const input = useRef(null);
   const [searchTerm, setSearchTerm] = useState(initialValue);
   const [previousValue, setPreviousValue] = useState(initialValue);

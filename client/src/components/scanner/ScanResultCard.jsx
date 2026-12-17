@@ -4,6 +4,8 @@ import Badge from '../ui/Badge';
 import StatusPill from '../ui/StatusPill';
 import Pill from '../ui/Pill';
 import Button from '../ui/Button';
+import { ITEM_RESULTS } from '../../utils/assetAudits';
+import { formatDateTime } from '../../utils/formatters';
 import { CheckCircle2, AlertCircle, ArrowRight, RefreshCw, MapPin, User, Building2, Tag, UserPlus, CornerDownLeft } from 'lucide-react';
 
 // Quick actions depend on the asset's status and what the viewer may do:
@@ -51,7 +53,7 @@ export default function ScanResultCard({ asset, error, onClear, canOpenDetails =
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-success">Barcode Match Confirmed</span>
+              <span className="text-xs font-semibold uppercase tracking-wider text-success">Asset found</span>
             </div>
             <h3 className="text-lg font-bold text-primary mt-0.5 truncate">{asset.name}</h3>
           </div>
@@ -64,6 +66,23 @@ export default function ScanResultCard({ asset, error, onClear, canOpenDetails =
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-xl bg-base/60 border border-border/60 text-xs mb-5">
+        <div className="space-y-1">
+          <span className="text-secondary block">Asset ID</span>
+          <span className="font-mono font-semibold text-primary text-sm block">{asset.assetTag || 'Not assigned'}</span>
+        </div>
+
+        {'lastAudit' in asset && (
+          <div className="space-y-1">
+            <span className="text-secondary block">Last audit</span>
+            {asset.lastAudit ? (
+              <span className="flex flex-wrap items-center gap-1.5 text-primary">
+                <Pill tone={ITEM_RESULTS[asset.lastAudit.result]?.tone}>{ITEM_RESULTS[asset.lastAudit.result]?.label}</Pill>
+                {formatDateTime(asset.lastAudit.checkedAt)}
+              </span>
+            ) : <span className="text-primary block">Never audited</span>}
+          </div>
+        )}
+
         <div className="space-y-1">
           <span className="text-secondary block flex items-center gap-1">
             <Tag className="w-3.5 h-3.5 text-secondary" />

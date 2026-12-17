@@ -33,7 +33,7 @@ export default function RecentScans({ scans = [], activeId = null, onSelect, onC
             >
               <div className="min-w-0">
                 <span className="block text-sm font-medium text-primary truncate">{scan.name}</span>
-                <span className="block text-[11px] font-mono text-secondary truncate">{scan.serialNumber}</span>
+                <span className="block text-[11px] font-mono text-secondary truncate">{scan.assetTag || scan.serialNumber}</span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <StatusPill status={scan.status} />

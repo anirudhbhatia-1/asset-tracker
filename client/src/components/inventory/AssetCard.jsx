@@ -40,6 +40,7 @@ export default function AssetCard({ asset, selectable = false, selected = false,
               </Pill>
             )}
           </h3>
+          {asset.assetTag && <div className="mb-1 text-xs font-mono font-semibold text-primary">{asset.assetTag}</div>}
           <div className="inline-block bg-base border border-border/50 px-2 py-0.5 rounded text-xs font-mono text-secondary">
             {asset.serialNumber}
           </div>

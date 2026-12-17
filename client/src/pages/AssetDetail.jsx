@@ -7,6 +7,8 @@ import SpecsProfile from '../components/asset-detail/SpecsProfile';
 import HistoryTimeline from '../components/asset-detail/HistoryTimeline';
 import AssigneeCard from '../components/asset-detail/AssigneeCard';
 import LifecycleActions from '../components/asset-detail/LifecycleActions';
+import HoldersCard from '../components/asset-detail/HoldersCard';
+import AuditFindingsCard from '../components/asset-detail/AuditFindingsCard';
 import LinkedAccessoriesCard from '../components/asset-detail/LinkedAccessoriesCard';
 import EmptyState from '../components/ui/EmptyState';
 import Button from '../components/ui/Button';
@@ -163,6 +165,10 @@ export default function AssetDetail() {
           {childAssets.length > 0 && (
             <LinkedAccessoriesCard childAssets={childAssets} />
           )}
+
+          {/* Who has had it, and what audits found */}
+          <HoldersCard asset={asset} />
+          {hasPermission('asset_audits:read') && <AuditFindingsCard assetId={asset.id} />}
 
           {/* 3. Lifecycle & Operational Controls */}
           {(canAssignAsset || canDeleteAsset) && (

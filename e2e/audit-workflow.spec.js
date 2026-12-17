@@ -14,7 +14,7 @@ async function setup(page, directory = people) {
   const audit = {
     id: 9, employeeId: 3, employeeName: people[1].name, employeeEmail: people[1].email, employeeDepartment: 'Operations',
     status: 'in_progress', counts: { total: 1, pending: 1 }, startedAt: '2026-12-01T00:00:00Z', startedByName: user.name,
-    items: [{ id: 5, assetId: 27, kind: 'asset', name: 'Laptop', serialNumber: 'SN-123', stillHeld: true, serialMatchesInventory: true, result: 'pending' }],
+    items: [{ id: 5, assetId: 27, assetTag: 'TV-LAP-0027', kind: 'asset', name: 'Laptop', serialNumber: 'SN-123', stillHeld: true, serialMatchesInventory: true, result: 'pending' }],
   };
   const starts = [];
   await page.addInitScript(account => {

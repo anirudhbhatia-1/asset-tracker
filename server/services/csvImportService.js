@@ -2,6 +2,7 @@ const ExcelJS = require('exceljs');
 const { createRowCounter } = require('./spreadsheetLimits');
 const { pool, withTransaction } = require('../db');
 const historyService = require('./historyService');
+const { assetTagAsSerialProblem } = require('../utils/assetTag');
 const { importCategoryName } = require('./importExportService');
 const {
   optionalExcelText,
@@ -132,6 +133,8 @@ const importAssetsFromCsv = async (filePath, actorUser, { dryRun = false } = {},
     if (rawSerial && SCIENTIFIC_SERIAL_PATTERN.test(rawSerial)) {
       problems.push(`serial_number "${rawSerial}" looks like Excel scientific notation, so its digits are lost; format the column as Text and re-enter the full serial`);
     }
+    const tagProblem = assetTagAsSerialProblem(rawSerial);
+    if (tagProblem) problems.push(tagProblem);
     if (serialsInFile.has(serial.toLowerCase())) {
       problems.push(`serial_number "${serial}" is repeated in this file (first on row ${serialsInFile.get(serial.toLowerCase())})`);
     } else {

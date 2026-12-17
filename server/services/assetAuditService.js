@@ -1,5 +1,6 @@
 const { pool, withTransaction } = require('../db');
 const { queryPage } = require('../utils/pagination');
+const { LABEL_COLUMNS, mapLabelSettings } = require('../utils/labelSettings');
 
 // Asset audits: an in-person check of everything an employee holds. The
 // checklist is a snapshot taken when the audit starts; checking items only
@@ -51,9 +52,11 @@ const mapItem = (row) => ({
   kind: row.item_kind,
   assetId: row.asset_id || null,
   stockItemId: row.stock_item_id || null,
+  assetTag: row.asset_tag || null,
   name: row.item_name,
   serialNumber: row.serial_number || null,
   categoryName: row.category_name || null,
+  labelSettings: mapLabelSettings(row),
   expectedQuantity: row.expected_quantity,
   foundQuantity: row.found_quantity,
   result: row.result,
@@ -131,8 +134,8 @@ const assertNotOwnAudit = (employeeId, actingUser) => {
  */
 const syncOpenAudit = async (client, audit, { logAdded = true } = {}) => {
   const { rows: addedAssets } = await client.query(`
-    INSERT INTO asset_audit_items (audit_id, item_kind, asset_id, item_name, serial_number, category_name)
-    SELECT $1, 'asset', a.id, a.name, a.serial_number, c.name
+    INSERT INTO asset_audit_items (audit_id, item_kind, asset_id, asset_tag, item_name, serial_number, category_name)
+    SELECT $1, 'asset', a.id, a.asset_tag, a.name, a.serial_number, c.name
     FROM assets a LEFT JOIN categories c ON c.id = a.category_id
     WHERE a.assigned_to = $2 AND a.status = 'in-use'
     ORDER BY a.name, a.id
@@ -228,14 +231,15 @@ const listAudits = async (filters = {}, page = null) => {
   return rows.map(mapAudit);
 };
 
+// When a label with this device's Asset ID was last printed. The ID never
+// changes, so a label stays valid when the device moves to someone else.
+// (Labels printed before Asset IDs existed have no asset_tag: not counted.)
+const lastPrint = `(SELECT MAX(p.printed_at) FROM asset_audit_qr_prints p
+            JOIN asset_audit_items old ON old.id = p.item_id
+            WHERE old.asset_id = i.asset_id AND p.asset_tag IS NOT NULL)`;
+
 // The audit with its checklist and timeline (oldest event first). An open
 // audit is brought up to date with what the employee holds first.
-const lastPrint = `(SELECT max(p.printed_at) FROM asset_audit_qr_prints p
-            JOIN asset_audit_items old ON old.id = p.item_id
-            JOIN asset_audits history ON history.id = old.audit_id
-            WHERE old.asset_id = i.asset_id AND history.employee_id = au.employee_id
-              AND p.serial_number = i.serial_number)`;
-
 const getAuditById = async (id) => {
   await withTransaction(async (client) => {
     const { rows: [audit] } = await client.query('SELECT * FROM asset_audits WHERE id = $1 FOR UPDATE', [id]);
@@ -247,7 +251,7 @@ const getAuditById = async (id) => {
   if (rows.length === 0) return null;
   const [{ rows: items }, { rows: events }] = await Promise.all([
     reader.query(`
-      SELECT i.*, cb.name AS checked_by_name, ${lastPrint} AS printed_at,
+      SELECT i.*, cb.name AS checked_by_name, ${LABEL_COLUMNS}, ${lastPrint} AS printed_at,
              a.serial_number = i.serial_number AS serial_matches_inventory,
              CASE WHEN i.item_kind = 'asset' THEN a.assigned_to = au.employee_id AND a.status = 'in-use'
                   ELSE EXISTS (
@@ -258,6 +262,7 @@ const getAuditById = async (id) => {
       FROM asset_audit_items i
       JOIN asset_audits au ON au.id = i.audit_id
       LEFT JOIN assets a ON a.id = i.asset_id
+      LEFT JOIN categories c ON c.id = a.category_id
       LEFT JOIN employees cb ON cb.id = i.checked_by
       WHERE i.audit_id = $1
       ORDER BY (i.item_kind = 'stock'), i.item_name, i.id`, [id]),
@@ -450,46 +455,70 @@ const cancelAudit = async (auditId, { reason }, actingUser) => {
   return getAuditById(auditId);
 };
 
-// Prefer the newest non-cancelled checklist per employee. Never fall back to
-// older findings when a newer checklist marks a device missing.
+// A device can have its label printed while the audited person still has it
+// and the audit didn't find it missing. The screen preselects verified ones.
 const eligibleLabels = `
   FROM asset_audit_items i
   JOIN asset_audits au ON au.id = i.audit_id
   JOIN employees e ON e.id = au.employee_id
   JOIN assets a ON a.id = i.asset_id AND a.assigned_to = e.id AND a.status = 'in-use'
-  WHERE au.status <> 'cancelled' AND i.item_kind = 'asset' AND i.result <> 'missing'
-    AND a.serial_number = i.serial_number AND i.serial_number ~ '^\\S(.*\\S)?$'`;
+  LEFT JOIN categories c ON c.id = a.category_id
+  WHERE au.status <> 'cancelled' AND i.item_kind = 'asset' AND i.result <> 'missing'`;
 
+// Each person's newest non-cancelled audit only: an older finding must not
+// offer a device that a newer checklist marks missing.
 const listLabels = async () => {
   const { rows } = await pool.query(`
-    SELECT i.id, i.asset_id AS "assetId", i.serial_number AS "serialNumber", i.item_name AS name,
-           e.id AS "employeeId", e.name AS "employeeName", e.email AS "employeeEmail",
-           e.department, au.status, au.id AS "auditId",
-           ${lastPrint} AS "printedAt"
+    SELECT i.id, i.asset_id, a.asset_tag, a.name, a.model, a.serial_number, i.result,
+           c.name AS category_name, ${LABEL_COLUMNS},
+           e.id AS employee_id, e.name AS employee_name, e.email AS employee_email, e.department,
+           au.status, au.id AS audit_id, au.completed_at, ${lastPrint} AS printed_at
     ${eligibleLabels}
-      AND au.id = (SELECT latest.id FROM asset_audits latest
-        WHERE latest.employee_id = e.id AND latest.status <> 'cancelled'
-        ORDER BY latest.started_at DESC, latest.id DESC LIMIT 1)
-    ORDER BY lower(e.name), e.id, i.item_name, i.id`);
-  return rows;
+    AND au.id = (SELECT latest.id FROM asset_audits latest
+      WHERE latest.employee_id = e.id AND latest.status <> 'cancelled'
+      ORDER BY latest.started_at DESC, latest.id DESC LIMIT 1)
+    ORDER BY LOWER(e.name), e.id, LOWER(a.name), a.asset_tag`);
+  return rows.map((row) => ({
+    id: row.id,
+    assetId: row.asset_id,
+    assetTag: row.asset_tag,
+    name: row.name,
+    model: row.model || null,
+    serialNumber: row.serial_number,
+    result: row.result,
+    categoryName: row.category_name || null,
+    labelSettings: mapLabelSettings(row),
+    employeeId: row.employee_id,
+    employeeName: row.employee_name,
+    employeeEmail: row.employee_email,
+    department: row.department || null,
+    status: row.status,
+    auditId: row.audit_id,
+    completedAt: row.completed_at || null,
+    printedAt: row.printed_at || null,
+  }));
 };
 
-const confirmLabels = async (actor, labels) => withTransaction(async client => {
+// Records labels the user confirmed came out of the printer. All or nothing:
+// a device reassigned or marked missing meanwhile rejects the batch.
+const confirmLabels = async (actor, labels) => withTransaction(async (client) => {
+  const ids = [...new Set(labels.map((item) => item.id))];
   const { rows } = await client.query(`
-    SELECT i.id, i.serial_number, i.asset_id ${eligibleLabels}
-      AND i.id = ANY($1::int[]) ORDER BY au.id, i.id FOR UPDATE OF au, i, a`,
-  [labels.map(item => item.id)]);
-  const expected = new Map(labels.map(item => [item.id, item]));
-  if (rows.length !== labels.length || rows.some(row =>
-    expected.get(row.id)?.serialNumber !== row.serial_number || expected.get(row.id)?.assetId !== row.asset_id)) {
-    throw httpError(409, 'Device details changed. Reopen the label list to check the current assignments.');
-  }
+    SELECT i.id, i.asset_id, a.asset_tag ${eligibleLabels}
+      AND i.id = ANY($1::int[]) ORDER BY au.id, i.id FOR UPDATE OF au, i, a`, [ids]);
+  const current = new Map(rows.map((row) => [row.id, row]));
+  const stale = labels.some((item) => {
+    const row = current.get(item.id);
+    return !row || row.asset_id !== item.assetId || row.asset_tag !== item.assetTag;
+  });
+  if (stale) throw httpError(409, 'Assignments or findings changed. Reopen the label list and check it again.');
   await client.query(`
-    INSERT INTO asset_audit_qr_prints (item_id, serial_number, printed_by)
-    SELECT id, serial_number, $2 FROM asset_audit_items WHERE id = ANY($1::int[])
-    ON CONFLICT (item_id) DO UPDATE SET printed_at = now(),
-      printed_by = EXCLUDED.printed_by, serial_number = EXCLUDED.serial_number`, [rows.map(row => row.id), actor.id]);
-  return rows.length;
+    INSERT INTO asset_audit_qr_prints (item_id, serial_number, asset_tag, printed_by)
+    SELECT i.id, a.serial_number, a.asset_tag, $2
+    FROM asset_audit_items i JOIN assets a ON a.id = i.asset_id WHERE i.id = ANY($1::int[])
+    ON CONFLICT (item_id) DO UPDATE SET printed_at = now(), printed_by = EXCLUDED.printed_by,
+      serial_number = EXCLUDED.serial_number, asset_tag = EXCLUDED.asset_tag`, [ids, actor.id]);
+  return ids.length;
 });
 
 module.exports = {
