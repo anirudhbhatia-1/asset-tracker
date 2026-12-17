@@ -78,7 +78,7 @@ export default function LabelPrinting({ canConfirm }) {
     if (signal.aborted) return false;
     const unchanged = items.every(item => {
       const now = fresh.get(item.id);
-      return now && now.employeeId === item.employeeId && now.assetTag === item.assetTag
+      return now && now.employeeId === item.employeeId && now.serialNumber === item.serialNumber
         && now.result === item.result && now.printedAt === item.printedAt;
     });
     if (unchanged) return true;

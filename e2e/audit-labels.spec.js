@@ -86,7 +86,7 @@ test.describe('printing for several employees', () => {
     await page.getByLabel('Include Laptop 4 (TV-LAP-0004)').uncheck();
     await page.getByRole('button', { name: 'Mark printed' }).click();
     await expect(page.getByText('2 verified · 2 printed')).toBeVisible();
-    expect(state.saved).toEqual([{ id: 1, assetId: 101, assetTag: 'TV-LAP-0001' }, { id: 2, assetId: 102, assetTag: 'TV-ACC-0001' }]);
+    expect(state.saved).toEqual([{ id: 1, assetId: 101, serialNumber: 'SN-1' }, { id: 2, assetId: 102, serialNumber: 'SN-2' }]);
     // Select all now leaves the printed ones out, unless asked to include them.
     await page.getByRole('button', { name: 'Select all', exact: true }).click();
     await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
@@ -179,17 +179,17 @@ test('a big batch prints on exact A4 pages with no blanks, in either orientation
   }
 });
 
-test('labels print at their category size and the codes decode to the Asset ID', async ({ page }) => {
+test('labels print at their category size and the codes decode to the serial number', async ({ page }) => {
   await start(page, { labels: [
-    row(1), row(2, { categoryName: 'Mouse', assetTag: 'TV-ACC-0002' }),
-    row(3, { categoryName: 'Adaptor', assetTag: 'TV-ACC-12345', labelSettings: { qrMm: 10 } }),
+    row(1, { serialNumber: 'MP2J3DJ2' }), row(2, { categoryName: 'Mouse', assetTag: 'TV-ACC-0002', serialNumber: '1SGY51C12380Z13N8EAC 1A' }),
+    row(3, { categoryName: 'Adaptor', assetTag: 'TV-ACC-12345', serialNumber: '868618076361401 (IMEI) Slot 1', labelSettings: { qrMm: 10 } }),
   ] });
   await page.goto('/audits?view=labels');
   await page.getByRole('button', { name: 'Select all', exact: true }).click();
   await page.getByRole('button', { name: 'Print Selected QR Labels' }).click();
   const sheet = await printSheet(page);
   const sizes = await sheet.locator('.ls-label svg').evaluateAll(all => all.map(s => s.getBoundingClientRect().width));
-  // The code itself is 21/29 of the drawing; the rest is its blank border.
+  // The smallest code is 21/29 of the drawing; the rest is its blank border.
   expect(sizes.map(px => Math.round((px / MM) * 21 / 29))).toEqual([25, 12, 10]);
 
   // Drawn at about 200 dpi, like an ordinary office printer, then read back.
@@ -208,12 +208,12 @@ test('labels print at their category size and the codes decode to the Asset ID',
     };
     return Promise.all(markup.map((svg, i) => read(svg, widths[i] * 200 / 96)));
   }, { markup: svgs, widths: sizes });
-  expect(decoded).toEqual(['TV-LAP-0001', 'TV-ACC-0002', 'TV-ACC-12345']);
+  expect(decoded).toEqual(['MP2J3DJ2', '1SGY51C12380Z13N8EAC 1A', '868618076361401 (IMEI) Slot 1']);
 });
 
 test.describe('from one audit', () => {
   const item = (id, overrides = {}) => ({
-    ...row(id), kind: 'asset', stillHeld: true, serialMatchesInventory: true, ...overrides,
+    ...row(id), currentSerial: `SN-${id}`, kind: 'asset', stillHeld: true, serialMatchesInventory: true, ...overrides,
   });
   const audit = (status = 'in_progress', items) => {
     const list = items || [
@@ -244,6 +244,15 @@ test.describe('from one audit', () => {
     await page.getByRole('button', { name: 'Not printed' }).click();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('textbox', { name: 'Remark', exact: true })).toHaveValue('Draft finding');
+  });
+
+  test('a corrected serial is what the label holds, and correcting it meanwhile stops the print', async ({ page }) => {
+    const state = await open(page, audit('completed', [item(2, { currentSerial: 'FIXED-1', serialMatchesInventory: false })]));
+    await page.getByRole('button', { name: 'QR label for Laptop 2 (TV-LAP-0002)' }).click();
+    await expect(page.locator('.ls-label svg title')).toHaveText('FIXED-1');
+    state.audit = audit('completed', [item(2, { currentSerial: 'FIXED-2', serialMatchesInventory: false })]);
+    await page.getByRole('button', { name: 'Print label', exact: true }).click();
+    await expect(page.getByText(/The audit changed/)).toBeVisible();
   });
 
   test('an asset marked missing meanwhile stops the print', async ({ page }) => {

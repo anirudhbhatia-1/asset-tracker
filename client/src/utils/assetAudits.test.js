@@ -35,10 +35,13 @@ describe('finding a checklist item by code', () => {
     { id: 1, assetTag: 'TV-LAP-0001', serialNumber: 'PF5' },
     { id: 2, assetTag: 'TV-ACC-0002', serialNumber: 'TV-LAP-0001' },
     { id: 3, kind: 'stock' },
+    { id: 4, assetTag: 'TV-LAP-0004', serialNumber: 'TYPO', currentSerial: 'FIXED' },
   ];
   it('matches the Asset ID first, then the serial, in any case', () => {
     expect(findAuditItem(items, ' tv-lap-0001 ').id).toBe(1);
     expect(findAuditItem(items, 'pf5').id).toBe(1);
+    expect(findAuditItem(items, 'fixed').id).toBe(4);
+    expect(findAuditItem(items, 'typo').id).toBe(4);
     expect(findAuditItem(items, 'nope')).toBeNull();
     expect(findAuditItem(items, ' ')).toBeNull();
   });

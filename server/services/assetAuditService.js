@@ -55,6 +55,8 @@ const mapItem = (row) => ({
   assetTag: row.asset_tag || null,
   name: row.item_name,
   serialNumber: row.serial_number || null,
+  // In inventory now: what a label printed today holds.
+  currentSerial: row.current_serial || null,
   categoryName: row.category_name || null,
   labelSettings: mapLabelSettings(row),
   expectedQuantity: row.expected_quantity,
@@ -231,12 +233,13 @@ const listAudits = async (filters = {}, page = null) => {
   return rows.map(mapAudit);
 };
 
-// When a label with this device's Asset ID was last printed. The ID never
-// changes, so a label stays valid when the device moves to someone else.
-// (Labels printed before Asset IDs existed have no asset_tag: not counted.)
+// When a label for this device was last printed. It stays valid when the
+// device moves to someone else, but not once the serial in its QR code is
+// corrected. (Labels printed before Asset IDs existed don't show one: not counted.)
 const lastPrint = `(SELECT MAX(p.printed_at) FROM asset_audit_qr_prints p
             JOIN asset_audit_items old ON old.id = p.item_id
-            WHERE old.asset_id = i.asset_id AND p.asset_tag IS NOT NULL)`;
+            WHERE old.asset_id = i.asset_id AND p.asset_tag IS NOT NULL
+              AND LOWER(p.serial_number) = LOWER(a.serial_number))`;
 
 // The audit with its checklist and timeline (oldest event first). An open
 // audit is brought up to date with what the employee holds first.
@@ -252,7 +255,7 @@ const getAuditById = async (id) => {
   const [{ rows: items }, { rows: events }] = await Promise.all([
     reader.query(`
       SELECT i.*, cb.name AS checked_by_name, ${LABEL_COLUMNS}, ${lastPrint} AS printed_at,
-             a.serial_number = i.serial_number AS serial_matches_inventory,
+             a.serial_number AS current_serial, a.serial_number = i.serial_number AS serial_matches_inventory,
              CASE WHEN i.item_kind = 'asset' THEN a.assigned_to = au.employee_id AND a.status = 'in-use'
                   ELSE EXISTS (
                     SELECT 1 FROM stock_holdings sh WHERE sh.stock_item_id = i.stock_item_id AND sh.employee_id = au.employee_id)
@@ -500,16 +503,17 @@ const listLabels = async () => {
 };
 
 // Records labels the user confirmed came out of the printer. All or nothing:
-// a device reassigned or marked missing meanwhile rejects the batch.
+// a device reassigned, marked missing or given another serial meanwhile
+// rejects the batch.
 const confirmLabels = async (actor, labels) => withTransaction(async (client) => {
   const ids = [...new Set(labels.map((item) => item.id))];
   const { rows } = await client.query(`
-    SELECT i.id, i.asset_id, a.asset_tag ${eligibleLabels}
+    SELECT i.id, i.asset_id, a.serial_number ${eligibleLabels}
       AND i.id = ANY($1::int[]) ORDER BY au.id, i.id FOR UPDATE OF au, i, a`, [ids]);
   const current = new Map(rows.map((row) => [row.id, row]));
   const stale = labels.some((item) => {
     const row = current.get(item.id);
-    return !row || row.asset_id !== item.assetId || row.asset_tag !== item.assetTag;
+    return !row || row.asset_id !== item.assetId || row.serial_number !== item.serialNumber;
   });
   if (stale) throw httpError(409, 'Assignments or findings changed. Reopen the label list and check it again.');
   await client.query(`

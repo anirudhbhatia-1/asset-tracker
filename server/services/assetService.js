@@ -191,8 +191,8 @@ const getAssetById = async (id, client = pool) => {
   return asset;
 };
 
-// Scanner lookup: the Asset ID on new QR labels, or the serial number (older
-// labels and manufacturer barcodes). An Asset ID match wins.
+// Scanner lookup: the serial number (our QR labels and manufacturer barcodes)
+// or the Asset ID printed under the code. An Asset ID match wins.
 // options.withHistory — also load the full history (the scanner doesn't show it).
 const getAssetBySerial = async (serialNumber, { withHistory = false } = {}) => {
   const result = await pool.query(`

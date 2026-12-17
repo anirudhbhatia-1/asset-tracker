@@ -271,7 +271,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
   // Same object while nothing changes, so an open preview isn't laid out again.
   const previewItems = useMemo(() => (audit?.items || [])
     .filter(item => canLabelAuditItem(item) && (labelSelection === 'all' || item.id === labelSelection))
-    .map(item => ({ ...item, employeeId: audit.employeeId, employeeName: audit.employeeName })), [audit, labelSelection]);
+    .map(item => ({ ...item, serialNumber: item.currentSerial, employeeId: audit.employeeId, employeeName: audit.employeeName })), [audit, labelSelection]);
 
   // The preview can stay open while another auditor edits the checklist.
   const validateLabels = async (selected, signal) => {
@@ -280,7 +280,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
     const current = new Map(fresh.items.filter(canLabelAuditItem).map(item => [item.id, item]));
     const valid = fresh.status !== 'cancelled' && selected.every(item => {
       const match = current.get(item.id);
-      return match && match.assetTag === item.assetTag && match.result === item.result;
+      return match && match.currentSerial === item.serialNumber && match.result === item.result;
     });
     if (!valid) {
       setLabelSelection(null);

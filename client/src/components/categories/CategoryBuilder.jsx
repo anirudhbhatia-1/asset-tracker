@@ -180,7 +180,7 @@ export default function CategoryBuilder({ isOpen, onClose, onSave, initialData }
           <figure className="rounded-lg bg-raised p-3 overflow-x-auto">
             <LabelStyles />
             <div className="ls-cut mx-auto relative" style={{ width: `${size.widthMm}mm`, height: `${size.heightMm}mm` }}>
-              <Label label={{ assetTag: `TV-${codeShown}-0001`, name: formData.name || 'Asset name', size }} style={{ left: 0, top: 0 }} />
+              <Label label={{ assetTag: `TV-${codeShown}-0001`, serialNumber: 'PF2ABC34', name: formData.name || 'Asset name', size }} style={{ left: 0, top: 0 }} />
             </div>
             <figcaption className="mt-2 text-center text-xs text-secondary">
               Label {size.widthMm} × {size.heightMm} mm, code {size.qrMm} mm.

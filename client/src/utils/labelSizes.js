@@ -5,8 +5,9 @@
 export const MIN_QR_MM = 10;
 export const MAX_QR_MM = 60;
 
-// A QR code holding an Asset ID is 21 modules wide and needs 4 blank modules
-// on every side to scan reliably, so it takes up 29/21 of its own size.
+// The smallest QR code is 21 modules wide and needs 4 blank modules on every
+// side to scan reliably, so it takes up 29/21 of its own size. Long serials
+// make finer codes; they share this box and print a little larger than asked.
 const QUIET_ZONE_RATIO = 29 / 21;
 
 // From this size up there is room for the company name and asset name.

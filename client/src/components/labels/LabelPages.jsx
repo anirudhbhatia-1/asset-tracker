@@ -6,8 +6,8 @@ import { PAGE_SIZES } from '../../utils/labelLayout';
 const PX_PER_MM = 96 / 25.4;
 
 /**
- * One label at its real size. The code holds only the permanent Asset ID
- * (never a person), which also keeps it coarse enough to scan when small.
+ * One label at its real size. The code holds only the product's serial number
+ * (never a person); the Asset ID is printed under it for reading and typing.
  */
 export function Label({ label, style }) {
   const { size } = label;
@@ -15,7 +15,7 @@ export function Label({ label, style }) {
     <div className={`ls-label ls-${size.layout}`} data-label={label.assetTag}
       style={{ width: `${size.widthMm}mm`, height: `${size.heightMm}mm`, ...style }}>
       {size.layout === 'full' && <div className="ls-company">{LABEL_COMPANY}</div>}
-      <QRCodeSVG value={label.assetTag} level="Q" marginSize={4} title={label.assetTag}
+      <QRCodeSVG value={label.serialNumber} level="Q" marginSize={4} title={label.serialNumber}
         style={{ width: `${size.qrBoxMm}mm`, height: `${size.qrBoxMm}mm` }} />
       {size.layout === 'full' && <div className="ls-name">{label.name}</div>}
       <div className="ls-tag">{label.assetTag}</div>

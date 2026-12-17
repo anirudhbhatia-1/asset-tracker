@@ -24,7 +24,6 @@ export const ITEM_RESULTS = {
 
 export const RESULT_CHOICES = ['verified', 'damaged', 'missing'];
 
-// Labels carry the permanent Asset ID, so a corrected serial is no obstacle.
 export const canLabelAuditItem = (item) => Boolean(
   item.kind === 'asset' && item.assetId && item.assetTag && item.stillHeld && item.result !== 'missing'
 );
@@ -34,11 +33,15 @@ export const serialChanged = (item) => Boolean(
   item.kind === 'asset' && item.assetId && item.serialNumber && item.serialMatchesInventory === false
 );
 
-/** The checklist item a scanned or typed code names (Asset ID or serial). */
+/**
+ * The checklist item a scanned or typed code names: its Asset ID, its serial
+ * in inventory now (what new labels hold) or the one listed in the audit.
+ */
 export function findAuditItem(items, code) {
   const wanted = String(code || '').trim().toLowerCase();
   if (!wanted) return null;
   return items.find((item) => item.assetTag?.toLowerCase() === wanted)
+    || items.find((item) => item.currentSerial?.trim().toLowerCase() === wanted)
     || items.find((item) => item.serialNumber?.trim().toLowerCase() === wanted) || null;
 }
 

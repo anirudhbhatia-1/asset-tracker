@@ -78,7 +78,7 @@ router.post('/labels', [
   body('labels').isArray({ min: 1, max: 500 }),
   body('labels.*.id').isInt({ min: 1, max: 2147483647 }).toInt(),
   body('labels.*.assetId').isInt({ min: 1, max: 2147483647 }).toInt(),
-  body('labels.*.assetTag').isString().notEmpty(),
+  body('labels.*.serialNumber').isString().notEmpty(),
   validateRequest,
 ], async (req, res, next) => {
   try {

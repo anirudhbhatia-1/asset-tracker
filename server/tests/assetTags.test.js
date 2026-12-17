@@ -193,7 +193,7 @@ describe('labels, dashboard and reports', () => {
     const label = list.find((row) => row.assetId === ok.id);
     expect(label).toMatchObject({ assetTag: ok.assetTag, categoryName: 'Laptop', labelSettings: { qrMm: null }, printedAt: null });
     await request(app).post('/api/asset-audits/labels').set(admin)
-      .send({ labels: [{ id: label.id, assetId: label.assetId, assetTag: label.assetTag }] }).expect(200);
+      .send({ labels: [{ id: label.id, assetId: label.assetId, serialNumber: label.serialNumber }] }).expect(200);
 
     // The printed label stays valid when the laptop moves to someone else.
     const next = await newPerson();
@@ -221,7 +221,7 @@ describe('labels, dashboard and reports', () => {
     // Opening the earlier audit and printing from there can still be recorded.
     const older = list.find((row) => row.assetId === broken.id);
     await request(app).post('/api/asset-audits/labels').set(admin)
-      .send({ labels: [{ id: older.id, assetId: older.assetId, assetTag: older.assetTag }] }).expect(200);
+      .send({ labels: [{ id: older.id, assetId: older.assetId, serialNumber: older.serialNumber }] }).expect(200);
     expect((await labels()).find((row) => row.assetId === broken.id).printedAt).not.toBeNull();
     expect((await report('missing')).rows).toEqual([]);
     expect((await report('damaged')).rows).toEqual([]);

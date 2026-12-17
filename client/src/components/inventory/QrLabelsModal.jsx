@@ -21,7 +21,7 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
  * A4 print preview for QR labels: one asset, an inventory selection, an
  * audit, or a batch of employees.
  *
- * assets: { id, assetTag, name, serialNumber?, categoryName, labelSettings,
+ * assets: { id, assetTag, name, serialNumber, categoryName, labelSettings,
  *   employeeId?, employeeName?, employeeEmail?, result?, printedAt? }
  * isSelected(asset): which start ticked (default: all).
  * validateLabels(assets, signal): last check before printing; false stops it.

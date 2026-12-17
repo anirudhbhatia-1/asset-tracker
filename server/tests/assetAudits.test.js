@@ -150,7 +150,7 @@ describe('asset audits', () => {
     await pool.query('UPDATE assets SET serial_number = $1 WHERE id = $2', [`FIX-${unique()}`, laptop.id]);
     const history = await request(app).get(`/api/asset-audits/${audit.id}`).set(it).expect(200);
     expect(history.body.data.items.find((i) => i.assetId === laptop.id)).toMatchObject({
-      serialNumber: laptop.serialNumber, serialMatchesInventory: false, stillHeld: true,
+      serialNumber: laptop.serialNumber, currentSerial: expect.stringMatching(/^FIX-/), serialMatchesInventory: false, stillHeld: true,
     });
 
     // History per employee.
@@ -277,8 +277,12 @@ it('confirms only selected audit labels and rejects stale batches atomically', a
     .filter(row => people.some(person => row.employeeId === person.id));
   const labels = await list();
   expect(labels).toHaveLength(2);
-  await request(app).post(url).set(auth).send({ labels: [labels[0], {...labels[1], assetTag:'stale'}] }).expect(409);
+  await request(app).post(url).set(auth).send({ labels: [labels[0], {...labels[1], serialNumber:'stale'}] }).expect(409);
   expect((await list()).every(row => !row.printedAt)).toBe(true);
   await request(app).post(url).set(auth).send({ labels: [labels[0]] }).expect(200);
   expect((await list()).filter(row => row.printedAt).map(row => row.id)).toEqual([labels[0].id]);
+  // The code holds the serial, so a corrected serial needs a new label.
+  await pool.query('UPDATE assets SET serial_number = $1 WHERE id = $2', [`FIX-${unique()}`, labels[0].assetId]);
+  expect((await list()).every(row => !row.printedAt)).toBe(true);
+  await request(app).post(url).set(auth).send({ labels: [labels[0]] }).expect(409);
 });
