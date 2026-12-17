@@ -6,6 +6,11 @@ export const assetAuditsApi = {
   // filters: { status?: 'in_progress'|'completed'|'cancelled', employeeId? }
   getAll: (filters = {}) => api.get('/asset-audits', { params: filters }).then((res) => res.data.data),
 
+  labels: signal => api.get('/asset-audits/labels', { signal }).then(res => res.data.data),
+  confirmLabels: items => api.post('/asset-audits/labels', {
+    labels: items.map(({ id, assetId, serialNumber }) => ({ id, assetId, serialNumber })),
+  }),
+
   candidates: (employeeId, signal) => api.get('/asset-audits/candidates', {
     params: { employeeId }, signal,
   }).then((res) => res.data.data),

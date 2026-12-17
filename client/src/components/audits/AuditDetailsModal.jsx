@@ -88,6 +88,7 @@ function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding,
             && item.heldQuantity !== item.expectedQuantity && (
             <Pill tone="info" title="Their bulk quantity changed after this was checked">Now holds {item.heldQuantity}</Pill>
           )}
+          {item.printedAt && <Pill tone="success">QR printed</Pill>}
           <ResultPill result={item.result} />
         </div>
         {(onLabel || (editable && !editing)) && (
@@ -487,6 +488,12 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
               isOpen={isOpen && previewItems.length > 0}
               assets={previewItems}
               validateLabels={validateLabels}
+              onConfirm={hasPermission('asset_audits:perform') ? async items => {
+                await assetAuditsApi.confirmLabels(items);
+                const ids = new Set(items.map(item => item.id));
+                setAudit(prev => ({ ...prev, items: prev.items.map(item =>
+                  ids.has(item.id) ? { ...item, printedAt: new Date().toISOString() } : item) }));
+              } : undefined}
               onClose={() => setLabelSelection(null)}
             />
             {audit.items.length === 0 ? (

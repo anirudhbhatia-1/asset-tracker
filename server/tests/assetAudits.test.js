@@ -263,3 +263,22 @@ describe('asset audits', () => {
     expect(own.status).toBe(403);
   });
 });
+
+it('confirms only selected audit labels and rejects stale batches atomically', async () => {
+  const auth = await login('itadmin@company.com');
+  const people = [await newPerson(), await newPerson()];
+  for (const person of people) {
+    const asset = await newAsset('Label laptop');
+    await assetService.assignAsset(asset.id, person.id, null, null);
+    await request(app).post('/api/asset-audits').set(auth).send({ employeeId: person.id }).expect(201);
+  }
+  const url = '/api/asset-audits/labels';
+  const list = async () => (await request(app).get(url).set(auth).expect(200)).body.data
+    .filter(row => people.some(person => row.employeeId === person.id));
+  const labels = await list();
+  expect(labels).toHaveLength(2);
+  await request(app).post(url).set(auth).send({ labels: [labels[0], {...labels[1], serialNumber:'stale'}] }).expect(409);
+  expect((await list()).every(row => !row.printedAt)).toBe(true);
+  await request(app).post(url).set(auth).send({ labels: [labels[0]] }).expect(200);
+  expect((await list()).filter(row => row.printedAt).map(row => row.id)).toEqual([labels[0].id]);
+});

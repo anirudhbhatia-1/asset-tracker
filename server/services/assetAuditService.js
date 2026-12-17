@@ -64,6 +64,7 @@ const mapItem = (row) => ({
   // may have changed since the audit started).
   stillHeld: Boolean(row.still_held),
   serialMatchesInventory: Boolean(row.serial_matches_inventory),
+  printedAt: row.printed_at || null,
   heldQuantity: row.held_quantity === null || row.held_quantity === undefined ? null : Number(row.held_quantity),
 });
 
@@ -229,6 +230,12 @@ const listAudits = async (filters = {}, page = null) => {
 
 // The audit with its checklist and timeline (oldest event first). An open
 // audit is brought up to date with what the employee holds first.
+const lastPrint = `(SELECT max(p.printed_at) FROM asset_audit_qr_prints p
+            JOIN asset_audit_items old ON old.id = p.item_id
+            JOIN asset_audits history ON history.id = old.audit_id
+            WHERE old.asset_id = i.asset_id AND history.employee_id = au.employee_id
+              AND p.serial_number = i.serial_number)`;
+
 const getAuditById = async (id) => {
   await withTransaction(async (client) => {
     const { rows: [audit] } = await client.query('SELECT * FROM asset_audits WHERE id = $1 FOR UPDATE', [id]);
@@ -240,7 +247,7 @@ const getAuditById = async (id) => {
   if (rows.length === 0) return null;
   const [{ rows: items }, { rows: events }] = await Promise.all([
     reader.query(`
-      SELECT i.*, cb.name AS checked_by_name,
+      SELECT i.*, cb.name AS checked_by_name, ${lastPrint} AS printed_at,
              a.serial_number = i.serial_number AS serial_matches_inventory,
              CASE WHEN i.item_kind = 'asset' THEN a.assigned_to = au.employee_id AND a.status = 'in-use'
                   ELSE EXISTS (
@@ -443,7 +450,50 @@ const cancelAudit = async (auditId, { reason }, actingUser) => {
   return getAuditById(auditId);
 };
 
+// Prefer the newest non-cancelled checklist per employee. Never fall back to
+// older findings when a newer checklist marks a device missing.
+const eligibleLabels = `
+  FROM asset_audit_items i
+  JOIN asset_audits au ON au.id = i.audit_id
+  JOIN employees e ON e.id = au.employee_id
+  JOIN assets a ON a.id = i.asset_id AND a.assigned_to = e.id AND a.status = 'in-use'
+  WHERE au.status <> 'cancelled' AND i.item_kind = 'asset' AND i.result <> 'missing'
+    AND a.serial_number = i.serial_number AND i.serial_number ~ '^\\S(.*\\S)?$'`;
+
+const listLabels = async () => {
+  const { rows } = await pool.query(`
+    SELECT i.id, i.asset_id AS "assetId", i.serial_number AS "serialNumber", i.item_name AS name,
+           e.id AS "employeeId", e.name AS "employeeName", e.email AS "employeeEmail",
+           e.department, au.status, au.id AS "auditId",
+           ${lastPrint} AS "printedAt"
+    ${eligibleLabels}
+      AND au.id = (SELECT latest.id FROM asset_audits latest
+        WHERE latest.employee_id = e.id AND latest.status <> 'cancelled'
+        ORDER BY latest.started_at DESC, latest.id DESC LIMIT 1)
+    ORDER BY lower(e.name), e.id, i.item_name, i.id`);
+  return rows;
+};
+
+const confirmLabels = async (actor, labels) => withTransaction(async client => {
+  const { rows } = await client.query(`
+    SELECT i.id, i.serial_number, i.asset_id ${eligibleLabels}
+      AND i.id = ANY($1::int[]) ORDER BY au.id, i.id FOR UPDATE OF au, i, a`,
+  [labels.map(item => item.id)]);
+  const expected = new Map(labels.map(item => [item.id, item]));
+  if (rows.length !== labels.length || rows.some(row =>
+    expected.get(row.id)?.serialNumber !== row.serial_number || expected.get(row.id)?.assetId !== row.asset_id)) {
+    throw httpError(409, 'Device details changed. Reopen the label list to check the current assignments.');
+  }
+  await client.query(`
+    INSERT INTO asset_audit_qr_prints (item_id, serial_number, printed_by)
+    SELECT id, serial_number, $2 FROM asset_audit_items WHERE id = ANY($1::int[])
+    ON CONFLICT (item_id) DO UPDATE SET printed_at = now(),
+      printed_by = EXCLUDED.printed_by, serial_number = EXCLUDED.serial_number`, [rows.map(row => row.id), actor.id]);
+  return rows.length;
+});
+
 module.exports = {
+  listLabels, confirmLabels,
   RESULTS,
   STATUSES,
   listAudits,

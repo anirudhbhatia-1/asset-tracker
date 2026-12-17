@@ -61,6 +61,26 @@ router.get('/candidates', [
   }
 });
 
+router.get('/labels', requirePermission('asset_audits:read'), async (req, res, next) => {
+  try {
+    res.json({ data: await assetAuditService.listLabels() });
+  } catch (err) { next(err); }
+});
+
+router.post('/labels', [
+  requirePermission('asset_audits:read'),
+  requirePermission('asset_audits:perform'),
+  body('labels').isArray({ min: 1, max: 500 }),
+  body('labels.*.id').isInt({ min: 1, max: 2147483647 }).toInt(),
+  body('labels.*.assetId').isInt({ min: 1, max: 2147483647 }).toInt(),
+  body('labels.*.serialNumber').isString().notEmpty(),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    res.json({ data: await assetAuditService.confirmLabels(req.user, req.body.labels) });
+  } catch (err) { next(err); }
+});
+
 // GET /api/asset-audits/:id — the audit with its checklist and timeline
 router.get('/:id', requirePermission('asset_audits:read'), async (req, res, next) => {
   try {

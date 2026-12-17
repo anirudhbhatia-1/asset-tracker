@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ClipboardCheck, AlertCircle, Search, ChevronRight } from 'lucide-react';
+import { ClipboardCheck, AlertCircle, Search, ChevronRight, Printer } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { assetAuditsApi } from '../api/assetAuditsApi';
 import PageHeader from '../components/ui/PageHeader';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import EmptyState from '../components/ui/EmptyState';
 import Button from '../components/ui/Button';
+import BatchLabels from '../components/audits/BatchLabels';
 import StartAuditModal from '../components/audits/StartAuditModal';
 import AuditDetailsModal, { AuditStatusPill } from '../components/audits/AuditDetailsModal';
 import { getInitials } from '../utils/initials';
@@ -20,6 +21,7 @@ import { AUDIT_FILTERS, describeAuditProgress, describeFindings } from '../utils
  */
 export default function AssetAudits() {
   const { hasPermission } = useAuth();
+  const [batch, setBatch] = useState(false);
   const canPerform = hasPermission('asset_audits:perform');
   const [searchParams, setSearchParams] = useSearchParams();
   const employeeFilter = searchParams.get('employee');
@@ -89,13 +91,17 @@ export default function AssetAudits() {
         icon={ClipboardCheck}
         title="Asset audits"
         subtitle="Check assigned equipment, record findings and print QR labels."
-        actions={canPerform && (
+        actions={<>
+          <Button variant="secondary" onClick={() => setBatch(true)}><Printer className="size-4" />Batch print</Button>
+          {canPerform && (
           <Button onClick={() => setIsStartOpen(true)}>
             <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
             Start audit
           </Button>
-        )}
+          )}
+        </>}
       />
+      {batch && <BatchLabels onClose={() => setBatch(false)} canConfirm={canPerform} />}
 
       <div className="flex flex-wrap items-center gap-3">
         <SegmentedControl label="Filter by status" value={filter} options={AUDIT_FILTERS}

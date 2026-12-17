@@ -147,3 +147,38 @@ test('inventory can still print the selected device with its model', async ({ pa
   await expect(sheet.locator('.model')).toHaveText('Model A');
   await expect(sheet.locator('.serial')).toHaveText('LT-123');
 });
+
+test('combine two employees, cancel safely and confirm only the printed subset', async ({ page }) => {
+  const audit = await openAudit(page);
+  const rows = audit.items.slice(0,2).map((item,i) => ({...item, employeeId:i+2, employeeName:['Riya','Sam'][i], printedAt:null}));
+  let saved = [];
+  await page.route('/api/asset-audits/labels', route => {
+    if (route.request().method() === 'POST') {
+      saved = route.request().postDataJSON().labels;
+      rows[0].printedAt = new Date().toISOString();
+    }
+    return route.fulfill({json:{data:rows}});
+  });
+  await page.goto('/audits');
+  await page.getByRole('button',{name:'Batch print'}).click();
+  await page.getByText('Select visible').click();
+  await page.getByText('Preview sheet').click();
+  const print = page.getByRole('button',{name:'Print labels',exact:true});
+  const popup = page.waitForEvent('popup');
+  await print.click();
+  const sheet = await popup;
+  await expect(sheet.locator('.serial')).toHaveText(['SN-1','SN-2']);
+  await expect(sheet.locator('body')).not.toContainText('Riya');
+  await sheet.close();
+  await page.getByRole('button',{name:'Not printed'}).click();
+  expect(saved).toHaveLength(0);
+  await print.click();
+  await page.getByText('Confirm successful labels (2 of 2)').waitFor();
+  await page.getByLabel('Include Laptop (SN-2)').uncheck();
+  await page.getByRole('button',{name:'Mark printed'}).click();
+  await expect(page.getByText('1 of 1 printed')).toBeVisible();
+  expect(saved.map(item => item.id)).toEqual([1]);
+  await expect(page.getByRole('checkbox',{name:/Riya/})).toBeDisabled();
+  await page.getByLabel('Include printed labels').check();
+  await expect(page.getByRole('checkbox',{name:/Riya/})).toBeEnabled();
+});

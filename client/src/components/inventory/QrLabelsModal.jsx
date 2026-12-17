@@ -11,7 +11,20 @@ export default function QrLabelsModal({ isOpen, ...props }) {
   return isOpen ? <LabelPreview {...props} /> : null;
 }
 
-function LabelPreview({ onClose, assets = [], validateLabels }) {
+function LabelPreview({ onClose, assets = [], validateLabels, onConfirm }) {
+  const [printed, setPrinted] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const confirm = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await onConfirm(printed.filter(item => !excluded.has(item.id)));
+      toast.success('Print history updated');
+      onClose();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'History was not saved. Try again.');
+    } finally { setSaving(false); }
+  };
   const previewRef = useRef(null);
   const pending = useRef(null);
   const [checking, setChecking] = useState(false);
@@ -61,6 +74,7 @@ function LabelPreview({ onClose, assets = [], validateLabels }) {
       popup.focus();
       closeAfterPrint(popup);
       popup.print();
+      if (onConfirm) setPrinted(selected);
     } catch {
       popup.close();
       if (!controller.signal.aborted) toast.error('Could not prepare the labels. Please try again.');
@@ -72,11 +86,16 @@ function LabelPreview({ onClose, assets = [], validateLabels }) {
 
   return (
     <Modal
-      isOpen
-      onClose={onClose}
+      isOpen fitViewport
+      onClose={saving ? () => {} : onClose}
       title={multiple ? `QR labels (${printable.length})` : 'QR label'}
       maxWidth={multiple ? 'max-w-2xl' : 'max-w-sm'}
-      footer={(
+      footer={printed ? (
+        <>
+          <Button variant="secondary" disabled={saving} onClick={() => setPrinted(null)}>Not printed</Button>
+          <Button loading={saving} disabled={!selected.length} onClick={confirm}>Mark printed</Button>
+        </>
+      ) : (
         <>
           <Button variant="secondary" onClick={onClose}>Close</Button>
           <Button onClick={handlePrint} loading={checking} disabled={!selected.length}>
@@ -87,10 +106,15 @@ function LabelPreview({ onClose, assets = [], validateLabels }) {
       )}
     >
       <div className="space-y-4">
-        {multiple && (
+        {printed ? (
+          <div role="status" className="rounded-xl bg-accent/5 p-4 text-sm">
+            <p className="font-semibold">Confirm successful labels ({selected.length} of {printed.length})</p>
+            <p className="mt-1 text-secondary">Uncheck any failed labels. If you cancelled, choose Not printed.</p>
+          </div>
+        ) : multiple && (
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm text-primary" aria-live="polite">{selected.length} of {printable.length} selected</span>
-            <Button variant="ghost" size="sm" disabled={checking}
+            <Button variant="ghost" size="sm" disabled={checking || saving}
               onClick={() => setExcluded(new Set(selected.length === printable.length ? printable.map(a => a.id) : []))}>
               {selected.length === printable.length ? 'Clear all' : 'Select all'}
             </Button>
@@ -100,7 +124,7 @@ function LabelPreview({ onClose, assets = [], validateLabels }) {
           <p className="text-xs text-secondary">Devices without a serial number cannot be printed.</p>
         )}
         <div ref={previewRef} className="flex flex-wrap justify-center gap-3">
-          {printable.map(asset => {
+          {(printed || printable).map(asset => {
             const included = !excluded.has(asset.id);
             const Card = multiple ? 'label' : 'div';
             return (
@@ -109,7 +133,7 @@ function LabelPreview({ onClose, assets = [], validateLabels }) {
                   ${multiple ? 'cursor-pointer focus-within:ring-2 focus-within:ring-accent' : ''}
                   ${included ? 'border-gray-300' : 'border-dashed border-gray-400 opacity-60'}`}>
                 {multiple && (
-                  <input type="checkbox" checked={included} disabled={checking}
+                  <input type="checkbox" checked={included} disabled={checking || saving}
                     aria-label={`Include ${asset.name} (${asset.serialNumber})`}
                     className="absolute top-2 right-2 size-4 accent-accent cursor-pointer"
                     onChange={() => {
@@ -118,6 +142,8 @@ function LabelPreview({ onClose, assets = [], validateLabels }) {
                       setExcluded(next);
                     }} />
                 )}
+                {asset.employeeName && <span className="block mx-4 mb-1 text-xs font-semibold wrap-anywhere">{asset.employeeName}</span>}
+                {asset.printedAt && <span className="block text-xs text-green-800">Previously printed</span>}
                 <span className="block text-[9px] font-bold tracking-wide uppercase text-gray-600 mx-3">{LABEL_COMPANY}</span>
                 <QRCodeSVG value={asset.serialNumber} size={120} level="H" marginSize={4} className="mx-auto" />
                 <span className="block text-xs font-bold wrap-anywhere">{asset.name}</span>
