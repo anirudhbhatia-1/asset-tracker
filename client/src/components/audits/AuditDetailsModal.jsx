@@ -503,10 +503,10 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
               )}
             </div>
             {canPerform && isOpenAudit && audit.items.some(item => item.assetTag) && !editing && (
-              <form onSubmit={handleFind} className="flex gap-2">
-                <label htmlFor={`${idBase}-find`} className="sr-only">Find an item by Asset ID or serial number</label>
+              <form onSubmit={handleFind} className="flex flex-wrap gap-2">
+                <label htmlFor={`${idBase}-find`} className="basis-full text-sm font-medium">Find an item by Asset ID or serial number</label>
                 <Input id={`${idBase}-find`} value={code} disabled={saving} autoComplete="off" onChange={e => setCode(e.target.value)}
-                  placeholder="Scan or type an Asset ID or serial…" className="flex-1 font-mono placeholder:font-sans" />
+                  placeholder="Enter code" className="flex-1 font-mono placeholder:font-sans" />
                 <Button type="submit" variant="secondary" disabled={!code.trim() || saving}>
                   <ScanLine className="w-4 h-4" aria-hidden="true" />Find
                 </Button>

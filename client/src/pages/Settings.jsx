@@ -1,5 +1,5 @@
 import React from 'react';
-import { Routes, Route, NavLink, Navigate, useLocation } from 'react-router-dom';
+import { Routes, Route, NavLink, Navigate } from 'react-router-dom';
 import { Settings as SettingsIcon, Tags, MapPin, ShieldCheck, History } from 'lucide-react';
 import CategoriesTab from '../components/categories/CategoriesTab';
 import LocationsTab from '../components/settings/LocationsTab';
@@ -10,7 +10,6 @@ import ProtectedRoute from '../components/layout/ProtectedRoute';
 import PageHeader from '../components/ui/PageHeader';
 
 const Settings = () => {
-  const location = useLocation();
   const { hasPermission } = useAuth();
 
   // Google Workspace directory sync is not implemented yet, so it has no tab
@@ -43,34 +42,19 @@ const Settings = () => {
       <PageHeader
         icon={SettingsIcon}
         title="System Settings"
-        subtitle={hasPermission('audit:read')
-          ? 'Manage roles and permissions, asset categories and office locations, and review access history.'
-          : 'Manage roles and permissions, asset categories, and office locations.'}
+        subtitle="Choose a section to review or update your workspace."
       />
-
-      {/* Tabs Navigation */}
-      <div className="border-b border-border/60">
-        <nav className="flex space-x-2 sm:space-x-6 overflow-x-auto" aria-label="Tabs">
-          {visibleTabs.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = location.pathname.startsWith(tab.path);
-            return (
-              <NavLink
-                key={tab.name}
-                to={tab.path}
-                className={`flex items-center gap-2 whitespace-nowrap py-3 px-1 border-b-2 font-medium text-sm transition-colors ${
-                  isActive
-                    ? 'border-accent text-accent'
-                    : 'border-transparent text-secondary hover:text-secondary hover:border-border'
-                }`}
-              >
-                <Icon className={`w-4 h-4 ${isActive ? 'text-accent' : 'text-secondary'}`} />
-                {tab.name}
-              </NavLink>
-            );
-          })}
-        </nav>
-      </div>
+      <nav className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1 p-1 bg-surface border border-border rounded-2xl shadow-xs" aria-label="Settings sections">
+        {visibleTabs.map(({ icon: Icon, name, path }) => (
+          <NavLink key={path} to={path} aria-label={name}
+            className={({ isActive }) =>
+              `flex items-center justify-center gap-2 px-2 sm:px-4 min-h-11 rounded-xl font-medium text-sm transition-colors
+               ${isActive ? 'bg-accent text-on-accent' : 'text-secondary hover:text-primary hover:bg-raised'}`}>
+            <Icon className="size-4 shrink-0" aria-hidden="true" />
+            <span className="text-center">{name}</span>
+          </NavLink>
+        ))}
+      </nav>
 
       {/* Tab Content */}
       <div className="mt-6">

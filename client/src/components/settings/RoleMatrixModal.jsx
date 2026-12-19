@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import Modal from '../ui/Modal';
+import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
 import Field, { Input, Select } from '../ui/Field';
 import Pill from '../ui/Pill';
@@ -92,14 +92,18 @@ export default function RoleMatrixModal({ isOpen, onClose, role, permissionsCata
   };
 
   return (
-    <Modal
+    <DraftModal
+      busy={submitting}
+      dirty={name !== (role?.name || '') || description !== (role?.description || '') ||
+        adminType !== (role?.adminType || '') || selectedKeys.length !== (role?.permissions?.length || 0) ||
+        selectedKeys.some(key => !role?.permissions?.some(p => (typeof p === 'string' ? p : p.key) === key))}
       isOpen={isOpen}
       onClose={onClose}
       title={role ? `Edit Role: ${role.name}` : 'Create Custom Role'}
       maxWidth="max-w-2xl"
-      footer={(
+      footer={requestClose => (
         <>
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>
+          <Button variant="secondary" onClick={requestClose} disabled={submitting}>
             Cancel
           </Button>
           <Button type="submit" form="role-matrix-form" variant="primary" loading={submitting}>
@@ -136,7 +140,7 @@ export default function RoleMatrixModal({ isOpen, onClose, role, permissionsCata
 
           <Field
             id="role-admin-type"
-            label="Default Target Support Queue (admin_type)"
+            label="Default support queue"
             hint="Default queue assigned to employees when this role is granted."
           >
             <Select value={adminType} onChange={(e) => setAdminType(e.target.value)}>
@@ -171,7 +175,7 @@ export default function RoleMatrixModal({ isOpen, onClose, role, permissionsCata
             )}
           </div>
 
-          <div className="space-y-4 max-h-80 overflow-y-auto pr-2">
+          <div className="space-y-4">
             {Object.entries(groupedCatalog).map(([moduleName, modulePerms]) => {
               const moduleKeys = modulePerms.map(p => p.key);
               const allChecked = moduleKeys.every(k => selectedKeys.includes(k));
@@ -220,6 +224,6 @@ export default function RoleMatrixModal({ isOpen, onClose, role, permissionsCata
           </div>
         </div>
       </form>
-    </Modal>
+    </DraftModal>
   );
 }

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import Modal from '../ui/Modal';
+import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
 import Field, { Input, Select, Textarea } from '../ui/Field';
 import { controlClass } from '../ui/fieldStyles';
@@ -109,14 +109,18 @@ export default function StockItemModal({ isOpen, onClose, item, onSave }) {
   );
 
   return (
-    <Modal
+    <DraftModal
+      busy={submitting}
+      dirty={name !== (item?.name || '') || categoryId !== String(item?.categoryId || '') ||
+        location !== (item?.location || '') || quantity !== '0' || cost !== paiseToRupeesInput(item?.costCents) ||
+        purchaseDate !== (item?.purchaseDate || '') || threshold !== String(item?.lowStockThreshold ?? '') || notes !== (item?.notes || '')}
       isOpen={isOpen}
       onClose={onClose}
       title={isEdit ? `Edit ${item.name}` : 'Add bulk item'}
       maxWidth="max-w-lg"
-      footer={(
+      footer={requestClose => (
         <>
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
+          <Button variant="secondary" onClick={requestClose} disabled={submitting}>Cancel</Button>
           <Button type="submit" form="stock-item-form" variant="primary" loading={submitting}>
             <Save className="w-4 h-4" />
             <span>{isEdit ? 'Save changes' : 'Add bulk item'}</span>
@@ -254,6 +258,6 @@ export default function StockItemModal({ isOpen, onClose, item, onSave }) {
           />
         </Field>
       </form>
-    </Modal>
+    </DraftModal>
   );
 }

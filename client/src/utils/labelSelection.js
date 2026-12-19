@@ -1,6 +1,6 @@
 // Choosing which audited devices get a label (Audits → Print labels).
 
-// Select all takes these: verified, and not already carrying a printed label.
+// “Select visible verified” takes these: verified, and not already carrying a printed label.
 const isReady = (item, includePrinted) => item.result === 'verified' && (includePrinted || !item.printedAt);
 
 /** Label rows grouped per employee, keeping the server's order. */
@@ -18,7 +18,7 @@ export function groupPeople(rows = []) {
   return [...people.values()];
 }
 
-/** The person's devices that Select all would tick; empty if none are ready. */
+/** The person's devices that “Select visible verified” would tick; empty if none are ready. */
 export const readyItems = (person, includePrinted = false) => person.items.filter((item) => isReady(item, includePrinted));
 
 /**

@@ -12,7 +12,7 @@ const iconMap = {
   danger:  <AlertTriangle className="w-4 h-4 text-danger shrink-0 mt-0.5" />,
 };
 
-export default function NotificationPanel({ isOpen, onClose, notifications, loading, onMarkRead }) {
+export default function NotificationPanel({ isOpen, onClose, notifications, loading, error, onRetry }) {
   const panelRef = useRef(null);
   const navigate = useNavigate();
 
@@ -32,6 +32,11 @@ export default function NotificationPanel({ isOpen, onClose, notifications, load
     return () => document.removeEventListener('mousedown', handler);
   }, [isOpen, onClose]);
 
+  // Focus moves into the panel once when it opens, not on every refresh.
+  useEffect(() => {
+    if (isOpen) panelRef.current?.querySelector('button')?.focus();
+  }, [isOpen]);
+
   // Escape closes the panel and puts focus back on the bell
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -44,10 +49,7 @@ export default function NotificationPanel({ isOpen, onClose, notifications, load
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  // Clicking an item counts as reading it (same localStorage marker as
-  // opening the panel), then follows its deep link and closes the panel.
   const handleItemClick = (n) => {
-    onMarkRead?.();
     onClose();
     if (n.link) navigate(n.link);
   };
@@ -88,7 +90,19 @@ export default function NotificationPanel({ isOpen, onClose, notifications, load
 
       {/* Body */}
       <div className="max-h-[min(400px,calc(100dvh-10rem))] overflow-y-auto overscroll-contain divide-y divide-border/40">
-        {loading ? (
+        {error && (
+          <div className="flex items-center gap-3 px-4 py-3 bg-raised/50">
+            <AlertCircle className="size-4 shrink-0 text-danger" aria-hidden="true" />
+            <span role="alert" className="flex-1 text-sm text-primary">
+              {notifications.length ? 'Showing saved notifications. Refresh failed.' : 'Couldn’t load notifications.'}
+            </span>
+            <button type="button" disabled={loading} onClick={onRetry}
+              className="rounded-lg px-2 py-2 text-sm font-semibold text-accent hover:bg-raised disabled:opacity-60">
+              {loading ? 'Retrying…' : 'Retry'}
+            </button>
+          </div>
+        )}
+        {loading && !error ? (
           <div className="p-4 space-y-3 animate-pulse">
             {[1, 2, 3].map((i) => (
               <div key={i} className="flex gap-3">
@@ -100,7 +114,7 @@ export default function NotificationPanel({ isOpen, onClose, notifications, load
               </div>
             ))}
           </div>
-        ) : notifications.length === 0 ? (
+        ) : notifications.length === 0 && !error ? (
           <div className="p-4">
             <EmptyState size="sm" icon={Bell} title="You're all caught up!" description="No new notifications right now." />
           </div>
@@ -114,7 +128,7 @@ export default function NotificationPanel({ isOpen, onClose, notifications, load
               className="w-full text-left px-4 py-3.5 hover:bg-raised/40 transition-colors flex gap-3 group"
             >
               {iconMap[n.type] || iconMap.info}
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-0 [overflow-wrap:anywhere]">
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-xs font-semibold text-primary leading-tight">{n.title}</span>
                   <ExternalLink className="w-3 h-3 text-secondary opacity-0 group-hover:opacity-100 shrink-0 mt-0.5 transition-opacity" />

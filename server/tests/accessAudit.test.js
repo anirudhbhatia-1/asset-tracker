@@ -220,6 +220,27 @@ describe('role events', () => {
   });
 });
 
+describe('role listing', () => {
+  it('lists each permission once and counts users separately', async () => {
+    const res = await request(app).get('/api/roles').set(auth('director')).expect(200);
+    const { rows } = await pool.query(`
+      SELECT r.id,
+             (SELECT COUNT(*)::int FROM role_permissions rp WHERE rp.role_id = r.id) AS permissions,
+             (SELECT COUNT(*)::int FROM employees e
+              WHERE (e.role_id = r.id OR e.role = LOWER(r.name)) AND e.deleted_at IS NULL) AS users
+      FROM roles r`);
+    const expected = new Map(rows.map((row) => [row.id, row]));
+    // Roles held by several people are the ones the old query repeated.
+    expect(rows.some((row) => row.users > 1 && row.permissions > 0)).toBe(true);
+    for (const role of res.body.data) {
+      const keys = role.permissions.map((perm) => perm.key);
+      expect(new Set(keys).size).toBe(keys.length);
+      expect({ permissions: keys.length, users: role.activeUserCount })
+        .toEqual({ permissions: expected.get(role.id).permissions, users: expected.get(role.id).users });
+    }
+  });
+});
+
 describe('role.updated under concurrent edits', () => {
   it('records each edit against the permissions it actually replaced', async () => {
     const name = `Concurrent Role ${unique()}`;

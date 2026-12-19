@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react';
 
 // `paused`: keep the camera running but ignore decodes (e.g. while a result
 // card or a dialog is showing), so a tag left in view doesn't fire again.
-export default function useScanner({ onDecode, autoStart = true, paused = false } = {}) {
+export default function useScanner({ onDecode, autoStart = false, paused = false } = {}) {
   const videoRef = useRef(null);
   const readerRef = useRef(null);
   const streamRef = useRef(null);
@@ -25,7 +25,13 @@ export default function useScanner({ onDecode, autoStart = true, paused = false 
   const [cameraAvailable, setCameraAvailable] = useState(null); // null = checking, true = available, false = denied/unavailable
   const [isScanning, setIsScanning] = useState(false);
 
+  const request = useRef(0);
+  const [requesting, setRequesting] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+
   const stopScanner = useCallback(() => {
+    request.current++;
+    setRequesting(false);
     setIsScanning(false);
     if (readerRef.current) {
       try {
@@ -52,13 +58,17 @@ export default function useScanner({ onDecode, autoStart = true, paused = false 
 
   const startScanner = useCallback(async () => {
     stopScanner();
+    const attempt = request.current;
+    setCameraError('');
     lastScannedRef.current = { text: null, timestamp: 0 };
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setCameraError('Use a browser with camera support over HTTPS.');
       setCameraAvailable(false);
       return;
     }
 
+    setRequesting(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { 
@@ -68,40 +78,58 @@ export default function useScanner({ onDecode, autoStart = true, paused = false 
           advanced: [{ focusMode: 'continuous' }]
         }
       });
+      if (attempt !== request.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
       streamRef.current = stream;
+      stream.getVideoTracks()[0]?.addEventListener('ended', () => {
+        if (attempt !== request.current) return;
+        stopScanner();
+        setCameraError('The camera disconnected. Reconnect it and try again.');
+      });
       setCameraAvailable(true);
       setIsScanning(true);
     } catch (err) {
-      console.warn('Camera access denied or unavailable:', err);
+      if (attempt !== request.current) return;
+      setCameraError(err.name === 'NotAllowedError' ? 'Allow camera access in site settings, then try again.'
+        : err.name === 'NotFoundError' ? 'Connect a camera or enter the code manually.'
+        : 'Close other apps using the camera and try again.');
       setCameraAvailable(false);
       setIsScanning(false);
+    } finally {
+      if (request.current === attempt) setRequesting(false);
     }
   }, [stopScanner]);
 
   const resetScannerState = useCallback(() => {
     lastScannedRef.current = { text: null, timestamp: 0 };
-    if (cameraAvailable && !isScanning) {
-      startScanner();
-    }
-  }, [cameraAvailable, isScanning, startScanner]);
+  }, []);
 
   // Start decoder once video element is mounted and camera stream is ready
   useEffect(() => {
     if (!isScanning || !streamRef.current || !videoRef.current) return;
 
     const videoElem = videoRef.current;
+    const attempt = request.current;
+    const failed = () => {
+      if (request.current !== attempt) return;
+      stopScanner();
+      setCameraError('Could not start the reader. Retry or enter the code manually.');
+    };
     if (videoElem.srcObject !== streamRef.current) {
       videoElem.srcObject = streamRef.current;
       videoElem.setAttribute('playsinline', 'true');
       videoElem.setAttribute('muted', 'true');
-      videoElem.play().catch(() => {});
+      videoElem.play().catch(failed);
     }
 
     // Use Native BarcodeDetector if available (Ultra-fast, hardware accelerated, handles all formats effortlessly)
-    if ('BarcodeDetector' in window) {
-      const barcodeDetector = new window.BarcodeDetector({ 
-        formats: ['qr_code', 'ean_13', 'upc_a', 'code_128', 'code_39', 'ean_8', 'upc_e', 'itf', 'data_matrix'] 
-      });
+    let detector;
+    try {
+      if (window.BarcodeDetector) detector = new window.BarcodeDetector();
+    } catch { /* Use ZXing when the native API is unavailable. */ }
+    if (detector) {
       let isLooping = true;
       let timeoutId;
 
@@ -110,8 +138,8 @@ export default function useScanner({ onDecode, autoStart = true, paused = false 
         try {
           // Skip the detection work entirely while paused.
           if (!pausedRef.current && videoElem.readyState >= 2) {
-            const barcodes = await barcodeDetector.detect(videoElem);
-            if (barcodes.length > 0) handleDecoded(barcodes[0].rawValue);
+            const barcodes = await detector.detect(videoElem);
+            if (isLooping && barcodes.length > 0) handleDecoded(barcodes[0].rawValue);
           }
         } catch {
           // Ignore transient errors
@@ -146,6 +174,7 @@ export default function useScanner({ onDecode, autoStart = true, paused = false 
     // is running without a native detector (it's large, and manual serial
     // lookup never needs it).
     let cancelled = false;
+    let stopWaiting = null;
     import('@zxing/library').then(({ BrowserMultiFormatReader, DecodeHintType, BarcodeFormat }) => {
       if (cancelled || readerRef.current) return;
       const hints = new Map();
@@ -174,19 +203,26 @@ export default function useScanner({ onDecode, autoStart = true, paused = false 
       reader.timeBetweenDecodingAttempts = 350; // Slower interval for all formats to save CPU
       readerRef.current = reader;
 
-      try {
-        reader.decodeFromVideoElementContinuously(videoElem, (result) => {
-          if (result) handleDecoded(result.getText());
+      // Decode the video this hook already plays. ZXing's own video setup
+      // waits for a 'playing' event, which never comes when the picture
+      // started before this chunk finished downloading (the usual case on
+      // phones), and then nothing is ever read.
+      const decode = () => {
+        if (cancelled) return;
+        reader.decodeContinuously(videoElem, result => {
+          if (!cancelled && result) handleDecoded(result.getText());
         });
-      } catch (err) {
-        console.warn('Error initializing ZXing fallback:', err);
+      };
+      if (!videoElem.paused && videoElem.readyState >= 2) decode();
+      else {
+        videoElem.addEventListener('playing', decode, { once: true });
+        stopWaiting = () => videoElem.removeEventListener('playing', decode);
       }
-    }).catch((err) => {
-      console.warn('Could not load the barcode reader:', err);
-    });
+    }).catch(() => { if (!cancelled) failed(); });
 
     return () => {
       cancelled = true;
+      stopWaiting?.();
       if (readerRef.current) {
         try {
           readerRef.current.reset();
@@ -196,7 +232,7 @@ export default function useScanner({ onDecode, autoStart = true, paused = false 
         readerRef.current = null;
       }
     };
-  }, [isScanning, handleDecoded]);
+  }, [isScanning, handleDecoded, stopScanner]);
 
   useEffect(() => {
     if (autoStart) {
@@ -208,7 +244,7 @@ export default function useScanner({ onDecode, autoStart = true, paused = false 
   }, [startScanner, stopScanner, autoStart]);
 
   return {
-    videoRef,
+    videoRef, requesting, cameraError,
     cameraAvailable,
     isScanning,
     startScanner,

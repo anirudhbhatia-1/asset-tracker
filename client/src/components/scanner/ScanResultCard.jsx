@@ -15,17 +15,17 @@ export default function ScanResultCard({ asset, error, onClear, canOpenDetails =
 
   if (error) {
     return (
-      <div className="w-full max-w-xl mx-auto bg-danger/10 border border-danger/30 rounded-xl p-6 shadow-lg animate-fadeIn text-left">
-        <div className="flex items-start justify-between gap-4">
+      <div role="alert" className="w-full wrap-anywhere max-w-xl mx-auto bg-danger/10 border border-danger/30 rounded-xl p-6 shadow-lg animate-fadeIn text-left">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <div className="w-10 h-10 rounded-xl bg-danger/20 border border-danger/30 flex items-center justify-center text-danger shrink-0">
               <AlertCircle className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-base font-semibold text-danger">Decoded Tag Unmatched</h4>
+              <h4 className="text-base font-semibold text-danger">Lookup failed</h4>
               <p className="text-sm text-danger mt-1 font-mono">{error}</p>
               <p className="text-xs text-secondary mt-2">
-                Verify the barcode corresponds to an active hardware record in your regional database.
+                Check the code and try again.
               </p>
             </div>
           </div>
@@ -42,11 +42,11 @@ export default function ScanResultCard({ asset, error, onClear, canOpenDetails =
   const showReturn = canAssign && onReturn && asset.status === 'in-use';
 
   return (
-    <div className="w-full max-w-xl mx-auto bg-surface/90 backdrop-blur-md rounded-xl border border-success/40 p-6 shadow-xl animate-fadeIn relative overflow-hidden text-left">
+    <div className="w-full max-w-xl mx-auto bg-surface wrap-anywhere rounded-xl border border-success/40 p-4 shadow-sm animate-fadeIn relative overflow-hidden text-left">
       {/* Top green accent bar */}
       <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-success to-success" />
 
-      <div className="flex items-start justify-between gap-4 mb-4">
+      <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div className="flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-success/10 border border-success/30 flex items-center justify-center text-success shrink-0">
             <CheckCircle2 className="w-5 h-5" />
@@ -55,13 +55,13 @@ export default function ScanResultCard({ asset, error, onClear, canOpenDetails =
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-success">Asset found</span>
             </div>
-            <h3 className="text-lg font-bold text-primary mt-0.5 truncate">{asset.name}</h3>
+            <h3 className="text-lg font-bold text-primary mt-0.5">{asset.name}</h3>
           </div>
         </div>
 
         <Button variant="secondary" size="sm" onClick={onClear} title="Scan another barcode">
           <RefreshCw className="w-3.5 h-3.5" />
-          <span>Reset</span>
+          <span>Clear</span>
         </Button>
       </div>
 
@@ -128,7 +128,7 @@ export default function ScanResultCard({ asset, error, onClear, canOpenDetails =
       )}
 
       {(canOpenDetails || showAssign || showReturn) && (
-        <div className="flex flex-col sm:flex-row sm:justify-end gap-2">
+        <div className="flex flex-col sm:flex-row flex-wrap sm:justify-end gap-2">
           {showAssign && (
             <Button variant="secondary" onClick={onAssign} disabled={actionBusy}>
               <UserPlus className="w-4 h-4 text-accent" />
@@ -144,7 +144,7 @@ export default function ScanResultCard({ asset, error, onClear, canOpenDetails =
           {canOpenDetails && (
             <Link
               to={`/inventory/${asset.id}`}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent text-on-accent text-xs font-semibold transition shadow-lg shadow-accent/20 cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-on-accent text-xs font-semibold transition shadow-lg shadow-accent/20 cursor-pointer"
             >
               <span>Open details</span>
               <ArrowRight className="w-4 h-4" />

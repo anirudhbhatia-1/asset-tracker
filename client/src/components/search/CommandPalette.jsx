@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, Loader2, Package, Boxes, User, Ticket, TicketPlus, UserPlus, UserMinus, LayoutDashboard,
-  Settings, Plus, QrCode, CornerDownLeft, ArrowRight, Clock, AlertCircle,
+  Settings, Plus, QrCode, ClipboardCheck, BarChart3, Printer, FileText, CornerDownLeft, ArrowRight, Clock, AlertCircle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import useFocusTrap from '../../hooks/useFocusTrap';
@@ -36,6 +36,11 @@ const COMMAND_ICONS = {
   settings: Settings,
   plus: Plus,
   scanner: QrCode,
+  audits: ClipboardCheck,
+  progress: BarChart3,
+  labels: Printer,
+  reports: FileText,
+  profile: User,
 };
 
 // Status chip tone: the same as each record's badge elsewhere.
@@ -164,7 +169,7 @@ export default function CommandPalette({ onClose }) {
   let optionIndex = -1;
 
   return createPortal(
-    <div className="fixed inset-0 z-[60] flex sm:items-start sm:justify-center sm:p-6 sm:pt-[12vh]">
+    <div className="fixed inset-0 h-dvh z-[60] flex sm:items-start sm:justify-center sm:p-6 sm:pt-[12dvh]">
       <div aria-hidden="true" onClick={onClose} className="hidden sm:block fixed inset-0 bg-base/75 backdrop-blur-sm animate-fadeIn" />
 
       <div
@@ -173,7 +178,7 @@ export default function CommandPalette({ onClose }) {
         aria-modal="true"
         aria-labelledby={titleId}
         data-command-palette=""
-        className="relative z-10 flex flex-col w-full h-full sm:h-auto sm:max-h-[min(36rem,76vh)] sm:max-w-2xl bg-surface sm:border sm:border-border sm:rounded-2xl shadow-2xl overflow-hidden animate-scaleUp pt-[env(safe-area-inset-top)]"
+        className="relative z-10 flex flex-col w-full h-full sm:h-auto sm:max-h-[min(36rem,76dvh)] sm:max-w-2xl bg-surface sm:border sm:border-border sm:rounded-2xl shadow-2xl overflow-hidden animate-scaleUp pt-[env(safe-area-inset-top)]"
       >
         <h2 id={titleId} className="sr-only">Search AssetTrack</h2>
 

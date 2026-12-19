@@ -5,7 +5,11 @@ import { getInitials } from '../../utils/initials';
 import { roleLabel } from '../../utils/roleLabel';
 import Card, { CardHeader } from '../ui/Card';
 import Pill from '../ui/Pill';
+import Button from '../ui/Button';
+import Modal from '../ui/Modal';
 import { Select } from '../ui/Field';
+import { useAuth } from '../../context/AuthContext';
+import { isDirectorEmployee } from '../../utils/offboarding';
 
 // Role chip colours (red is kept for things that need action now).
 const ROLE_TONES = {
@@ -17,103 +21,104 @@ const ROLE_TONES = {
 
 export default function RoleManagementPanel({ employees = [], onRoleChange }) {
   const loginUsers = employees.filter(emp => emp.hasLogin && !emp.deletedAt);
-  const [savingId, setSavingId] = useState(null);
-  const [roles, setRoles] = useState([
-    { id: 1, name: 'Director' },
-    { id: 2, name: 'Admin' },
-    { id: 3, name: 'HR' },
-    { id: 4, name: 'Employee' }
-  ]);
+  const [roles, setRoles] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const [proposal, setProposal] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [query, setQuery] = useState('');
+  const { user, hasPermission } = useAuth();
+  // The server refuses the same: only a Director changes a Director, and
+  // nobody hands out a Director role or permissions they don't hold
+  // (the default Employee role is always allowed).
+  const actorIsDirector = Boolean(user?.isDirector || user?.role === 'director');
+  const mayAssign = role => actorIsDirector || (role.isSystem && role.name.toLowerCase() === 'employee')
+    || (!role.isDirector && (role.permissions || []).every(perm => hasPermission(perm.key)));
+  const visible = loginUsers.filter(emp =>
+    [emp.name, emp.email, emp.department, emp.customRoleName || roleLabel(emp)]
+      .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
 
   useEffect(() => {
-    api.get('/roles')
-      .then(res => {
-        if (Array.isArray(res.data?.data)) {
-          setRoles(res.data.data);
-        }
+    const controller = new AbortController();
+    api.get('/roles', { signal: controller.signal })
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setRoles(Array.isArray(data?.data) ? data.data : []);
       })
-      .catch((err) => {
-        console.error('[RoleManagementPanel] Failed to fetch roles from /api/roles:', err.message);
-      });
-  }, []);
+      .catch(() => { if (!controller.signal.aborted) setRoles([]); });
+    return () => controller.abort();
+  }, [attempt]);
 
-  const handleRoleChange = async (emp, targetRole) => {
-    if (emp.role === targetRole || String(emp.roleId) === String(targetRole)) return;
-    setSavingId(emp.id);
+  const cancel = () => { if (!saving) setProposal(null); };
+  const apply = async () => {
+    if (!proposal || saving) return;
+    setSaving(true);
     try {
-      await onRoleChange(emp.id, targetRole);
-    } catch {
-      // The employees hook already showed the error toast.
+      if (await onRoleChange(proposal.employee.id, String(proposal.role.id))) setProposal(null);
     } finally {
-      setSavingId(null);
+      setSaving(false);
     }
   };
 
   return (
     <Card>
-      <CardHeader
-        icon={ShieldCheck}
-        title="User Role Management"
-        actions={<Pill size="md">{loginUsers.length} active accounts</Pill>}
-      />
-
-      {/* Table */}
-      <div className="overflow-x-auto">
-        {loginUsers.length === 0 ? (
-          <div className="py-12 text-center text-sm text-secondary">
-            No employees have login accounts yet.
+      <CardHeader icon={ShieldCheck} title="Role management"
+        actions={<Pill size="md">{loginUsers.length} active accounts</Pill>} />
+      <div className="p-4 sm:px-5 space-y-3">
+        <input type="search" aria-label="Search accounts" placeholder="Search accounts or roles"
+          value={query} onChange={e => setQuery(e.target.value)}
+          className="w-full max-w-md rounded-xl border border-border bg-base px-3 py-2 text-primary" />
+        {roles?.length === 0 && (
+          <div role="alert" className="flex items-center justify-between gap-3 text-sm text-danger">
+            Roles unavailable. Changes are paused.
+            <Button size="sm" variant="secondary" onClick={() => { setRoles(null); setAttempt(n => n + 1); }}>Retry</Button>
           </div>
-        ) : (
-          <table aria-label="Employee roles" className="w-full text-sm">
-            <thead className="bg-base/40 border-b border-border text-xs text-secondary uppercase tracking-wider">
-              <tr>
-                <th scope="col" className="px-5 py-3 text-left font-medium">Employee</th>
-                <th scope="col" className="px-5 py-3 text-left font-medium">Email</th>
-                <th scope="col" className="px-5 py-3 text-left font-medium">Department</th>
-                <th scope="col" className="px-5 py-3 text-left font-medium">Current Role</th>
-                <th scope="col" className="px-5 py-3 text-left font-medium">Change Role</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {loginUsers.map(emp => (
-                <tr key={emp.id} className="hover:bg-raised/20 transition-colors group">
-                  <td className="px-5 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-xl bg-raised/80 border border-border/60 flex items-center justify-center text-xs font-bold text-primary uppercase shrink-0">
-                        {getInitials(emp.name)}
-                      </div>
-                      <span className="font-medium text-primary truncate max-w-[140px]">{emp.name}</span>
-                    </div>
-                  </td>
-                  <td className="px-5 py-3 text-secondary text-xs font-mono truncate max-w-[180px]">{emp.email}</td>
-                  <td className="px-5 py-3 text-secondary">{emp.department || '—'}</td>
-                  <td className="px-5 py-3">
-                    <Pill tone={ROLE_TONES[emp.role] || 'neutral'} icon={Key} className="capitalize">
-                      {emp.customRoleName || roleLabel(emp)}
-                    </Pill>
-                  </td>
-                  <td className="px-5 py-3">
-                    {savingId === emp.id ? (
-                      <div className="w-5 h-5 border-2 border-accent border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <Select
-                        value={emp.roleId || emp.role}
-                        onChange={(e) => handleRoleChange(emp, e.target.value)}
-                      >
-                        {roles.map(r => (
-                          <option key={r.id || r.name} value={r.id || r.name.toLowerCase()}>
-                            {r.name}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         )}
+        {!roles && <p role="status" className="text-sm text-secondary">Loading roles…</p>}
+        {!visible.length && <p role="status" className="text-sm text-secondary">
+          {loginUsers.length ? 'No accounts match your search.' : 'No employees have login accounts yet.'}
+        </p>}
       </div>
+      <ul aria-label="Employee roles" className="divide-y divide-border @container">
+        {visible.map(emp => {
+          const current = emp.customRoleName || roleLabel(emp);
+          const original = roles?.find(r => emp.roleId != null
+            ? String(r.id) === String(emp.roleId) : r.name.toLowerCase() === emp.role);
+          return (
+            <li key={emp.id} className="grid items-center gap-3 p-4 @2xl:grid-cols-[1fr_auto_13rem] hover:bg-raised/40 transition-colors">
+              <div className="flex gap-3 items-center min-w-0">
+                <span aria-hidden="true" className="size-9 shrink-0 grid place-items-center rounded-xl bg-accent/10 text-accent font-semibold text-xs">{getInitials(emp.name)}</span>
+                <div className="min-w-0 wrap-anywhere">
+                  <p className="font-semibold text-sm">{emp.name}</p>
+                  <p className="text-xs text-secondary">{[emp.email, emp.department].filter(Boolean).join(' · ')}</p>
+                </div>
+              </div>
+              <Pill tone={ROLE_TONES[emp.role] || 'neutral'} icon={Key} className="justify-self-start">{current}</Pill>
+              <Select aria-label={`Change role for ${emp.name} (${emp.email})`}
+                disabled={!roles?.length || saving || (!actorIsDirector && isDirectorEmployee(emp))}
+                title={!actorIsDirector && isDirectorEmployee(emp) ? 'Only a Director can change a Director' : undefined}
+                value={original?.id ?? ''}
+                onChange={event => {
+                  const role = roles.find(r => String(r.id) === event.target.value);
+                  if (role && role !== original) setProposal({ employee: emp, current, role });
+                }}>
+                {!original && <option value="" disabled>{current}</option>}
+                {roles?.filter(role => role === original || mayAssign(role))
+                  .map(role => <option key={role.id} value={role.id} disabled={role === original && !mayAssign(role)}>{role.name}</option>)}
+              </Select>
+            </li>
+          );
+        })}
+      </ul>
+      <Modal isOpen={!!proposal} onClose={cancel} title="Review role change" fitViewport
+        footer={<>
+          <Button variant="secondary" disabled={saving} onClick={cancel}>Cancel</Button>
+          <Button loading={saving} onClick={apply}>Apply role change</Button>
+        </>}>
+        {proposal && <div className="space-y-3 wrap-anywhere text-sm">
+          <p className="font-semibold">{proposal.employee.name} · {proposal.employee.email}</p>
+          <p>Change access from <strong>{proposal.current}</strong> to <strong>{proposal.role.name}</strong>?</p>
+          <p className="text-secondary">{proposal.role.description || 'The new role determines which records and actions this account can access.'}</p>
+        </div>}
+      </Modal>
     </Card>
   );
 }

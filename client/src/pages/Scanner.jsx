@@ -13,7 +13,7 @@ import Button from '../components/ui/Button';
 import { Input } from '../components/ui/Field';
 import PageHeader from '../components/ui/PageHeader';
 import { addRecentScan, loadRecentScans, saveRecentScans } from '../utils/recentScans';
-import { RefreshCw, Camera, Search } from 'lucide-react';
+import { ScanLine, Search } from 'lucide-react';
 
 export default function Scanner() {
   const { hasPermission } = useAuth();
@@ -71,7 +71,7 @@ export default function Scanner() {
 
   const {
     videoRef,
-    cameraAvailable,
+    requesting, cameraError, cameraAvailable,
     isScanning,
     startScanner,
     stopScanner,
@@ -142,75 +142,44 @@ export default function Scanner() {
   const resetScan = useCallback(() => {
     setScanResult(null);
     setScanError(null);
+    setManualSerial('');
     resetScannerState();
   }, [resetScannerState]);
 
   return (
-    <div className="space-y-8 max-w-5xl mx-auto pb-12">
-      {/* Page Header */}
-      <PageHeader
-        className="border-b border-border pb-5"
-        title="Barcode & Serial Scanner"
-        subtitle="Decode QR tags or 1D barcodes with your camera, or type an Asset ID or serial number to look up an asset."
-        actions={<>
-          {isScanning && cameraAvailable ? (
-            <Button variant="secondary" size="sm" onClick={stopScanner}>
-              <span>Pause camera</span>
-            </Button>
-          ) : (
-            <Button size="sm" onClick={startScanner}>
-              <Camera className="w-3.5 h-3.5" />
-              <span>Start camera</span>
-            </Button>
-          )}
-
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={resetScan}
-            disabled={!scanResult && !scanError}
-            title="Clear the current scan result"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-accent' : ''}`} />
-            <span>Clear</span>
-          </Button>
-        </>}
-      />
-
-      {/* Main Scanner Area: Video Viewfinder or Simulated Laser */}
-      <div className="space-y-6">
-        {cameraAvailable && isScanning ? (
-          <WebcamFeed
-            videoRef={videoRef}
-            onStop={stopScanner}
-          />
-        ) : (
-          <LaserViewfinder
-            onRetryCamera={startScanner}
-          />
-        )}
-
-        {/* Manual serial entry — runs the same lookup as a camera decode */}
-        <form onSubmit={handleManualLookup} className="w-full max-w-xl mx-auto flex items-center gap-2">
-          <label htmlFor="manual-serial" className="sr-only">Asset ID or serial number</label>
-          <Input
-            id="manual-serial"
-            type="text"
-            value={manualSerial}
-            onChange={(e) => setManualSerial(e.target.value)}
-            placeholder="Enter Asset ID or serial number…"
-            autoComplete="off"
-            className="flex-1 min-w-0 font-mono placeholder:font-sans"
-          />
-          <Button type="submit" disabled={!manualSerial.trim() || loading}>
-            <Search className="w-4 h-4" />
-            <span>Look up</span>
-          </Button>
-        </form>
-
+    <div className="space-y-5 max-w-5xl mx-auto">
+      <PageHeader icon={ScanLine} title="Barcode & Serial Scanner"
+        subtitle="Find equipment by scanning its label or entering the code below." />
+      <div className="@container">
+        <div className="grid gap-5 @3xl:grid-cols-2 items-start">
+          <div className="space-y-4 min-w-0">
+            {cameraAvailable && isScanning ? (
+              <WebcamFeed videoRef={videoRef} onStop={stopScanner} paused={scanPaused} />
+            ) : (
+              <LaserViewfinder requesting={requesting} error={cameraError} onCancel={stopScanner} onRetryCamera={startScanner} />
+            )}
+            <form onSubmit={handleManualLookup} className="rounded-2xl border border-border bg-surface shadow-xs p-4">
+              <label htmlFor="manual-serial" className="block mb-2 text-sm font-semibold">Asset ID or serial number</label>
+              <div className="flex gap-2 flex-wrap">
+                <Input id="manual-serial" type="text" autoCapitalize="none" spellCheck={false}
+                  value={manualSerial} onChange={e => setManualSerial(e.target.value)}
+                  placeholder="Enter code" autoComplete="off" className="flex-1 basis-32 min-w-0 font-mono text-[length:1rem]!" />
+                <Button type="submit" disabled={!manualSerial.trim() || loading}>
+                  <Search className="size-4" />Look up
+                </Button>
+              </div>
+            </form>
+          </div>
+          <div className="space-y-4 min-w-0">
+            {!loading && !scanError && !scanResult && !recentScans.length && (
+              <div className="hidden @3xl:block p-6 bg-surface border border-border rounded-2xl">
+                <h2 className="font-semibold">Asset details</h2>
+                <p className="text-sm text-secondary mt-2">A match will show the device, location and assignment here. Recent matches stay available during this session.</p>
+              </div>
+            )}
         {/* Loading Indicator when resolving decoded serial against backend */}
         {loading && (
-          <div className="w-full max-w-xl mx-auto bg-surface/80 rounded-xl border border-border p-6 animate-pulse space-y-4 text-center">
+          <div role="status" className="w-full max-w-xl mx-auto bg-surface/80 rounded-xl border border-border p-6 animate-pulse space-y-4 text-center">
             <div className="w-8 h-8 rounded-full border-2 border-accent border-t-transparent animate-spin mx-auto" />
             <p className="text-xs font-mono text-accent">Looking up asset…</p>
           </div>
@@ -235,6 +204,8 @@ export default function Scanner() {
           onClear={() => setRecentScans([])}
           disabled={loading}
         />
+          </div>
+        </div>
       </div>
 
       {scanResult && canAssignAssets && (
@@ -246,7 +217,7 @@ export default function Scanner() {
             asset={scanResult}
           />
 
-          <Modal
+          <Modal fitViewport
             isOpen={isReturnOpen}
             onClose={() => !actionBusy && setIsReturnOpen(false)}
             title={isClientAsset ? 'Confirm Return to Client' : 'Confirm Return to Stock'}

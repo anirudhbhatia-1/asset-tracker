@@ -465,7 +465,7 @@ export default function StockDetailsModal({ isOpen, itemId, onClose, actions }) 
             {history.length === 0 ? (
               <p className="text-sm text-secondary">No changes recorded yet.</p>
             ) : (
-              <ol className="space-y-3 max-h-72 overflow-y-auto pr-1">
+              <ol className="space-y-3">
                 {history.map((event) => {
                   const note = stockEventNote(event);
                   return (

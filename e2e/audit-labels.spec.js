@@ -30,7 +30,8 @@ async function start(page, { audit, labels = [], permissions = ['asset_audits:re
       state.labels = state.labels.map(item => (ids.has(item.id) ? { ...item, printedAt: '2026-12-10T10:00:00Z' } : item));
       return route.fulfill({ json: { data: ids.size } });
     }
-    const data = path.endsWith('/auth/me') ? user : path.endsWith('/asset-audits/labels') ? state.labels
+    const data = path.endsWith('/overview') ? { counts: {total:0,verified:0,damaged:0,missing:0,pending:0}, employees: [], employeeCount:0, employeesCompleted:0, completion:0 }
+      : path.endsWith('/auth/me') ? user : path.endsWith('/asset-audits/labels') ? state.labels
       : path.endsWith('/asset-audits/7') ? state.audit : [];
     return route.fulfill({ json: { data } });
   });
@@ -55,7 +56,7 @@ test.describe('printing for several employees', () => {
     await page.getByRole('tab', { name: 'Print labels' }).click();
     const print = page.getByRole('button', { name: 'Print Selected QR Labels' });
     await expect(print).toBeDisabled();
-    await page.getByRole('button', { name: 'Select all', exact: true }).click();
+    await page.getByRole('button', { name: 'Select visible verified', exact: true }).click();
     await expect(page.getByText('2 employees · 3 QR labels')).toBeVisible();
 
     // A damaged asset is off by default and can be added by hand.
@@ -87,11 +88,11 @@ test.describe('printing for several employees', () => {
     await page.getByRole('button', { name: 'Mark printed' }).click();
     await expect(page.getByText('2 verified · 2 printed')).toBeVisible();
     expect(state.saved).toEqual([{ id: 1, assetId: 101, serialNumber: 'SN-1' }, { id: 2, assetId: 102, serialNumber: 'SN-2' }]);
-    // Select all now leaves the printed ones out, unless asked to include them.
-    await page.getByRole('button', { name: 'Select all', exact: true }).click();
+    // The failed label stays selected for retry and the two successes are excluded.
+    await expect(page.getByRole('button', { name: 'Select visible verified' })).toBeDisabled();
     await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
     await page.getByLabel('Include already printed').check();
-    await page.getByRole('button', { name: 'Select all', exact: true }).click();
+    await page.getByRole('button', { name: 'Select visible verified', exact: true }).click();
     await expect(page.getByText('2 employees · 4 QR labels')).toBeVisible();
     await page.getByLabel('Include already printed').uncheck();
     await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
@@ -103,7 +104,7 @@ test.describe('printing for several employees', () => {
       row(3, { ...rahul, status: 'in_progress', result: 'pending' }), row(4, { ...rahul, status: 'in_progress', result: 'damaged' }),
     ] });
     await page.goto('/audits?view=labels');
-    await page.getByRole('button', { name: 'Select all', exact: true }).click();
+    await page.getByRole('button', { name: 'Select visible verified', exact: true }).click();
     await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
     await page.getByText('Rahul Sharma', { exact: true }).click();
     const box = page.getByLabel(/Select Rahul Sharma/);
@@ -124,8 +125,8 @@ test.describe('printing for several employees', () => {
   test('deselects all, searches, and refuses a batch that changed meanwhile', async ({ page }) => {
     const state = await start(page, { labels: [row(1), row(4, rahul)] });
     await page.goto('/audits?view=labels');
-    await page.getByRole('button', { name: 'Select all', exact: true }).click();
-    await page.getByRole('button', { name: 'Deselect all' }).click();
+    await page.getByRole('button', { name: 'Select visible verified', exact: true }).click();
+    await page.getByRole('button', { name: 'Clear entire batch' }).click();
     await expect(page.getByText('0 employees · 0 QR labels')).toBeVisible();
     await page.getByRole('searchbox', { name: 'Find employees for labels' }).fill('rahul');
     await page.getByLabel(/Select Rahul Sharma/).check();
@@ -147,11 +148,11 @@ test('a big batch prints on exact A4 pages with no blanks, in either orientation
   }));
   await start(page, { labels });
   await page.goto('/audits?view=labels');
-  await page.getByRole('button', { name: 'Select all', exact: true }).click();
+  await page.getByRole('button', { name: 'Select visible verified', exact: true }).click();
   await page.getByRole('button', { name: 'Print Selected QR Labels' }).click();
 
   for (const [orientation, width, height] of [['Portrait', 210, 297], ['Landscape', 297, 210]]) {
-    await page.getByRole('tab', { name: orientation }).click();
+    await page.getByRole('radio', { name: orientation }).click();
     const sheet = await printSheet(page);
     const pages = await sheet.locator('.ls-page').count();
     expect(pages).toBeGreaterThan(1);
@@ -185,7 +186,7 @@ test('labels print at their category size and the codes decode to the serial num
     row(3, { categoryName: 'Adaptor', assetTag: 'TV-ACC-12345', serialNumber: '868618076361401 (IMEI) Slot 1', labelSettings: { qrMm: 10 } }),
   ] });
   await page.goto('/audits?view=labels');
-  await page.getByRole('button', { name: 'Select all', exact: true }).click();
+  await page.getByRole('button', { name: 'Select visible verified', exact: true }).click();
   await page.getByRole('button', { name: 'Print Selected QR Labels' }).click();
   const sheet = await printSheet(page);
   const sizes = await sheet.locator('.ls-label svg').evaluateAll(all => all.map(s => s.getBoundingClientRect().width));
@@ -231,7 +232,7 @@ test.describe('from one audit', () => {
 
   test('starts with verified assets, never offers missing ones, and keeps an unfinished finding', async ({ page }) => {
     await open(page, audit());
-    await page.getByPlaceholder(/Scan or type an Asset ID/).fill('tv-lap-0001');
+    await page.getByLabel('Find an item by Asset ID or serial number').fill('tv-lap-0001');
     await page.keyboard.press('Enter');
     await page.getByRole('textbox', { name: 'Remark', exact: true }).fill('Draft finding');
     await expect(page.getByRole('button', { name: 'QR label for Laptop 3 (TV-LAP-0003)' })).toHaveCount(0);
@@ -302,4 +303,16 @@ test('inventory prints a selection, with the employee heading optional', async (
   await expect(sheet.locator('.ls-heading')).toHaveCount(0);
   await expect(sheet.locator('.ls-cut')).toHaveCount(0);
   await expect(sheet.locator('.ls-name')).toHaveText('Laptop 1');
+});
+
+test('a batch survives section changes and drops only stale devices', async ({ page }) => {
+  const state = await start(page, { labels: [row(1), row(2, rahul)] });
+  await page.goto('/audits?view=labels');
+  await page.getByRole('button', { name: 'Select visible verified' }).click();
+  await page.getByRole('tab', { name: 'Progress' }).click();
+  state.labels[1].serialNumber = 'UPDATED';
+  await page.getByRole('tab', { name: 'Print labels' }).click();
+  await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
+  await expect(page.getByLabel(/Select Anirudh/)).toBeChecked();
+  await expect(page.getByLabel(/Select Rahul/)).not.toBeChecked();
 });

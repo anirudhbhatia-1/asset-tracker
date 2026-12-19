@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { getGoogleButtonWidth, getGoogleLoginError, isGoogleLoginConfigured } from '../utils/googleAuth';
 
 vi.mock('@react-oauth/google', () => ({
+  GoogleOAuthProvider: ({ children }) => children,
   GoogleLogin: () => <div>google-login-control</div>,
 }));
 

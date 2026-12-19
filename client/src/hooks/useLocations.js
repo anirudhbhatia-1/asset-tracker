@@ -22,11 +22,11 @@ const fetchLocationsList = async () => {
 };
 
 export default function useLocations(enabled = true) {
-  const { data, loading, refetch } = useQuery(LOCATIONS_KEY, fetchLocationsList, { enabled, staleTime: LOOKUP_STALE_TIME });
+  const { data, loading, error, refetch } = useQuery(LOCATIONS_KEY, fetchLocationsList, { enabled, staleTime: LOOKUP_STALE_TIME });
 
   return {
     locations: Array.isArray(data) ? data : EMPTY,
-    loading,
+    loading, error,
     refresh: refetch,
   };
 }

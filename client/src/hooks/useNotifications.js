@@ -26,37 +26,56 @@ const writeLastReadAt = (userId, value) => {
   }
 };
 
-export default function useNotifications() {
+export default function useNotifications(isOpen) {
   const { user } = useAuth();
   const userId = user?.id;
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [error, setError] = useState(false);
+  const pending = useRef(null);
+  const cancelPending = useCallback(() => pending.current?.abort(), []);
+  const openRef = useRef(isOpen);
+  useEffect(() => { openRef.current = isOpen; }, [isOpen]);
   const hasLoadedRef = useRef(false);
   const lastFetchAtRef = useRef(0);
 
   const fetchNotifications = useCallback(async () => {
+    cancelPending();
+    const controller = new AbortController();
+    pending.current = controller;
     lastFetchAtRef.current = Date.now();
     // Only the first load shows the skeleton; background polls swap the
     // list in place so an open panel doesn't flicker every 30 seconds.
     if (!hasLoadedRef.current) setLoading(true);
     try {
-      const res = await getNotifications();
-      const fetchedNotifications = res.data?.data || [];
+      const res = await getNotifications(controller.signal);
+      if (controller.signal.aborted) return;
+      const fetchedNotifications = res.data?.data;
+      if (!Array.isArray(fetchedNotifications)) throw new Error('Invalid notification response');
+      setError(false);
       setNotifications(fetchedNotifications);
       hasLoadedRef.current = true;
 
+      if (openRef.current && !document.hidden) {
+        const latest = Math.max(0, ...fetchedNotifications.map(n => Date.parse(n.createdAt) || 0));
+        if (latest > (Date.parse(readLastReadAt(userId)) || 0)) {
+          writeLastReadAt(userId, new Date(latest).toISOString());
+        }
+        setUnreadCount(0);
+        return;
+      }
       const lastRead = readLastReadAt(userId);
       const lastReadTime = lastRead ? new Date(lastRead).getTime() : 0;
 
       const unread = fetchedNotifications.filter(n => new Date(n.createdAt).getTime() > lastReadTime);
       setUnreadCount(unread.length);
-    } catch (err) {
-      console.error('Failed to fetch notifications:', err);
+    } catch {
+      if (!controller.signal.aborted) setError(true);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }, [userId]);
+  }, [userId, cancelPending]);
 
   // Poll while the tab is visible; pause when hidden and catch up as soon as
   // the user comes back (visibilitychange or window focus).
@@ -92,16 +111,12 @@ export default function useNotifications() {
     document.addEventListener('visibilitychange', handleVisible);
     window.addEventListener('focus', handleVisible);
     return () => {
+      cancelPending();
       stopPolling();
       document.removeEventListener('visibilitychange', handleVisible);
       window.removeEventListener('focus', handleVisible);
     };
-  }, [fetchNotifications]);
-
-  const markAsRead = useCallback(() => {
-    writeLastReadAt(userId, new Date().toISOString());
-    setUnreadCount(0);
-  }, [userId]);
+  }, [fetchNotifications, cancelPending]);
 
   return {
     notifications,
@@ -109,6 +124,6 @@ export default function useNotifications() {
     count: notifications.length,
     hasUnread: unreadCount > 0,
     refresh: fetchNotifications,
-    markAsRead,
+    error,
   };
 }

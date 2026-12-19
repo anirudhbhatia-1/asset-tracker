@@ -170,7 +170,8 @@ const Sidebar = ({ isOpen, onToggle, onSearch, moreOpen, showPanel }) => {
         <DesktopPanel items={visibleNavItems} isOpen={isOpen} onToggle={onToggle} onSearch={onSearch} />
         <nav aria-label="Main" className="flex md:hidden px-1 w-full items-center justify-around">
           {mobileNavItems.map(item => (
-            <NavLink key={item.path} to={item.path} end={item.path === '/'} aria-label={item.name}
+            <NavLink key={item.path} to={item.path} end={item.path === '/'}
+              aria-label={shortNames[item.name] ? `${shortNames[item.name]} · ${item.name}` : item.name}
               {...prefetchHandlers(item.path)}
               className={({ isActive }) =>
                 `flex flex-col items-center gap-1 min-w-0 w-full px-0.5 py-1 rounded-xl text-[11px] transition active:scale-[0.97]

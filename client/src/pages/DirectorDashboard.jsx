@@ -6,16 +6,15 @@ import ExecutiveOverview from '../components/dashboard/ExecutiveOverview';
 import HrDashboard from './HrDashboard';
 import EmployeeDashboard from './EmployeeDashboard';
 import AttentionPanel from '../components/dashboard/AttentionPanel';
-import SegmentedControl from '../components/ui/SegmentedControl';
+import SegmentedControl, { SegmentPanel } from '../components/ui/SegmentedControl';
 import PageHeader from '../components/ui/PageHeader';
-import Pill from '../components/ui/Pill';
 import { withSearchParam } from '../utils/searchParams';
 
 const TABS = [
-  { value: 'executive', label: 'Executive Overview', icon: Layers },
-  { value: 'admin', label: 'IT Admin View', icon: Package },
-  { value: 'hr', label: 'HR Partner View', icon: Users },
-  { value: 'employee', label: 'My Employee Self-Service', icon: Ticket },
+  { value: 'executive', label: 'Overview', icon: Layers },
+  { value: 'admin', label: 'IT admin', icon: Package },
+  { value: 'hr', label: 'HR', icon: Users },
+  { value: 'employee', label: 'My workspace', icon: Ticket },
 ];
 const DEFAULT_TAB = 'executive';
 
@@ -35,28 +34,24 @@ export default function DirectorDashboard() {
       <PageHeader
         className="pt-1"
         icon={ShieldCheck}
-        title="Executive Super-Dashboard"
-        subtitle="Monitor assets, service queues and new hires."
+        title="Dashboard"
         actions={(
           <Link
             to="/settings/roles"
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-accent hover:bg-accent/90 text-on-accent text-sm font-semibold rounded-xl transition shadow-md shadow-accent/20 shrink-0"
+            className="inline-flex items-center gap-2 px-3 py-2 border border-border bg-surface hover:bg-raised text-primary text-sm font-medium rounded-xl transition shadow-xs"
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>Role Matrix Builder</span>
+            <span>Manage roles</span>
             <ChevronRight className="w-4 h-4" />
           </Link>
         )}
-      >
-        <Pill tone="accent" size="md" className="mt-2 uppercase tracking-wider">System Director</Pill>
-      </PageHeader>
-
-      {/* Shown once for every tab (embedded dashboards leave theirs out). */}
-      <AttentionPanel />
+      />
 
       {/* Mode View Switcher Tabs (selected view is kept in the URL as ?tab=) */}
       <div className="flex min-w-0">
         <SegmentedControl
+          panelId="dashboard-view"
+          className="max-sm:grid! max-sm:grid-cols-2 max-sm:w-full"
           label="Director view modes"
           value={activeTab}
           onChange={setActiveTab}
@@ -65,12 +60,13 @@ export default function DirectorDashboard() {
       </div>
 
       {/* Tab Content — embedded dashboards hide their own title so this page has one header */}
-      <div className="mt-4" role="tabpanel" aria-label={TABS.find((t) => t.value === activeTab)?.label}>
+      <SegmentPanel id="dashboard-view" value={activeTab} className="space-y-5">
+        <AttentionPanel compact={activeTab !== 'executive'} />
         {activeTab === 'executive' && <ExecutiveOverview />}
         {activeTab === 'admin' && <Dashboard embedded />}
         {activeTab === 'hr' && <HrDashboard embedded />}
         {activeTab === 'employee' && <EmployeeDashboard embedded />}
-      </div>
+      </SegmentPanel>
     </div>
   );
 }

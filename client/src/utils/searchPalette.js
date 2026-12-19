@@ -154,6 +154,11 @@ export const COMMANDS = [
   { id: 'new-asset', label: 'New asset', href: '/inventory/new', icon: 'plus', permission: 'assets:create', keywords: 'add create register hardware' },
   { id: 'raise-ticket', label: 'Raise ticket', href: '/tickets?new=1', icon: 'ticketPlus', permission: ['tickets:read', 'tickets:create'], keywords: 'new support request issue help' },
   { id: 'go-scanner', label: 'Scanner', href: '/scanner', icon: 'scanner', permission: 'scanner:read', keywords: 'qr scan serial barcode' },
+  { id: 'go-audits', label: 'Go to Asset audits', href: '/audits', icon: 'audits', permission: 'asset_audits:read', keywords: 'devices verification' },
+  { id: 'go-progress', label: 'Audit progress', href: '/audits?view=progress', icon: 'progress', permission: 'asset_audits:read', keywords: 'coverage status' },
+  { id: 'go-labels', label: 'Print QR labels', href: '/audits?view=labels', icon: 'labels', permission: 'asset_audits:read', keywords: 'audit assets batch stickers tags codes printed' },
+  { id: 'go-reports', label: 'Audit reports', href: '/audits?view=reports', icon: 'reports', permission: 'asset_audits:read', keywords: 'export download' },
+  { id: 'go-profile', label: 'My profile', href: '/profile', icon: 'profile', keywords: 'account name' },
 ];
 
 const allowed = (command, can) => {

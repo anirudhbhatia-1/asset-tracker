@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Check } from 'lucide-react';
 import Badge from '../ui/Badge';
-import Modal from '../ui/Modal';
+import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
 import Field, { Input, Select, Textarea } from '../ui/Field';
 import { Label, LabelStyles } from '../labels/LabelPages';
@@ -28,31 +28,20 @@ const COLOR_OPTIONS = [
   { label: 'Violet', value: '#8b5cf6' }
 ];
 
-export default function CategoryBuilder({ isOpen, onClose, onSave, initialData }) {
-  const [formData, setFormData] = useState({
-    name: '',
-    description: '',
-    badgeChar: '',
-    color: '#6366f1',
-    ...labelFields(null),
-  });
+const categoryDraft = data => ({
+  name: data?.name || '',
+  description: data?.description || '',
+  badgeChar: data?.badgeChar || '',
+  color: data?.color || '#6366f1',
+  ...labelFields(data),
+});
 
+export default function CategoryBuilder({ isOpen, onClose, onSave, initialData }) {
+  const [formData, setFormData] = useState(() => categoryDraft(initialData));
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (isOpen) {
-      if (initialData) {
-        setFormData({
-          name: initialData.name || '',
-          description: initialData.description || '',
-          badgeChar: initialData.badgeChar || '',
-          color: initialData.color || '#6366f1',
-          ...labelFields(initialData),
-        });
-      } else {
-        setFormData({ name: '', description: '', badgeChar: '', color: '#6366f1', ...labelFields(null) });
-      }
-    }
+    if (isOpen) setFormData(categoryDraft(initialData));
   }, [isOpen, initialData]);
 
   const labelSettings = {
@@ -85,14 +74,16 @@ export default function CategoryBuilder({ isOpen, onClose, onSave, initialData }
   };
 
   return (
-    <Modal
+    <DraftModal
+      busy={isSubmitting}
+      dirty={JSON.stringify(formData) !== JSON.stringify(categoryDraft(initialData))}
       isOpen={isOpen}
       onClose={onClose}
       title={initialData ? 'Edit Category' : 'Create Category'}
       maxWidth="max-w-md"
-      footer={(
+      footer={requestClose => (
         <>
-          <Button variant="secondary" onClick={onClose} disabled={isSubmitting}>
+          <Button variant="secondary" onClick={requestClose} disabled={isSubmitting}>
             Cancel
           </Button>
           <Button onClick={handleSubmit} disabled={isSubmitting || Boolean(invalid)}>
@@ -210,6 +201,6 @@ export default function CategoryBuilder({ isOpen, onClose, onSave, initialData }
           </div>
         </div>
       </form>
-    </Modal>
+    </DraftModal>
   );
 }

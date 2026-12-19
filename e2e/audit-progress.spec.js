@@ -74,7 +74,7 @@ test('on a phone the print button stays clear of the navigation bar', async ({ p
     await expect(page.getByRole('tab', { selected: true }).first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   }
-  await page.getByRole('button', { name: 'Select all', exact: true }).click();
+  await page.getByRole('button', { name: 'Select visible verified', exact: true }).click();
   const button = page.getByRole('button', { name: 'Print Selected QR Labels' });
   // Reachable where it sits, without scrolling to the end of the list.
   expect(await button.evaluate(el => {

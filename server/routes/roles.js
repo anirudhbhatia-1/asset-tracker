@@ -51,20 +51,21 @@ const getRoleManagementProblem = async (actingUser, { role = null, permissionKey
 // GET /api/roles — list all roles with permissions catalog
 router.get('/', requirePermission('roles:read'), async (req, res, next) => {
   try {
+    // Permissions and users are counted separately: joined together, every
+    // permission would repeat once per user holding the role.
     const rolesRes = await pool.query(`
       SELECT r.*,
-             COALESCE(
-               JSON_AGG(
-                 JSON_BUILD_OBJECT('id', p.id, 'key', p.key, 'module', p.module, 'description', p.description)
-               ) FILTER (WHERE p.id IS NOT NULL),
-               '[]'::json
-             ) as permissions,
-             COUNT(DISTINCT e.id) as active_user_count
+             COALESCE((
+               SELECT JSON_AGG(
+                        JSON_BUILD_OBJECT('id', p.id, 'key', p.key, 'module', p.module, 'description', p.description)
+                        ORDER BY p.module, p.key)
+               FROM role_permissions rp
+               JOIN permissions p ON rp.permission_id = p.id
+               WHERE rp.role_id = r.id
+             ), '[]'::json) as permissions,
+             (SELECT COUNT(*) FROM employees e
+              WHERE (e.role_id = r.id OR e.role = LOWER(r.name)) AND e.deleted_at IS NULL) as active_user_count
       FROM roles r
-      LEFT JOIN role_permissions rp ON r.id = rp.role_id
-      LEFT JOIN permissions p ON rp.permission_id = p.id
-      LEFT JOIN employees e ON (e.role_id = r.id OR e.role = LOWER(r.name)) AND e.deleted_at IS NULL
-      GROUP BY r.id
       ORDER BY r.is_director DESC, r.is_system DESC, r.name ASC
     `);
 

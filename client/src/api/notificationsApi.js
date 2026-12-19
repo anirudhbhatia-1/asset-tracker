@@ -1,2 +1,2 @@
 import api from './axiosInstance';
-export const getNotifications = () => api.get('/notifications');
+export const getNotifications = (signal) => api.get('/notifications', { signal });

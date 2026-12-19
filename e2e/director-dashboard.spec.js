@@ -9,22 +9,21 @@ test.describe('Director Dashboard flow', () => {
     await expect(page).toHaveURL('/');
   });
 
-  test('should display Executive Super-Dashboard for System Director with view mode tabs', async ({ page }) => {
-    // Verify Executive Super-Dashboard title
-    await expect(page.getByText('Executive Super-Dashboard')).toBeVisible();
-    await expect(page.getByText('System Director')).toBeVisible();
+  test('should display Dashboard for System Director with view mode tabs', async ({ page }) => {
+    // Verify Dashboard title
+    await expect(page.getByRole('heading', {level:1, name:'Dashboard'})).toBeVisible();
 
     // Verify view mode tabs
-    await expect(page.getByRole('tab', { name: 'Executive Overview' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'IT Admin View' })).toBeVisible();
-    await expect(page.getByRole('tab', { name: 'HR Partner View' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Overview' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'IT admin' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'HR' })).toBeVisible();
 
-    // Click HR Partner View tab
-    await page.getByRole('tab', { name: 'HR Partner View' }).click();
+    // Click HR tab
+    await page.getByRole('tab', { name: 'HR' }).click();
     await expect(page.getByText('Pending Onboardings')).toBeVisible();
 
-    // Click Role Matrix Builder link
-    await page.getByRole('link', { name: 'Role Matrix Builder' }).click();
+    // Click Manage roles link
+    await page.getByRole('link', { name: 'Manage roles' }).click();
     await expect(page).toHaveURL(/\/settings\/roles/);
   });
 });

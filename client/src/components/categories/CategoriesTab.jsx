@@ -5,11 +5,13 @@ import { getCategories, createCategory, updateCategory, deleteCategoryApi } from
 import CategoryCard from './CategoryCard';
 import CategoryBuilder from './CategoryBuilder';
 import EmptyState from '../ui/EmptyState';
+import SettingsList from '../settings/SettingsList';
 import Button from '../ui/Button';
 import { useAuth } from '../../context/AuthContext';
 
 export default function CategoriesTab() {
   const [categories, setCategories] = useState([]);
+  const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [isBuilderOpen, setIsBuilderOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
@@ -19,10 +21,11 @@ export default function CategoriesTab() {
   const fetchCategories = async () => {
     try {
       setLoading(true);
+      setFailed(false);
       const res = await getCategories();
       setCategories(res.data.data);
     } catch {
-      toast.error('Failed to fetch categories');
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -79,7 +82,7 @@ export default function CategoriesTab() {
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-lg font-bold text-primary flex items-center gap-2">
             <Tags className="w-5 h-5 text-accent" />
@@ -92,40 +95,45 @@ export default function CategoriesTab() {
         {canManageCategories && (
           <Button onClick={() => handleOpenBuilder()}>
             <Plus className="w-4 h-4" />
-            <span className="hidden sm:inline">Add Category</span>
+            <span>Add Category</span>
           </Button>
         )}
       </div>
 
-      {loading ? (
+      {loading && categories.length === 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
           {[1, 2, 3, 4].map(i => (
             <div key={i} className="h-48 bg-surface/50 rounded-xl animate-pulse border border-border/50" />
           ))}
         </div>
-      ) : categories.length === 0 ? (
+      ) : !failed && categories.length === 0 ? (
         <EmptyState
           icon={Tags}
           title="No Categories Found"
-          description="Get started by creating your first category."
+          description={canManageCategories ? 'Create your first category to organize assets.' : 'No categories have been created yet.'}
           actionText={canManageCategories ? "Create Category" : undefined}
           onAction={canManageCategories ? () => handleOpenBuilder() : undefined}
         />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-          {categories.map(category => (
-            <CategoryCard 
-              key={category.id} 
-              category={category} 
-              onEdit={handleOpenBuilder}
-              onDelete={handleDeleteCategory}
-              canManage={canManageCategories}
-            />
-          ))}
-        </div>
+        <SettingsList items={categories} label="categories" failed={failed} retry={fetchCategories}
+          searchText={item => [item.name, item.description].join(' ')}>
+          {results => (
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-4 wrap-anywhere">
+              {results.map(category => (
+                <CategoryCard
+                  key={category.id}
+                  category={category}
+                  onEdit={handleOpenBuilder}
+                  onDelete={handleDeleteCategory}
+                  canManage={canManageCategories}
+                />
+              ))}
+            </div>
+          )}
+        </SettingsList>
       )}
 
-      <CategoryBuilder 
+      <CategoryBuilder
         isOpen={isBuilderOpen}
         onClose={handleCloseBuilder}
         onSave={handleSaveCategory}

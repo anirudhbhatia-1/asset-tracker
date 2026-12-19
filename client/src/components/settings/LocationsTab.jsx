@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { Plus, Edit2, MapPin, Trash2 } from 'lucide-react';
+import { parseLocationAddresses } from '../../utils/locationAddresses';
 import useLocations from '../../hooks/useLocations';
 import { useAuth } from '../../context/AuthContext';
+import SettingsList from './SettingsList';
 import Button from '../ui/Button';
 import Modal from '../ui/Modal';
 import Field, { Input, Textarea } from '../ui/Field';
@@ -9,7 +11,7 @@ import { createLocation, updateLocationAddresses } from '../../api/locationsApi'
 import toast from 'react-hot-toast';
 
 export default function LocationsTab() {
-  const { locations, loading, refresh } = useLocations();
+  const { locations, loading, error: failed, refresh } = useLocations();
   const { hasPermission } = useAuth();
   const canManageLocations = hasPermission('locations:manage');
   const canEditLocations = canManageLocations;
@@ -24,7 +26,7 @@ export default function LocationsTab() {
   const handleAddLocation = async (e) => {
     e.preventDefault();
     if (!newLocationName.trim()) return;
-    
+
     setSubmitting(true);
     try {
       await createLocation({ name: newLocationName.trim() });
@@ -42,7 +44,7 @@ export default function LocationsTab() {
   const handleSaveAddresses = async (e) => {
     e.preventDefault();
     if (!editingLocation) return;
-    
+
     setSubmitting(true);
     try {
       // Filter out empty strings
@@ -62,7 +64,7 @@ export default function LocationsTab() {
   const openEditModal = (loc) => {
     setEditingLocation(loc);
     // Ensure we have an array
-    const addrs = Array.isArray(loc.addresses) ? loc.addresses : (loc.addresses ? JSON.parse(loc.addresses) : []);
+    const addrs = parseLocationAddresses(loc);
     setEditAddresses(addrs.length > 0 ? addrs : ['']);
     setIsEditOpen(true);
   };
@@ -89,7 +91,7 @@ export default function LocationsTab() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center bg-surface border border-border p-5 rounded-xl">
+      <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
           <h3 className="text-lg font-bold text-primary flex items-center gap-2">
             <MapPin className="w-5 h-5 text-accent" />
@@ -107,46 +109,51 @@ export default function LocationsTab() {
         )}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {locations.map((loc) => {
-          const addrs = Array.isArray(loc.addresses) ? loc.addresses : (loc.addresses ? JSON.parse(loc.addresses) : []);
-          return (
-            <div key={loc.id} className="bg-surface border border-border/80 p-5 rounded-xl flex flex-col justify-between">
-              <div>
-                <h4 className="font-semibold text-primary">{loc.name}</h4>
-                <div className="mt-3 space-y-2">
-                  {addrs.length > 0 ? (
-                    addrs.map((addr, idx) => (
-                      <div key={idx} className="text-xs text-secondary flex items-start gap-2 bg-base p-2 rounded-lg border border-border/50">
-                        <MapPin className="w-3 h-3 mt-0.5 shrink-0" />
-                        <span className="whitespace-pre-wrap">{addr}</span>
-                      </div>
-                    ))
-                  ) : (
-                    <span className="text-xs italic opacity-50">No addresses set</span>
+      <SettingsList items={locations} label="locations" failed={failed} retry={refresh}
+        searchText={item => [item.name, ...parseLocationAddresses(item)].join(' ')}>
+        {results => (
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-4 wrap-anywhere">
+            {results.map((loc) => {
+              const addrs = parseLocationAddresses(loc);
+              return (
+                <div key={loc.id} className="bg-surface border border-border/80 p-5 rounded-xl flex flex-col justify-between">
+                  <div>
+                    <h4 className="font-semibold text-primary">{loc.name}</h4>
+                    <div className="mt-3 space-y-2">
+                      {addrs.length > 0 ? (
+                        addrs.map((addr, idx) => (
+                          <div key={idx} className="text-xs text-secondary flex items-start gap-2 bg-base p-2 rounded-lg border border-border/50">
+                            <MapPin className="w-3 h-3 mt-0.5 shrink-0" />
+                            <span className="whitespace-pre-wrap">{addr}</span>
+                          </div>
+                        ))
+                      ) : (
+                        <span className="text-sm text-secondary">No addresses set</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {canEditLocations && (
+                    <div className="mt-4 pt-4 border-t border-border/60 flex justify-end">
+                      <Button
+                        aria-label={`Manage addresses for ${loc.name}`} onClick={() => openEditModal(loc)}
+                        variant="secondary"
+                        size="sm"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        Manage Addresses
+                      </Button>
+                    </div>
                   )}
                 </div>
-              </div>
-              
-              {canEditLocations && (
-                <div className="mt-4 pt-4 border-t border-border/60 flex justify-end">
-                  <Button
-                    onClick={() => openEditModal(loc)}
-                    variant="secondary"
-                    size="sm"
-                  >
-                    <Edit2 className="w-3.5 h-3.5" />
-                    Manage Addresses
-                  </Button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+              );
+            })}
+          </div>
+        )}
+      </SettingsList>
 
       {/* Add Location Modal */}
-      <Modal
+      <Modal fitViewport
         isOpen={isAddOpen}
         onClose={() => setIsAddOpen(false)}
         title="Add Office Location"
@@ -170,7 +177,7 @@ export default function LocationsTab() {
       </Modal>
 
       {/* Edit Address Modal */}
-      <Modal
+      <Modal fitViewport
         isOpen={isEditOpen}
         onClose={() => setIsEditOpen(false)}
         title="Manage Location Addresses"
@@ -191,7 +198,7 @@ export default function LocationsTab() {
                 <Plus className="w-3 h-3" /> Add Another
               </Button>
             </div>
-            
+
             <div className="space-y-3 max-h-[50vh] overflow-y-auto pr-1">
               {editAddresses.length === 0 && (
                 <div className="text-center text-secondary text-sm py-4 italic">No addresses added yet.</div>

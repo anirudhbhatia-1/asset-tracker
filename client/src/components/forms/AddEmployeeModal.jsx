@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import Modal from '../ui/Modal';
+import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
 import Field, { Input, Select } from '../ui/Field';
 import { UserPlus } from 'lucide-react';
@@ -88,16 +88,18 @@ export default function AddEmployeeModal({ isOpen, onClose, onAdd, departments =
   };
 
   return (
-    <Modal
+    <DraftModal
+      busy={submitting}
+      dirty={!temporaryPassword && (name || email || department || location || address || workMode !== DEFAULT_WORK_MODE || grantAccess)}
       isOpen={isOpen}
       onClose={onClose}
       title="Add New Employee"
       maxWidth="max-w-md"
-      footer={temporaryPassword ? (
-        <Button variant="primary" onClick={onClose}>Done</Button>
+      footer={requestClose => temporaryPassword ? (
+        <Button variant="primary" onClick={requestClose}>Done</Button>
       ) : (
         <>
-          <Button variant="ghost" onClick={onClose} disabled={submitting}>
+          <Button variant="ghost" onClick={requestClose} disabled={submitting}>
             Cancel
           </Button>
           <Button type="submit" form="add-employee-form" variant="primary" loading={submitting}>
@@ -230,6 +232,6 @@ export default function AddEmployeeModal({ isOpen, onClose, onAdd, departments =
           )}
         </form>
       )}
-    </Modal>
+    </DraftModal>
   );
 }

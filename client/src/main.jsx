@@ -2,7 +2,6 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
-import { GoogleOAuthProvider } from '@react-oauth/google'
 import { initMonitoring } from './utils/monitoring'
 import { reloadOnceForNewBuild } from './utils/chunkReload'
 
@@ -15,11 +14,8 @@ window.addEventListener('vite:preloadError', (event) => {
   if (reloadOnceForNewBuild()) event.preventDefault()
 })
 
-// Google Identity Services uses the public build-time client ID from Vite.
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <GoogleOAuthProvider clientId={import.meta.env.VITE_GOOGLE_CLIENT_ID}>
-      <App />
-    </GoogleOAuthProvider>
+    <App />
   </StrictMode>,
 )

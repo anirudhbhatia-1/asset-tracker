@@ -60,6 +60,7 @@ axiosInstance.interceptors.response.use(
     return response;
   },
   (error) => {
+    if (axios.isCancel(error)) return Promise.reject(error);
     if (shouldRedirectForUnauthorized(error)) {
       sessionStorage.removeItem('token');
       sessionStorage.removeItem('user');

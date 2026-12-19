@@ -45,6 +45,7 @@ function LabelPreview({ onClose, assets = [], isSelected, validateLabels, onConf
   const [checking, setChecking] = useState(false);
   const [saving, setSaving] = useState(false);
   const [footer] = useState(() => `AssetTrack QR labels | ${formatDate(new Date())} | Print at 100%`);
+  const listRef = useRef(null);
   const pagesRef = useRef(null);
   const pending = useRef(null);
 
@@ -158,6 +159,10 @@ function LabelPreview({ onClose, assets = [], isSelected, validateLabels, onConf
             {[plural(selected.length, 'label'), people > 0 && plural(people, 'employee'), `${plural(pages.length, 'A4 page')}`]
               .filter(Boolean).join(' · ')}
           </span>
+          {multiple && <Button className="lg:hidden" variant="ghost" size="sm" onClick={() => {
+            pagesRef.current?.focus({ preventScroll: true });
+            pagesRef.current?.scrollIntoView({ block: 'start' });
+          }}>Preview sheet</Button>}
           <Button variant="secondary" onClick={onClose}>Close</Button>
           <Button onClick={handlePrint} loading={checking} disabled={!selected.length}>
             <Printer className="w-4 h-4" aria-hidden="true" />
@@ -193,7 +198,7 @@ function LabelPreview({ onClose, assets = [], isSelected, validateLabels, onConf
 
         <div className={multiple && !printed ? 'grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)] items-start' : ''}>
           {(multiple || printed) && (
-            <div className="space-y-3 lg:max-h-[60dvh] lg:overflow-y-auto">
+            <div ref={listRef} tabIndex={-1} className="space-y-3 lg:max-h-[60dvh] lg:overflow-y-auto">
               {multiple && !printed && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm text-primary" aria-live="polite">{selected.length} of {printable.length} selected</span>
@@ -226,7 +231,11 @@ function LabelPreview({ onClose, assets = [], isSelected, validateLabels, onConf
             </div>
           )}
           {!printed && (
-            <div ref={pagesRef} className="min-w-0 rounded-xl bg-raised p-3 sm:p-4">
+            <div ref={pagesRef} tabIndex={-1} className="min-w-0 rounded-xl bg-raised p-3 sm:p-4">
+              {multiple && <Button className="lg:hidden mb-2" size="sm" variant="secondary" onClick={() => {
+                listRef.current?.focus({ preventScroll: true });
+                listRef.current?.scrollIntoView({ block: 'start' });
+              }}>Back to selection</Button>}
               {pages.length ? (
                 <LabelPages pages={pages} orientation={orientation} cutLines={cutLines}
                   footer={footer} />

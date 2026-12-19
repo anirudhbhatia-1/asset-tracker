@@ -16,7 +16,7 @@ export default function RecentScans({ scans = [], activeId = null, onSelect, onC
         </div>
         {onClear && (
           <Button variant="ghost" size="sm" onClick={onClear}>
-            Clear
+            Clear history
           </Button>
         )}
       </div>

@@ -2,9 +2,9 @@ import React from 'react';
 import { Camera } from 'lucide-react';
 import Button from '../ui/Button';
 
-export default function WebcamFeed({ videoRef, onStop }) {
+export default function WebcamFeed({ videoRef, onStop, paused }) {
   return (
-    <div className="relative w-full max-w-xl mx-auto bg-base rounded-xl border border-border/80 overflow-hidden shadow-2xl aspect-[4/5] sm:aspect-[4/3] flex items-center justify-center">
+    <div className="relative w-full max-w-xl mx-auto bg-base rounded-xl border border-border/80 overflow-hidden shadow-sm aspect-[4/3] flex items-center justify-center">
       {/* Video element connected to media stream */}
       <video
         ref={videoRef}
@@ -35,13 +35,13 @@ export default function WebcamFeed({ videoRef, onStop }) {
       <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none">
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-base/80 backdrop-blur-md border border-border/60 text-xs font-mono text-primary">
           <span className="w-2 h-2 rounded-full bg-success animate-pulse" />
-          <span>LIVE WEBCAM STREAM</span>
+          <span>{paused ? 'Paused' : 'Scanning'}</span>
         </div>
 
         {onStop && (
           <Button variant="secondary" size="sm" onClick={onStop} className="pointer-events-auto">
             <Camera className="w-3.5 h-3.5 text-accent" />
-            <span>Pause camera</span>
+            <span>Stop camera</span>
           </Button>
         )}
       </div>
@@ -49,7 +49,7 @@ export default function WebcamFeed({ videoRef, onStop }) {
       {/* Bottom instructions overlay */}
       <div className="absolute bottom-3 inset-x-3 text-center pointer-events-none">
         <span className="inline-block px-3 py-1 rounded-lg bg-base/80 backdrop-blur-md text-[11px] font-mono text-secondary border border-border/50">
-          Align hardware QR code / 1D barcode within the target reticle
+          {paused ? 'Clear the result to resume scanning' : 'Center the code in the frame'}
         </span>
       </div>
     </div>

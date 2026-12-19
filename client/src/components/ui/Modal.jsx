@@ -61,7 +61,7 @@ export default function Modal({
       <div
         onClick={isClosing ? undefined : onClose}
         aria-hidden="true"
-        className={`fixed inset-0 bg-base/75 backdrop-blur-sm ${isClosing ? 'animate-fadeOut' : 'animate-fadeIn'}`}
+        className={`fixed inset-0 bg-primary/20 dark:bg-black/55 backdrop-blur-sm ${isClosing ? 'animate-fadeOut' : 'animate-fadeIn'}`}
       />
 
       {/* Modal Dialog Content */}
@@ -91,7 +91,7 @@ export default function Modal({
         </div>
 
         {/* Body */}
-        <div className={`overflow-y-auto overscroll-contain ${fitViewport ? 'min-h-0 p-4 sm:p-6' : shown.footer ? 'p-6 max-h-[calc(90dvh-13rem)]' : 'p-6 max-h-[calc(90dvh-9rem)]'}`}>{shown.children}</div>
+        <div className={`dialog-content overflow-y-auto overscroll-contain ${fitViewport ? 'min-h-0 p-4 sm:p-6' : shown.footer ? 'p-6 max-h-[calc(90dvh-13rem)]' : 'p-6 max-h-[calc(90dvh-9rem)]'}`}>{shown.children}</div>
         {shown.footer && (
           <div className={`flex flex-wrap items-center justify-end border-t border-border bg-base/50 ${fitViewport ? 'gap-2 p-3 sm:px-6 sm:py-4 shrink-0' : 'gap-3 px-6 py-4'}`}>
             {shown.footer}

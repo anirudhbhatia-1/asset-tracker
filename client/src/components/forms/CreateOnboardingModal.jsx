@@ -3,7 +3,7 @@ import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { getCategories } from '../../api/categoriesApi';
 import { getDepartments } from '../../api/employeesApi';
 import useLocations from '../../hooks/useLocations';
-import Modal from '../ui/Modal';
+import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
 import Field, { Input, Select, Textarea } from '../ui/Field';
 import { addDaysLocalISO } from '../../utils/dates';
@@ -161,14 +161,17 @@ const CreateOnboardingModal = ({ isOpen, onClose, onSubmit }) => {
   };
 
   return (
-    <Modal fitViewport
+    <DraftModal
+      busy={submitting}
+      dirty={newHireName || newHireEmail || department || location || address || notes || items.length ||
+        (joiningDate && joiningDate !== addDaysLocalISO(1))}
       isOpen={isOpen}
       onClose={onClose}
       title="New Onboarding Request"
       maxWidth="max-w-2xl"
-      footer={(
+      footer={requestClose => (
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={requestClose}>
             Cancel
           </Button>
           <Button type="submit" form="onboarding-form" loading={submitting}>
@@ -183,7 +186,7 @@ const CreateOnboardingModal = ({ isOpen, onClose, onSubmit }) => {
         </div>
       ) : (
         <form id="onboarding-form" onSubmit={handleSubmit} noValidate className="space-y-6">
-          <p className="text-xs text-secondary -mb-2">Fields marked <span className="text-error">*</span> are required.</p>
+          <p className="text-xs text-secondary">Fields marked <span className="text-error">*</span> are required.</p>
           
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <Field id="onb-new-name" label="New Hire Name" required error={errors.name}>
@@ -345,7 +348,7 @@ const CreateOnboardingModal = ({ isOpen, onClose, onSubmit }) => {
 
         </form>
       )}
-    </Modal>
+    </DraftModal>
   );
 };
 

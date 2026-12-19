@@ -38,7 +38,7 @@ const iconLabel = (Icon, text, iconClass = 'text-accent') => (
 
 const LABEL_CLASS = 'block text-sm font-medium text-primary';
 
-export default function AddAssetForm({ initialData, isEdit = false, onSaveSuccess }) {
+export default function AddAssetForm({ initialData, isEdit = false, onSaveSuccess, dirtyRef }) {
   const navigate = useNavigate();
   const { categories, loading: categoriesLoading } = useCategories();
   const { employees, loading: employeesLoading } = useEmployees();
@@ -113,7 +113,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
   const [isSubScannerModalOpen, setIsSubScannerModalOpen] = useState(false);
   const [subScanChecking, setSubScanChecking] = useState(false);
 
-  // Unsaved-changes check for Cancel: compare every editable value with the
+  // Navigation guard: compare every editable value with the
   // values the form opened with.
   const formSnapshot = JSON.stringify({
     name, categoryId, model, assetType, location, address, costString, purchaseDate,
@@ -124,13 +124,11 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
   });
   const [initialSnapshot] = useState(formSnapshot);
   const isDirty = formSnapshot !== initialSnapshot;
-  const [discardOpen, setDiscardOpen] = useState(false);
+  React.useLayoutEffect(() => {
+    if (dirtyRef) dirtyRef.current = isDirty;
+  }, [dirtyRef, isDirty]);
 
-  const leaveForm = () => navigate(isEdit && initialData?.id ? `/inventory/${initialData.id}` : '/inventory');
-  const handleCancel = () => {
-    if (isDirty) setDiscardOpen(true);
-    else leaveForm();
-  };
+  const handleCancel = () => navigate(isEdit && initialData?.id ? `/inventory/${initialData.id}` : '/inventory');
 
   const handleScanDecode = useCallback(async (serialText) => {
     setScanChecking(true);
@@ -171,7 +169,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
 
   const {
     videoRef,
-    cameraAvailable,
+    requesting, cameraError, cameraAvailable,
     isScanning,
     startScanner,
     stopScanner
@@ -210,7 +208,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
 
   const {
     videoRef: subVideoRef,
-    cameraAvailable: subCameraAvailable,
+    requesting: subRequesting, cameraError: subError, cameraAvailable: subCameraAvailable,
     isScanning: subIsScanning,
     startScanner: subStartScanner,
     stopScanner: subStopScanner
@@ -342,6 +340,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
       } else {
         // Step 1: Create asset
         const createRes = await createAsset(assetPayload);
+        if (dirtyRef) dirtyRef.current = false;
         const newAssetId = createRes.data?.data?.id || createRes.data.id;
 
         // Step 2: Immediate Allocation if checked. The asset already exists at
@@ -794,15 +793,15 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
             <div>
               <h2 className="text-lg font-bold text-primary flex items-center gap-2">
                 <UserCheck className="w-5 h-5 text-accent" />
-                <span>Immediate Employee Allocation (Optional)</span>
+                <span id="allocation-label">Assign immediately (optional)</span>
               </h2>
-              <p className="text-xs text-secondary mt-1">
-                If enabled, the asset will immediately transition to "In Use" upon registration and log an assignment event.
+              <p id="allocation-hint" className="text-xs text-secondary mt-1">
+                Choose an employee to assign this asset when you register it.
               </p>
             </div>
             <label htmlFor="assignImmediately" className="relative inline-flex items-center cursor-pointer">
               <input
-                id="assignImmediately"
+                id="assignImmediately" aria-labelledby="allocation-label" aria-describedby="allocation-hint"
                 type="checkbox"
                 checked={assignImmediately}
                 onChange={(e) => setAssignImmediately(e.target.checked)}
@@ -983,7 +982,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
               />
             ) : (
               <LaserViewfinder
-                onRetryCamera={startScanner}
+                requesting={requesting} error={cameraError} onCancel={stopScanner} onRetryCamera={startScanner}
               />
             )}
 
@@ -1031,7 +1030,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
               />
             ) : (
               <LaserViewfinder
-                onRetryCamera={subStartScanner}
+                requesting={subRequesting} error={subError} onCancel={subStopScanner} onRetryCamera={subStartScanner}
               />
             )}
 
@@ -1088,28 +1087,6 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
           </Button>
         </div>
       </div>
-      <Modal
-        isOpen={discardOpen}
-        onClose={() => setDiscardOpen(false)}
-        title="Discard changes?"
-        maxWidth="max-w-md"
-        footer={(
-          <>
-            <Button type="button" variant="secondary" onClick={() => setDiscardOpen(false)}>
-              Keep editing
-            </Button>
-            <Button type="button" variant="danger" onClick={() => { setDiscardOpen(false); leaveForm(); }}>
-              Discard
-            </Button>
-          </>
-        )}
-      >
-        <p className="text-sm text-secondary">
-          {isEdit
-            ? 'Your edits to this asset have not been saved and will be lost.'
-            : 'The details you entered have not been saved and will be lost.'}
-        </p>
-      </Modal>
     </form>
   );
 }

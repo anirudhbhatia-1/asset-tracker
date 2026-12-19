@@ -34,6 +34,8 @@ describe('commands', () => {
   it('only lists permitted commands', () => {
     const ids = availableCommands(can(['tickets:read'])).map((c) => c.id);
     expect(ids).toContain('go-tickets');
+    expect(ids).toContain('go-profile');
+    expect(ids).not.toContain('go-labels');
     expect(ids).not.toContain('raise-ticket');
     expect(ids).not.toContain('go-inventory');
     expect(ids).not.toContain('go-settings');
@@ -43,7 +45,7 @@ describe('commands', () => {
   it('filters by every word in label or keywords', () => {
     const cmds = availableCommands(() => true);
     expect(filterCommands(cmds, 'go inv').map((c) => c.id)).toEqual(['go-inventory']);
-    expect(filterCommands(cmds, 'qr').map((c) => c.id)).toEqual(['go-scanner']);
+    expect(filterCommands(cmds, 'qr').map((c) => c.id)).toEqual(['go-scanner', 'go-labels']);
     expect(filterCommands(cmds, '')).toHaveLength(cmds.length);
   });
 });

@@ -2,10 +2,11 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { getMyProfile, getEmployeeAssets, updateMyProfile } from '../api/employeesApi';
 import {
-  User, Mail, Building2, MapPin, ShieldCheck, Laptop,
-  Calendar, PackageX, Loader2, Pencil, Check, X, Home, Package
+  User, Mail, Building2, MapPin, Laptop,
+  Calendar, PackageX, Loader2, Pencil, Home, Package
 } from 'lucide-react';
 import StatusPill from '../components/ui/StatusPill';
+import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import PageHeader from '../components/ui/PageHeader';
 import Pill from '../components/ui/Pill';
@@ -30,6 +31,7 @@ const roleTones = {
 export default function ProfilePage() {
   const { user, setUser } = useAuth();
   const [profile, setProfile] = useState(null);
+  const [assetError, setAssetError] = useState(false);
   const [assets, setAssets]   = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState(null);
@@ -40,24 +42,43 @@ export default function ProfilePage() {
   const [savingName, setSavingName]     = useState(false);
 
   // Bulk items (bags, cables…) held by the signed-in user, as on the dashboard.
-  const { holdings: bulkHoldings } = useStockHoldings(user?.id ? 'me' : null);
+  const { holdings: bulkHoldings, error: bulkError, refresh: retryBulk } = useStockHoldings(user?.id ? 'me' : null);
 
+  const employeeId = user?.id;
   const loadProfile = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       const [profileRes, assetsRes] = await Promise.all([
         getMyProfile(),
-        getEmployeeAssets(user.id),
+        getEmployeeAssets(employeeId).catch(() => null),
       ]);
       const p = profileRes.data?.data || profileRes.data;
       setProfile(p);
       setNameValue(p?.name || '');
-      setAssets(assetsRes.data?.data || []);
+      setAssetError(!assetsRes);
+      setAssets(assetsRes?.data?.data || []);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to load profile');
     } finally {
       setLoading(false);
     }
-  }, [user?.id]);
+  }, [employeeId]);
+
+  // Only the asset list failed: reload it without blanking the profile.
+  const [retryingAssets, setRetryingAssets] = useState(false);
+  const retryAssets = async () => {
+    setRetryingAssets(true);
+    try {
+      const res = await getEmployeeAssets(employeeId);
+      setAssets(res.data?.data || []);
+      setAssetError(false);
+    } catch {
+      setAssetError(true);
+    } finally {
+      setRetryingAssets(false);
+    }
+  };
 
   useEffect(() => {
     if (user?.id) loadProfile();
@@ -74,6 +95,7 @@ export default function ProfilePage() {
   };
 
   const handleSaveName = async () => {
+    if (savingName) return;
     const trimmed = nameValue.trim();
     if (!trimmed) {
       toast.error('Name cannot be empty');
@@ -87,7 +109,7 @@ export default function ProfilePage() {
     try {
       const res = await updateMyProfile({ name: trimmed });
       const updated = res.data?.data;
-      setProfile(updated);
+      setProfile(prev => ({ ...prev, ...updated, name: updated?.name || trimmed }));
       setNameValue(updated?.name || trimmed);
       // Sync the name shown in TopBar — update AuthContext user if it stores name
       if (setUser) {
@@ -103,6 +125,7 @@ export default function ProfilePage() {
   };
 
   const handleNameKeyDown = (e) => {
+    if (savingName || e.nativeEvent.isComposing) return;
     if (e.key === 'Enter') handleSaveName();
     if (e.key === 'Escape') handleCancelEditName();
   };
@@ -118,7 +141,8 @@ export default function ProfilePage() {
   if (error) {
     return (
       <div className="max-w-2xl mx-auto mt-8 p-4 rounded-xl bg-error/10 border border-error/20 text-error text-sm">
-        {error}
+        <p role="alert">{error}</p>
+        <Button className="mt-3" onClick={loadProfile}>Retry</Button>
       </div>
     );
   }
@@ -127,19 +151,47 @@ export default function ProfilePage() {
   const displayRole = roleLabel(profile, null);
 
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-5 wrap-anywhere">
       {/* Page Header */}
-      <PageHeader title="My Profile" subtitle="Your account information and assigned assets." />
+      <PageHeader icon={User} title="My Profile" subtitle="Your account information and assigned assets." />
 
       {/* Profile Card */}
       <div className="bg-surface border border-border rounded-xl shadow-sm overflow-hidden">
-        {/* Avatar Banner */}
-        <div className="h-20 bg-gradient-to-r from-accent/20 to-accent/5" />
-        <div className="px-6 pb-6">
-          {/* Avatar + Role Badge */}
-          <div className="-mt-10 mb-4 flex items-end justify-between">
-            <div className="w-20 h-20 rounded-xl bg-accent/10 border-4 border-surface flex items-center justify-center text-accent text-2xl font-bold uppercase shadow-md" aria-hidden="true">
+        <div className="p-4 sm:p-6">
+          <div className="flex flex-wrap gap-3 items-center pb-4 border-b border-border">
+            <div className="size-14 rounded-full bg-accent/10 grid place-items-center text-accent text-lg font-bold" aria-hidden="true">
               {avatarChar}
+            </div>
+            <div className="min-w-0 flex-1 basis-36">
+                {editingName ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Input
+                      type="text"
+                      autoFocus autoComplete="name" readOnly={savingName}
+                      value={nameValue}
+                      onChange={e => setNameValue(e.target.value)}
+                      onKeyDown={handleNameKeyDown}
+                      maxLength={150}
+                      aria-label="Name"
+                      className="basis-full min-w-0"
+                    />
+                    <Button size="sm" onClick={handleSaveName} loading={savingName} disabled={!nameValue.trim()}>Save name</Button>
+                    <Button size="sm" variant="secondary" onClick={handleCancelEditName} disabled={savingName}>Cancel</Button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-semibold text-primary">{profile?.name || profile?.email}</h2>
+                    <button
+                      type="button"
+                      aria-label="Edit name"
+                      onClick={handleStartEditName}
+                      className="shrink-0 size-11 grid place-items-center -m-1 rounded-md text-secondary hover:text-accent hover:bg-accent/10 transition cursor-pointer"
+                      title="Edit name"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
             </div>
             <Pill size="md" tone={roleTones[profile?.role] || roleTones.employee}>
               {displayRole || 'Employee'}
@@ -147,67 +199,7 @@ export default function ProfilePage() {
           </div>
 
           {/* Info Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
-            {/* NAME — Editable */}
-            <div className="flex items-start gap-3 p-3 rounded-xl bg-base/60 border border-border/40 group">
-              <div className="w-8 h-8 rounded-lg bg-accent/10 flex items-center justify-center shrink-0 mt-0.5">
-                <User className="w-4 h-4 text-accent" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="text-[11px] font-semibold text-secondary uppercase tracking-wider mb-1">Name</div>
-                {editingName ? (
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type="text"
-                      autoFocus
-                      value={nameValue}
-                      onChange={e => setNameValue(e.target.value)}
-                      onKeyDown={handleNameKeyDown}
-                      maxLength={150}
-                      aria-label="Name"
-                      className="flex-1 min-w-0"
-                    />
-                    <button
-                      type="button"
-                      aria-label="Save name"
-                      onClick={handleSaveName}
-                      disabled={savingName}
-                      className="p-1.5 rounded-lg bg-accent text-on-accent hover:bg-accent/90 disabled:opacity-50 transition-colors cursor-pointer"
-                      title="Save name"
-                    >
-                      {savingName
-                        ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        : <Check className="w-3.5 h-3.5" />
-                      }
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Cancel"
-                      onClick={handleCancelEditName}
-                      disabled={savingName}
-                      className="p-1.5 rounded-lg text-secondary hover:text-primary hover:bg-raised/50 transition-colors cursor-pointer"
-                      title="Cancel"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-primary">{profile?.name || '—'}</span>
-                    <button
-                      type="button"
-                      aria-label="Edit name"
-                      onClick={handleStartEditName}
-                      className="opacity-60 group-hover:opacity-100 hover:opacity-100 focus-visible:opacity-100 p-2 -m-1 rounded-md text-secondary hover:text-accent hover:bg-accent/10 transition cursor-pointer"
-                      title="Edit name"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] gap-3 mt-4">
             {/* All other fields — read-only InfoRows */}
             <InfoRow icon={Mail} label="Email" value={profile?.email || '—'} />
             <InfoRow icon={Building2} label="Department" value={profile?.department || '—'} />
@@ -224,11 +216,6 @@ export default function ProfilePage() {
               value={profile ? workModeLabel(profile.workMode) : '—'}
             />
             <InfoRow
-              icon={ShieldCheck}
-              label="Role"
-              value={displayRole || '—'}
-            />
-            <InfoRow
               icon={Calendar}
               label="Member Since"
               value={profile?.createdAt ? formatDate(profile.createdAt) : '—'}
@@ -238,7 +225,7 @@ export default function ProfilePage() {
           {/* Hint text */}
           <p className="text-xs text-secondary mt-4 flex items-center gap-1.5">
             <Pencil className="w-3 h-3" aria-hidden="true" />
-            Click the pencil to edit your name. Other details can be changed by an Admin.
+            Contact an administrator to change other account details.
           </p>
         </div>
       </div>
@@ -249,31 +236,37 @@ export default function ProfilePage() {
           id="profile-assets-title"
           icon={Laptop}
           title="My Assigned Assets"
-          actions={<span className="text-xs text-secondary">{assets.length} item{assets.length !== 1 ? 's' : ''}</span>}
+          actions={!assetError && <span className="text-xs text-secondary">{assets.length} item{assets.length !== 1 ? 's' : ''}</span>}
         />
 
         <CardBody>
-          {assets.length === 0 ? (
+          {assetError ? (
+            <div role="alert" className="flex items-center gap-3 justify-between text-sm">
+              Could not load assigned assets.
+              <Button size="sm" variant="secondary" onClick={retryAssets} disabled={retryingAssets}>{retryingAssets ? 'Retrying…' : 'Retry'}</Button>
+            </div>
+          ) : assets.length === 0 ? (
             <EmptyState size="sm" icon={PackageX} title="No assets currently assigned to you." description={null} />
           ) : (
             <div className="space-y-3">
               {assets.map(asset => (
-                <div key={asset.id} className="bg-base/80 p-3.5 rounded-xl border border-border/80 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                <div key={asset.id} className="bg-base/80 p-3.5 rounded-xl border border-border/80 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 flex-1 basis-48 min-w-0">
                     <Badge
                       badgeChar={asset.categoryBadgeChar || asset.categoryName?.[0] || '?'}
                       color={asset.categoryColor}
                       title={asset.categoryName}
                     />
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-primary truncate">{asset.name}</div>
-                      <div className="flex items-center gap-2 text-xs text-secondary mt-0.5">
-                        <span className="font-mono text-accent/90">{asset.serialNumber}</span>
-                        {asset.model && <span className="truncate">· {asset.model}</span>}
+                      <div className="text-sm font-bold text-primary">{asset.name}</div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary mt-1">
+                        {asset.assetTag && <span className="font-mono text-accent">{asset.assetTag}</span>}
+                        {asset.serialNumber && <span className="font-mono">S/N {asset.serialNumber}</span>}
+                        {asset.model && <span className="wrap-anywhere">{asset.model}</span>}
                       </div>
                     </div>
                   </div>
-                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                  <div className="flex flex-wrap sm:flex-col sm:items-end gap-1.5">
                     <StatusPill status={asset.status} />
                     {asset.assignedDate && (
                       <span className="text-[11px] text-secondary flex items-center gap-1">
@@ -289,6 +282,8 @@ export default function ProfilePage() {
       </Card>
 
       {/* Bulk items held (shown only when there are some, as on the dashboard) */}
+      {bulkError && <div role="alert" className="flex items-center justify-between text-sm">{bulkError}
+        <Button size="sm" variant="secondary" onClick={retryBulk}>Retry</Button></div>}
       {bulkHoldings.length > 0 && (
         <Card aria-labelledby="profile-bulk-items-title">
           <CardHeader

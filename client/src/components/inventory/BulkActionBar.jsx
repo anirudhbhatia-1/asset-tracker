@@ -57,7 +57,7 @@ export default function BulkActionBar({
           </Button>
 
           {/* Actions scroll sideways on narrow screens rather than wrapping. */}
-          <div className="basis-full sm:basis-0 sm:flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto scrollbar-none sm:justify-end">
+          <div className="basis-full sm:basis-0 sm:flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto pb-1 sm:justify-end-safe">
             {permissions.assign && (
               <Button
                 size="sm"

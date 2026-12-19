@@ -16,7 +16,7 @@ const TopBar = ({ panel, showPanel }) => {
   const isNotificationPanelOpen = panel === 'notifications';
   const { theme, toggleTheme } = useTheme();
   const { user, logout, hasPermission } = useAuth();
-  const { notifications, loading: notifLoading, hasUnread, refresh, markAsRead } = useNotifications();
+  const { notifications, loading: notifLoading, hasUnread, refresh, error: notifError } = useNotifications(isNotificationPanelOpen);
   const userMenuButtonRef = useRef(null);
 
   useEffect(() => {
@@ -101,10 +101,7 @@ const TopBar = ({ panel, showPanel }) => {
                 onClick={() => {
                   const newState = !isNotificationPanelOpen;
                   showPanel(newState ? 'notifications' : null);
-                  if (newState) {
-                    refresh();
-                    markAsRead();
-                  }
+                  if (newState) refresh();
                 }}
                 className="flex p-3 sm:p-2 rounded-lg text-secondary hover:text-primary hover:bg-raised/50 transition-colors relative"
                 aria-label={hasUnread ? 'View notifications (new)' : 'View notifications'}
@@ -119,7 +116,8 @@ const TopBar = ({ panel, showPanel }) => {
                 onClose={() => showPanel(null)}
                 notifications={notifications}
                 loading={notifLoading}
-                onMarkRead={markAsRead}
+                error={notifError}
+                onRetry={refresh}
               />
             </div>
 
@@ -132,10 +130,10 @@ const TopBar = ({ panel, showPanel }) => {
                 aria-haspopup="menu"
                 aria-expanded={isUserMenuOpen}
                 aria-controls={isUserMenuOpen ? 'user-menu' : undefined}
-                aria-label={`Account menu for ${user?.email || 'user'}`}
+                aria-label={`${user?.email || 'User'} ${user?.roleName || user?.role || 'Guest'} · Account menu`}
                 className="flex items-center gap-2 sm:gap-3 p-1.5 min-h-[44px] sm:min-h-0 rounded-xl hover:bg-raised/50 transition-colors border border-transparent hover:border-border/60"
               >
-                <div className="flex items-center justify-center w-8 h-8 rounded-full bg-accent/10 border border-accent/20 text-accent font-semibold text-xs uppercase shrink-0 shadow-sm">
+                <div aria-hidden="true" className="flex items-center justify-center w-8 h-8 rounded-full bg-accent/10 border border-accent/20 text-accent font-semibold text-xs uppercase shrink-0 shadow-sm">
                   {user?.email?.[0] || 'U'}
                 </div>
                 {/* Email and role on wider screens. */}

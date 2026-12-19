@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import Modal from '../ui/Modal';
+import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
 import Field, { Input, Textarea } from '../ui/Field';
 import { controlClass } from '../ui/fieldStyles';
@@ -91,14 +91,16 @@ export default function StockAssignModal({ isOpen, onClose, item, onAssign }) {
   };
 
   return (
-    <Modal
+    <DraftModal
+      busy={submitting}
+      dirty={employeeId || quantity !== '1' || note || assignedDate !== todayLocalISO()}
       isOpen={isOpen}
       onClose={onClose}
       title={item ? `Assign ${item.name}` : 'Assign'}
       maxWidth="max-w-lg"
-      footer={(
+      footer={requestClose => (
         <>
-          <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
+          <Button variant="secondary" onClick={requestClose} disabled={submitting}>Cancel</Button>
           <Button type="submit" form="stock-assign-form" variant="primary" loading={submitting} disabled={inStock === 0}>
             <UserPlus className="w-4 h-4" />
             <span>Assign</span>
@@ -203,6 +205,6 @@ export default function StockAssignModal({ isOpen, onClose, item, onAssign }) {
           />
         </Field>
       </form>
-    </Modal>
+    </DraftModal>
   );
 }

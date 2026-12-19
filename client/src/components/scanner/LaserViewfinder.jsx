@@ -1,45 +1,21 @@
 import React from 'react';
-import { CameraOff, Camera, AlertTriangle } from 'lucide-react';
+import { Camera, ScanBarcode } from 'lucide-react';
 import Button from '../ui/Button';
 
-export default function LaserViewfinder({ onRetryCamera }) {
+export default function LaserViewfinder({ onRetryCamera, requesting, error, onCancel }) {
   return (
-    <div className="relative w-full max-w-xl mx-auto bg-base rounded-xl border border-border/80 overflow-hidden shadow-2xl aspect-[4/5] sm:aspect-[4/3] flex flex-col items-center justify-center p-6 text-center">
-      {/* Background tech grid pattern */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#1e293b15_1px,transparent_1px),linear-gradient(to_bottom,#1e293b15_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none" />
-
-      {/* Simulated Reticle Box */}
-      <div className="relative w-full max-w-xs aspect-[4/3] border-2 border-border/60 rounded-xl flex flex-col items-center justify-center p-4 bg-base/50 backdrop-blur-sm">
-        {/* Corner brackets */}
-        <div className="absolute top-0 left-0 w-6 h-6 border-t-4 border-l-4 border-border rounded-tl-lg" />
-        <div className="absolute top-0 right-0 w-6 h-6 border-t-4 border-r-4 border-border rounded-tr-lg" />
-        <div className="absolute bottom-0 left-0 w-6 h-6 border-b-4 border-l-4 border-border rounded-bl-lg" />
-        <div className="absolute bottom-0 right-0 w-6 h-6 border-b-4 border-r-4 border-border rounded-br-lg" />
-
-        {/* Animated red laser scanline */}
-        <div className="absolute left-2 right-2 h-0.5 bg-gradient-to-r from-transparent via-danger to-transparent shadow-[0_0_12px_#f43f5e] animate-scanline opacity-75" />
-
-        <CameraOff className="w-10 h-10 text-secondary mb-3" />
-        <h4 className="text-sm font-semibold text-secondary">Camera Unavailable</h4>
-        <p className="text-xs text-secondary mt-1 max-w-[200px]">
-          Hardware webcam stream offline or permission denied.
-        </p>
-      </div>
-
-      {/* Controls & Messaging */}
-      <div className="mt-5 flex flex-col sm:flex-row items-center gap-3 relative z-10">
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-warning/10 border border-warning/20 text-warning text-xs font-medium">
-          <AlertTriangle className="w-3.5 h-3.5 text-warning shrink-0" />
-          <span>Enter the Asset ID or serial below</span>
-        </div>
-
-        {onRetryCamera && (
-          <Button size="sm" onClick={onRetryCamera}>
-            <Camera className="w-3.5 h-3.5" />
-            <span>Start camera</span>
-          </Button>
-        )}
-      </div>
+    <div className="relative isolate overflow-hidden rounded-2xl bg-[#101d37] text-white text-center px-4 py-6 sm:py-9">
+      <div aria-hidden="true" className="absolute inset-0 -z-10 opacity-30 bg-[radial-gradient(#839eee_1px,transparent_1px)] bg-size-[16px_16px] [mask-image:linear-gradient(90deg,black,transparent_35%,transparent_65%,black)]" />
+      <ScanBarcode aria-hidden="true" className="size-14 mx-auto text-[#acc6ff]" strokeWidth={1.4} />
+      <h2 className="text-lg mt-2 font-semibold">{requesting ? 'Waiting for camera access' : error ? 'Camera unavailable' : 'Scan an asset label'}</h2>
+      <p role="status" className="text-sm text-[#ccd9f6] max-w-xs mx-auto mt-1 mb-4">
+        {requesting ? 'Allow camera access in your browser or cancel to continue manually.' :
+          error || 'Use your camera to read a QR code or barcode.'}
+      </p>
+      <Button variant="secondary" onClick={requesting ? onCancel : onRetryCamera} className="bg-white! text-[#14213a]! hover:bg-blue-50!">
+        <Camera aria-hidden="true" className="size-4" />
+        {requesting ? 'Cancel' : error ? 'Try camera again' : 'Start camera'}
+      </Button>
     </div>
   );
 }

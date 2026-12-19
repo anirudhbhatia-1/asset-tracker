@@ -24,7 +24,7 @@ import PageHeader from '../components/ui/PageHeader';
 import ImportResultsPanel from '../components/inventory/ImportResultsPanel';
 import BulkItemsView from '../components/stock/BulkItemsView';
 import Button from '../components/ui/Button';
-import SegmentedControl from '../components/ui/SegmentedControl';
+import SegmentedControl, { SegmentPanel } from '../components/ui/SegmentedControl';
 import { Package, Plus, RefreshCw, List, LayoutGrid, Download, Upload, Loader2, SlidersHorizontal, ChevronDown, FileSpreadsheet } from 'lucide-react';
 import { viewFromParams, withViewParam, countActiveFilters, initialViewMode } from '../utils/inventoryView';
 
@@ -635,22 +635,25 @@ export default function Inventory() {
 
       <div>
         <SegmentedControl
-          label="Inventory view"
+          panelId="inventory-view" label="Inventory view"
           options={INVENTORY_VIEWS}
           value={inventoryView}
           onChange={handleSelectView}
         />
       </div>
 
-      {isBulk ? (
-        <BulkItemsView
-          createOpen={bulkCreateOpen}
-          onCreateOpen={() => setBulkCreateOpen(true)}
-          onCreateClose={() => setBulkCreateOpen(false)}
-          search={bulkSearch}
-          onSearchChange={setBulkSearch}
-        />
-      ) : assetsBody}
+      <SegmentPanel id="inventory-view" value={inventoryView} className="space-y-6">
+        {isBulk ? (
+          <BulkItemsView
+            createOpen={bulkCreateOpen}
+            onCreateOpen={() => setBulkCreateOpen(true)}
+            onCreateClose={() => setBulkCreateOpen(false)}
+            search={bulkSearch}
+            onSearchChange={setBulkSearch}
+          />
+        ) : assetsBody}
+      </SegmentPanel>
+
     </div>
   );
 }

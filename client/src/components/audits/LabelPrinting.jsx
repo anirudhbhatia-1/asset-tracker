@@ -25,31 +25,60 @@ function PersonCheckbox({ person, state, onChange }) {
   );
 }
 
+// A batch entry is kept only while the label it would print is unchanged.
+function sameLabel(a, b) {
+  return a && a.assetId === b.assetId && a.employeeId === b.employeeId &&
+    a.assetTag === b.assetTag && a.serialNumber === b.serialNumber &&
+    a.result === b.result && a.printedAt === b.printedAt;
+}
+
 /**
  * Pick employees (or single devices) from their latest audits and print
- * their labels together. Select all takes verified devices only; damaged or
+ * their labels together. “Select visible verified” takes verified devices only; damaged or
  * unchecked ones are added by hand; missing ones are never listed.
  */
-export default function LabelPrinting({ canConfirm }) {
+export default function LabelPrinting({ canConfirm, batch, setBatch }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
-  const [includePrinted, setIncludePrinted] = useState(false);
-  const [selected, setSelected] = useState(() => new Set());
+  const [includePrinted, setIncludePrinted] = useState(() => [...batch.values()].some(row => row.printedAt));
+  const selected = new Set(batch.keys());
+  const setSelected = ids => setBatch(new Map(rows.filter(row => ids.has(row.id)).map(row => [row.id, row])));
+  const [removed, setRemoved] = useState(0);
+  const openingBatch = useRef(batch);
+  const footer = useRef(null);
+  const revealFocus = event => {
+    const node = event.target;
+    if (!event.currentTarget.contains(node) || !node.matches(':focus-visible') || footer.current?.contains(node)) return;
+    requestAnimationFrame(() => {
+      if (!node.isConnected || document.activeElement !== node) return;
+      const rect = node.getBoundingClientRect();
+      const bottom = Math.min(footer.current?.getBoundingClientRect().top ?? innerHeight, innerHeight - 72);
+      if (rect.bottom > bottom - 8 || rect.top < 80) node.scrollIntoView({ block: 'center', behavior: 'instant' });
+    });
+  };
   const [preview, setPreview] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
     assetAuditsApi.labels(controller.signal).then(data => {
-      if (!controller.signal.aborted) setRows(data);
+      if (controller.signal.aborted) return;
+      const previous = openingBatch.current;
+      const valid = data.filter(row => sameLabel(previous.get(row.id), row));
+      setRemoved(previous.size - valid.length);
+      setBatch(new Map(valid.map(row => [row.id, row])));
+      setRows(data);
     }).catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, setBatch]);
 
-  const refresh = () => {
+  const refresh = (confirmed = []) => {
     setPreview(null);
-    setSelected(new Set());
+    const remaining = new Map(batch);
+    for (const item of confirmed) remaining.delete(item.id);
+    openingBatch.current = remaining;
+    setBatch(remaining);
     setRows(null);
     setError(false);
     setAttempt(n => n + 1);
@@ -78,8 +107,7 @@ export default function LabelPrinting({ canConfirm }) {
     if (signal.aborted) return false;
     const unchanged = items.every(item => {
       const now = fresh.get(item.id);
-      return now && now.employeeId === item.employeeId && now.serialNumber === item.serialNumber
-        && now.result === item.result && now.printedAt === item.printedAt;
+      return sameLabel(now, item);
     });
     if (unchanged) return true;
     refresh();
@@ -91,7 +119,7 @@ export default function LabelPrinting({ canConfirm }) {
     return (
       <div role="alert" className="bg-error/10 text-error rounded-lg p-4 flex flex-wrap items-center gap-3 text-sm">
         Could not load the audited assets.
-        <Button variant="secondary" onClick={refresh}>Retry</Button>
+        <Button variant="secondary" onClick={() => refresh()}>Retry</Button>
       </div>
     );
   }
@@ -107,7 +135,8 @@ export default function LabelPrinting({ canConfirm }) {
   }
 
   return (
-    <section aria-label="Print QR labels by employee" className="space-y-4">
+    <section onFocusCapture={revealFocus} aria-label="Print QR labels by employee" className="space-y-4">
+      {removed > 0 && <p role="status" className="text-sm text-secondary">{removed} {removed === 1 ? 'selection' : 'selections'} removed because the asset or its print history changed.</p>}
       <p className="text-sm text-secondary">
         Tick employees to print the labels for their latest audit. Verified assets are chosen for you; use “Choose assets” to add or leave out single ones.
         Missing assets can’t be printed.
@@ -122,9 +151,9 @@ export default function LabelPrinting({ canConfirm }) {
           <input type="checkbox" className="size-4 accent-accent" checked={includePrinted} onChange={e => toggleIncludePrinted(e.target.checked)} />
           Include already printed
         </label>
-        <div className="flex gap-2">
-          <Button size="sm" variant="secondary" disabled={!ready.length || allReady} onClick={() => setSelected(withItems(selected, ready, true))}>Select all</Button>
-          <Button size="sm" variant="secondary" disabled={!labels.length} onClick={() => setSelected(new Set())}>Deselect all</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="secondary" disabled={!ready.length || allReady} onClick={() => setSelected(withItems(selected, ready, true))}>Select visible verified</Button>
+          <Button size="sm" variant="secondary" disabled={!labels.length} onClick={() => setSelected(new Set())}>Clear entire batch</Button>
         </div>
       </div>
 
@@ -133,7 +162,7 @@ export default function LabelPrinting({ canConfirm }) {
           {visible.map(person => {
             const state = personState(person, selected, includePrinted);
             const verified = person.items.filter(item => item.result === 'verified');
-            const printedCount = verified.filter(item => item.printedAt).length;
+            const printedCount = person.items.filter(item => item.printedAt).length;
             const chosen = person.items.filter(item => selected.has(item.id));
             const unverified = chosen.filter(item => item.result !== 'verified').length;
             return (
@@ -184,14 +213,14 @@ export default function LabelPrinting({ canConfirm }) {
         </ul>
       )}
 
-      <div className="sticky z-10 bottom-[calc(4rem+env(safe-area-inset-bottom)+0.5rem)] md:bottom-4 flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface shadow-lg p-3 sm:px-5">
+      <div ref={footer} className={`${labels.length ? 'sticky' : ''} z-10 bottom-[calc(4rem+env(safe-area-inset-bottom)+0.5rem)] md:bottom-4 flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface shadow-lg p-3 sm:px-5`}>
         <p role="status" className="mr-auto text-sm text-primary">
           <strong>{chosenPeople}</strong> employee{chosenPeople === 1 ? '' : 's'} · <strong>{labels.length}</strong> QR label{labels.length === 1 ? '' : 's'}
           {hidden > 0 && <span className="text-secondary"> ({hidden} not shown by this search)</span>}
         </p>
         {labels.length > MAX_LABELS && <p role="alert" className="text-sm text-warning">Print up to {MAX_LABELS} labels at a time.</p>}
-        <Button disabled={!labels.length || labels.length > MAX_LABELS} onClick={() => setPreview(labels)}>
-          <Printer className="size-4" aria-hidden="true" />Print Selected QR Labels
+        <Button aria-label="Print Selected QR Labels" disabled={!labels.length || labels.length > MAX_LABELS} onClick={() => setPreview(labels)}>
+          <Printer className="size-4" aria-hidden="true" />Print selected QR labels
         </Button>
       </div>
       {!canConfirm && <p className="text-xs text-secondary">You can print, but only auditors can record labels as printed.</p>}
@@ -199,7 +228,7 @@ export default function LabelPrinting({ canConfirm }) {
       <QrLabelsModal isOpen={!!preview} assets={preview || []} validateLabels={validate}
         onClose={() => setPreview(null)} onConfirm={canConfirm ? async items => {
           await assetAuditsApi.confirmLabels(items);
-          refresh();
+          refresh(items);
         } : undefined} />
     </section>
   );

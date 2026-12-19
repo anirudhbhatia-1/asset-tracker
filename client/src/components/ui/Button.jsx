@@ -14,7 +14,7 @@ export default function Button({
   // Anything else (form, aria-label, id, ref…) goes to the <button>.
   ...rest
 }) {
-  const baseClasses = 'inline-flex items-center justify-center font-medium transition duration-150 rounded-lg shrink-0 cursor-pointer';
+  const baseClasses = 'action-button inline-flex items-center justify-center font-medium transition duration-150 rounded-lg shrink-0 cursor-pointer';
 
   const sizeClasses = {
     sm: 'h-8 px-3 text-xs gap-1.5 min-h-[44px] sm:min-h-[32px]',
@@ -23,7 +23,7 @@ export default function Button({
   };
 
   const variantClasses = {
-    primary: 'bg-accent hover:bg-accent-hover active:bg-accent-hover text-on-accent shadow-sm',
+    primary: 'primary-action bg-accent hover:bg-accent-hover active:bg-accent-hover text-on-accent shadow-sm',
     secondary: 'bg-surface hover:bg-raised active:bg-base text-primary border border-border hover:border-border shadow-sm',
     danger: 'bg-danger hover:bg-danger/90 active:bg-danger text-on-accent shadow-sm',
     // Quieter destructive action (e.g. permanent delete next to a primary danger action).

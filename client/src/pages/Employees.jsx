@@ -20,7 +20,7 @@ import Pill from '../components/ui/Pill';
 import { controlClass } from '../components/ui/fieldStyles';
 import EmptyState from '../components/ui/EmptyState';
 import FilterStrip from '../components/ui/FilterStrip';
-import SegmentedControl from '../components/ui/SegmentedControl';
+import SegmentedControl, { SegmentPanel } from '../components/ui/SegmentedControl';
 import PageHeader from '../components/ui/PageHeader';
 import { Users, Search, UserPlus, RefreshCw, Archive, Filter, CheckCircle2, XCircle, ShieldCheck, Package, KeyRound, UserX, UserMinus, LogOut, Home, Shuffle, MapPin, Pencil, Lock, LockOpen, ClipboardCheck, History } from 'lucide-react';
 import { onActivateKey } from '../utils/a11y';
@@ -380,259 +380,261 @@ export default function Employees() {
 
       {/* Tab Switcher */}
       {canManageRoles && (
-        <SegmentedControl label="Employee views" size="sm" value={activeTab} onChange={setActiveTab}
+        <SegmentedControl panelId="employee-view" label="Employee views" size="sm" value={activeTab} onChange={setActiveTab}
           options={[
             { value: 'directory', label: 'Directory', icon: Users },
             { value: 'roles', label: 'Role Management', icon: ShieldCheck },
           ]} />
       )}
 
-      {activeTab === 'directory' && (
-        <>
-          {/* Search & Filters Bar */}
-          <div className="bg-surface rounded-2xl border border-border p-3 sm:p-4 shadow-xs space-y-2">
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
-          <div className="relative flex-1">
-            <Search className="w-4.5 h-4.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-secondary" />
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              aria-label="Search employees"
-              placeholder="Name, email, office or department"
-              className={`${controlClass()} pl-10! pr-4 h-11`}
-            />
+      <SegmentPanel id={canManageRoles ? 'employee-view' : undefined} value={activeTab} className="space-y-6">
+        {activeTab === 'directory' && (
+          <>
+            {/* Search & Filters Bar */}
+            <div className="bg-surface rounded-2xl border border-border p-3 sm:p-4 shadow-xs space-y-2">
+          <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+            <div className="relative flex-1">
+              <Search className="w-4.5 h-4.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-secondary" />
+              <input
+                type="search"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                aria-label="Search employees"
+                placeholder="Name, email, office or department"
+                className={`${controlClass()} pl-10! pr-4 h-11`}
+              />
+            </div>
+
+            <div className="flex items-center gap-2 text-xs text-secondary">
+              {/* Counts only once the directory has loaded (no "0 of 0" flash). */}
+              {!loading && (
+                <span role="status"><strong className="text-primary">{filteredEmployees.length}</strong> of {safeEmployees.length} employees</span>
+              )}
+              {hasFilters && <Button variant="ghost" size="sm" onClick={resetFilters}>Clear filters</Button>}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-secondary">
-            {/* Counts only once the directory has loaded (no "0 of 0" flash). */}
-            {!loading && (
-              <span role="status"><strong className="text-primary">{filteredEmployees.length}</strong> of {safeEmployees.length} employees</span>
-            )}
-            {hasFilters && <Button variant="ghost" size="sm" onClick={resetFilters}>Clear filters</Button>}
+          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-x-4 gap-y-1 sm:items-center">
+            {/* Department Filter */}
+            <FilterStrip label="Filter by department" value={selectedDepartment}>
+              <span className="text-xs font-semibold text-secondary uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
+                <Filter className="w-3 h-3" /> Dept:
+              </span>
+              {departmentFilters.map((dep) => {
+                const isSelected = selectedDepartment === dep;
+                return (
+                  <button
+                    key={dep}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedDepartment(dep)}
+                    className={`px-3 py-2 rounded-full text-xs font-medium transition shrink-0 cursor-pointer border ${
+                      isSelected
+                        ? 'bg-accent text-on-accent border-accent shadow-sm shadow-accent/20'
+                        : 'bg-base/80 text-secondary border-border/80 hover:bg-surface hover:text-primary'
+                    }`}
+                  >
+                    {dep}
+                  </button>
+                );
+              })}
+            </FilterStrip>
+
+            {/* Access Level Filter */}
+            <FilterStrip label="Filter by login access" value={selectedAccess}>
+              <span className="text-xs font-semibold text-secondary uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
+                <Users className="w-3 h-3" /> Access:
+              </span>
+              {ACCESS_FILTERS.map((acc) => {
+                const isSelected = selectedAccess === acc;
+                return (
+                  <button
+                    key={acc}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedAccess(acc)}
+                    className={`px-3 py-2 rounded-full text-xs font-medium transition shrink-0 cursor-pointer border ${
+                      isSelected
+                        ? 'bg-accent text-on-accent border-accent shadow-sm shadow-accent/20'
+                        : 'bg-base/80 text-secondary border-border/80 hover:bg-surface hover:text-primary'
+                    }`}
+                  >
+                    {acc}
+                  </button>
+                );
+              })}
+            </FilterStrip>
+
+            {/* Work Mode Filter */}
+            <FilterStrip label="Filter by work mode" value={selectedWorkMode}>
+              <span className="text-xs font-semibold text-secondary uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
+                <MapPin className="w-3 h-3" /> Work mode:
+              </span>
+              {WORK_MODE_FILTERS.map((mode) => {
+                const isSelected = selectedWorkMode === mode.value;
+                return (
+                  <button
+                    key={mode.value}
+                    type="button"
+                    onClick={() => setSelectedWorkMode(mode.value)}
+                    aria-pressed={isSelected}
+                    className={`px-3 py-2 rounded-full text-xs font-medium transition shrink-0 cursor-pointer border ${
+                      isSelected
+                        ? 'bg-accent text-on-accent border-accent shadow-sm shadow-accent/20'
+                        : 'bg-base/80 text-secondary border-border/80 hover:bg-surface hover:text-primary'
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                );
+              })}
+            </FilterStrip>
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:flex-wrap gap-x-4 gap-y-1 sm:items-center">
-          {/* Department Filter */}
-          <FilterStrip label="Filter by department" value={selectedDepartment}>
-            <span className="text-xs font-semibold text-secondary uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
-              <Filter className="w-3 h-3" /> Dept:
-            </span>
-            {departmentFilters.map((dep) => {
-              const isSelected = selectedDepartment === dep;
-              return (
-                <button
-                  key={dep}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => setSelectedDepartment(dep)}
-                  className={`px-3 py-2 rounded-full text-xs font-medium transition shrink-0 cursor-pointer border ${
-                    isSelected
-                      ? 'bg-accent text-on-accent border-accent shadow-sm shadow-accent/20'
-                      : 'bg-base/80 text-secondary border-border/80 hover:bg-surface hover:text-primary'
-                  }`}
-                >
-                  {dep}
-                </button>
-              );
-            })}
-          </FilterStrip>
-
-          {/* Access Level Filter */}
-          <FilterStrip label="Filter by login access" value={selectedAccess}>
-            <span className="text-xs font-semibold text-secondary uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
-              <Users className="w-3 h-3" /> Access:
-            </span>
-            {ACCESS_FILTERS.map((acc) => {
-              const isSelected = selectedAccess === acc;
-              return (
-                <button
-                  key={acc}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => setSelectedAccess(acc)}
-                  className={`px-3 py-2 rounded-full text-xs font-medium transition shrink-0 cursor-pointer border ${
-                    isSelected
-                      ? 'bg-accent text-on-accent border-accent shadow-sm shadow-accent/20'
-                      : 'bg-base/80 text-secondary border-border/80 hover:bg-surface hover:text-primary'
-                  }`}
-                >
-                  {acc}
-                </button>
-              );
-            })}
-          </FilterStrip>
-
-          {/* Work Mode Filter */}
-          <FilterStrip label="Filter by work mode" value={selectedWorkMode}>
-            <span className="text-xs font-semibold text-secondary uppercase tracking-wider mr-1 shrink-0 flex items-center gap-1">
-              <MapPin className="w-3 h-3" /> Work mode:
-            </span>
-            {WORK_MODE_FILTERS.map((mode) => {
-              const isSelected = selectedWorkMode === mode.value;
-              return (
-                <button
-                  key={mode.value}
-                  type="button"
-                  onClick={() => setSelectedWorkMode(mode.value)}
-                  aria-pressed={isSelected}
-                  className={`px-3 py-2 rounded-full text-xs font-medium transition shrink-0 cursor-pointer border ${
-                    isSelected
-                      ? 'bg-accent text-on-accent border-accent shadow-sm shadow-accent/20'
-                      : 'bg-base/80 text-secondary border-border/80 hover:bg-surface hover:text-primary'
-                  }`}
-                >
-                  {mode.label}
-                </button>
-              );
-            })}
-          </FilterStrip>
-        </div>
-      </div>
-
-      {/* Table of Employees: skeleton rows only on the first load; a
-          refresh (or a save) keeps the rows on screen. */}
-      {error && safeEmployees.length > 0 && (
-        <p role="status" className="text-xs text-warning">
-          Couldn&apos;t refresh the list ({error}). Showing the last loaded copy.
-        </p>
-      )}
-      {error && safeEmployees.length === 0 ? (
-        <div className="p-8 bg-danger/10 border border-danger/30 rounded-xl text-center">
-          <p className="text-sm text-danger font-medium">{error}</p>
-        </div>
-      ) : !loading && filteredEmployees.length === 0 ? (
-        <EmptyState
-          icon={Users}
-          title="No Employee Profiles Found"
-          description={
-            hasFilters ? 'No staff members match your current filters.' : 'The company directory is empty.'
-          }
-          actionText={hasFilters ? 'Reset Filters' : (canCreate ? 'Add First Employee' : undefined)}
-          onAction={hasFilters ? resetFilters : () => setIsAddModalOpen(true)}
-        />
-      ) : (
-        <>
-        {/* Phones: one card per employee, same actions as the table row. */}
-        <ul aria-label="Employees" aria-busy={loading || undefined} className="md:hidden space-y-3">
-          {loading ? [1, 2, 3].map((i) => (
-            <li key={i} className="bg-surface rounded-xl border border-border p-4 animate-pulse flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-raised shrink-0" />
-              <div className="flex-1 space-y-1.5">
-                <div className="h-4 bg-raised rounded w-32" />
-                <div className="h-3 bg-raised rounded w-44" />
-              </div>
-            </li>
-          )) : filteredEmployees.map((emp) => (
-            <li
-              key={emp.id}
-              onClick={(e) => handleRowClick(e, emp)}
-              tabIndex={canEdit ? 0 : undefined}
-              onKeyDown={canEdit ? onActivateKey((e) => handleRowClick(e, emp)) : undefined}
-              className={`bg-surface rounded-xl border border-border shadow-sm p-4 space-y-3 ${canEdit ? 'cursor-pointer hover:border-accent/50' : ''}`}
-            >
-              <div className="flex items-start gap-3">
-                <div aria-hidden="true" className="w-9 h-9 rounded-full bg-accent/10 border border-accent/10 flex items-center justify-center text-xs font-bold text-accent uppercase shrink-0 shadow-sm">
-                  {getInitials(emp.name)}
+        {/* Table of Employees: skeleton rows only on the first load; a
+            refresh (or a save) keeps the rows on screen. */}
+        {error && safeEmployees.length > 0 && (
+          <p role="status" className="text-xs text-warning">
+            Couldn&apos;t refresh the list ({error}). Showing the last loaded copy.
+          </p>
+        )}
+        {error && safeEmployees.length === 0 ? (
+          <div className="p-8 bg-danger/10 border border-danger/30 rounded-xl text-center">
+            <p className="text-sm text-danger font-medium">{error}</p>
+          </div>
+        ) : !loading && filteredEmployees.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="No Employee Profiles Found"
+            description={
+              hasFilters ? 'No staff members match your current filters.' : 'The company directory is empty.'
+            }
+            actionText={hasFilters ? 'Reset Filters' : (canCreate ? 'Add First Employee' : undefined)}
+            onAction={hasFilters ? resetFilters : () => setIsAddModalOpen(true)}
+          />
+        ) : (
+          <>
+          {/* Phones: one card per employee, same actions as the table row. */}
+          <ul aria-label="Employees" aria-busy={loading || undefined} className="md:hidden space-y-3">
+            {loading ? [1, 2, 3].map((i) => (
+              <li key={i} className="bg-surface rounded-xl border border-border p-4 animate-pulse flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-raised shrink-0" />
+                <div className="flex-1 space-y-1.5">
+                  <div className="h-4 bg-raised rounded w-32" />
+                  <div className="h-3 bg-raised rounded w-44" />
                 </div>
-                <div className="min-w-0 flex-1">
-                  {renderBadges(emp)}
-                  <div className="text-xs text-secondary wrap-anywhere">{emp.email}</div>
-                  <div className="text-xs text-secondary mt-0.5 truncate">
-                    {[emp.department, emp.location].filter(Boolean).join(' · ') || '—'}
+              </li>
+            )) : filteredEmployees.map((emp) => (
+              <li
+                key={emp.id}
+                onClick={(e) => handleRowClick(e, emp)}
+                tabIndex={canEdit ? 0 : undefined}
+                onKeyDown={canEdit ? onActivateKey((e) => handleRowClick(e, emp)) : undefined}
+                className={`bg-surface rounded-xl border border-border shadow-sm p-4 space-y-3 ${canEdit ? 'cursor-pointer hover:border-accent/50' : ''}`}
+              >
+                <div className="flex items-start gap-3">
+                  <div aria-hidden="true" className="w-9 h-9 rounded-full bg-accent/10 border border-accent/10 flex items-center justify-center text-xs font-bold text-accent uppercase shrink-0 shadow-sm">
+                    {getInitials(emp.name)}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    {renderBadges(emp)}
+                    <div className="text-xs text-secondary wrap-anywhere">{emp.email}</div>
+                    <div className="text-xs text-secondary mt-0.5 truncate">
+                      {[emp.department, emp.location].filter(Boolean).join(' · ') || '—'}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">{renderAccess(emp)}</div>
-                {renderActions(emp)}
-              </div>
-            </li>
-          ))}
-        </ul>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">{renderAccess(emp)}</div>
+                  {renderActions(emp)}
+                </div>
+              </li>
+            ))}
+          </ul>
 
-        <div className="hidden md:block bg-surface rounded-xl border border-border shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table aria-label="Employees" aria-busy={loading || undefined} className="w-full text-left text-sm">
-              <thead className="bg-base/60 border-b border-border text-xs text-secondary uppercase tracking-wider">
-                <tr>
-                  <th scope="col" className="px-5 py-3.5 font-semibold">Employee</th>
-                  <th scope="col" className={`${FROM_LG} px-5 py-3.5 font-semibold`}>Department</th>
-                  <th scope="col" className={`${FROM_XL} px-5 py-3.5 font-semibold`}>Location</th>
-                  <th scope="col" className="px-5 py-3.5 font-semibold">Access Level</th>
-                  <th scope="col" className="px-5 py-3.5 font-semibold text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {loading ? [1, 2, 3, 4, 5].map((i) => (
-                  <tr key={i} className="animate-pulse">
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-9 h-9 rounded-xl bg-raised shrink-0" />
-                        <div className="space-y-1.5">
-                          <div className="h-4 bg-raised rounded w-32" />
-                          <div className="h-3 bg-raised rounded w-44" />
-                        </div>
-                      </div>
-                    </td>
-                    <td className={`${FROM_LG} px-5 py-3`}><div className="h-4 bg-raised rounded w-24" /></td>
-                    <td className={`${FROM_XL} px-5 py-3`}><div className="h-4 bg-raised rounded w-20" /></td>
-                    <td className="px-5 py-3"><div className="h-5 bg-raised rounded-full w-24" /></td>
-                    <td className="px-5 py-3"><div className="h-8 bg-raised rounded-lg w-28 ml-auto" /></td>
+          <div className="hidden md:block bg-surface rounded-xl border border-border shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+              <table aria-label="Employees" aria-busy={loading || undefined} className="w-full text-left text-sm">
+                <thead className="bg-base/60 border-b border-border text-xs text-secondary uppercase tracking-wider">
+                  <tr>
+                    <th scope="col" className="px-5 py-3.5 font-semibold">Employee</th>
+                    <th scope="col" className={`${FROM_LG} px-5 py-3.5 font-semibold`}>Department</th>
+                    <th scope="col" className={`${FROM_XL} px-5 py-3.5 font-semibold`}>Location</th>
+                    <th scope="col" className="px-5 py-3.5 font-semibold">Access Level</th>
+                    <th scope="col" className="px-5 py-3.5 font-semibold text-right">Actions</th>
                   </tr>
-                )) : filteredEmployees.map((emp) => (
-                  <tr
-                    key={emp.id}
-                    onClick={(e) => handleRowClick(e, emp)}
-                    tabIndex={canEdit ? 0 : undefined}
-                    onKeyDown={canEdit ? onActivateKey((e) => handleRowClick(e, emp)) : undefined}
-                    className={`hover:bg-raised/30 transition-colors group ${canEdit ? 'cursor-pointer' : ''}`}>
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-3">
-                        <div aria-hidden="true" className="w-9 h-9 rounded-full bg-accent/10 border border-accent/10 flex items-center justify-center text-xs font-bold text-accent uppercase shrink-0 shadow-sm">
-                          {getInitials(emp.name)}
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {loading ? [1, 2, 3, 4, 5].map((i) => (
+                    <tr key={i} className="animate-pulse">
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-raised shrink-0" />
+                          <div className="space-y-1.5">
+                            <div className="h-4 bg-raised rounded w-32" />
+                            <div className="h-3 bg-raised rounded w-44" />
+                          </div>
                         </div>
-                        <div>
-                          {renderBadges(emp)}
-                          <div className="text-xs text-secondary">{emp.email}</div>
-                          {(emp.department || emp.location) && (
-                            <div className="lg:hidden text-xs text-secondary mt-0.5">
-                              {[emp.department, emp.location].filter(Boolean).join(' · ')}
-                            </div>
-                          )}
+                      </td>
+                      <td className={`${FROM_LG} px-5 py-3`}><div className="h-4 bg-raised rounded w-24" /></td>
+                      <td className={`${FROM_XL} px-5 py-3`}><div className="h-4 bg-raised rounded w-20" /></td>
+                      <td className="px-5 py-3"><div className="h-5 bg-raised rounded-full w-24" /></td>
+                      <td className="px-5 py-3"><div className="h-8 bg-raised rounded-lg w-28 ml-auto" /></td>
+                    </tr>
+                  )) : filteredEmployees.map((emp) => (
+                    <tr
+                      key={emp.id}
+                      onClick={(e) => handleRowClick(e, emp)}
+                      tabIndex={canEdit ? 0 : undefined}
+                      onKeyDown={canEdit ? onActivateKey((e) => handleRowClick(e, emp)) : undefined}
+                      className={`hover:bg-raised/30 transition-colors group ${canEdit ? 'cursor-pointer' : ''}`}>
+                      <td className="px-5 py-3">
+                        <div className="flex items-center gap-3">
+                          <div aria-hidden="true" className="w-9 h-9 rounded-full bg-accent/10 border border-accent/10 flex items-center justify-center text-xs font-bold text-accent uppercase shrink-0 shadow-sm">
+                            {getInitials(emp.name)}
+                          </div>
+                          <div>
+                            {renderBadges(emp)}
+                            <div className="text-xs text-secondary">{emp.email}</div>
+                            {(emp.department || emp.location) && (
+                              <div className="lg:hidden text-xs text-secondary mt-0.5">
+                                {[emp.department, emp.location].filter(Boolean).join(' · ')}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </td>
-                    <td className={`${FROM_LG} px-5 py-3 text-secondary`}>
-                      {emp.department || '—'}
-                      {/* Location has its own column from xl. */}
-                      {emp.location && <div className="xl:hidden text-xs mt-0.5">{emp.location}</div>}
-                    </td>
-                    <td className={`${FROM_XL} px-5 py-3 text-secondary`}>{emp.location || '—'}</td>
-                    <td className="px-5 py-3">
-                      {renderAccess(emp)}
-                    </td>
-                    <td className="px-5 py-3 text-right">
-                      {renderActions(emp)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                      </td>
+                      <td className={`${FROM_LG} px-5 py-3 text-secondary`}>
+                        {emp.department || '—'}
+                        {/* Location has its own column from xl. */}
+                        {emp.location && <div className="xl:hidden text-xs mt-0.5">{emp.location}</div>}
+                      </td>
+                      <td className={`${FROM_XL} px-5 py-3 text-secondary`}>{emp.location || '—'}</td>
+                      <td className="px-5 py-3">
+                        {renderAccess(emp)}
+                      </td>
+                      <td className="px-5 py-3 text-right">
+                        {renderActions(emp)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+          </>
+        )}
         </>
-      )}
-      </>
-      )}
+        )}
 
-      {activeTab === 'roles' && canManageRoles && (
-        <RoleManagementPanel
-          employees={safeEmployees}
-          onRoleChange={changeRoleInline}
-        />
-      )}
+        {activeTab === 'roles' && canManageRoles && (
+          <RoleManagementPanel
+            employees={safeEmployees}
+            onRoleChange={changeRoleInline}
+          />
+        )}
+      </SegmentPanel>
 
       <EditEmployeeModal
         isOpen={isEditModalOpen}

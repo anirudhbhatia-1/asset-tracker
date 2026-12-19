@@ -127,7 +127,7 @@ export default function BulkCsvUpload() {
           Prefer Excel? The Excel template has dropdowns for status, category, location and employee email,
           a &ldquo;How to fill&rdquo; sheet with examples, and records returns on the employee&rsquo;s history.
           Upload it with <strong className="text-primary">Import Excel</strong> on the{' '}
-          <Link to="/inventory" className="text-accent hover:underline">Inventory</Link> page.
+          <Link to="/inventory" className="text-accent underline underline-offset-2">Inventory</Link> page.
         </p>
         <Button variant="secondary" size="sm" onClick={downloadImportTemplate} className="shrink-0">
           <FileSpreadsheet className="w-3.5 h-3.5" /> Excel template
@@ -219,7 +219,7 @@ export default function BulkCsvUpload() {
               <p className="text-sm text-success flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4" /> {result.imported} assets added to inventory.
               </p>
-              <Link to="/inventory" className="text-sm font-semibold text-accent hover:underline">
+              <Link to="/inventory" className="text-sm font-semibold text-accent underline underline-offset-2">
                 View in Inventory →
               </Link>
             </div>

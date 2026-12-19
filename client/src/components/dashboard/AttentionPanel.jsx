@@ -92,13 +92,16 @@ function AttentionItem({ item }) {
  * GET /dashboard/attention (already limited to what they may see). Takes
  * little room when nothing is due; collapsible (remembered per browser).
  */
-export default function AttentionPanel({ className = '' }) {
+export default function AttentionPanel({ className = '', compact = false }) {
   const { items, loading, error, refresh } = useAttention();
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [preference, setCollapsed] = useState(readCollapsed);
+  const [expanded, setExpanded] = useState(false);
+  const collapsed = compact ? !expanded : preference;
   const headingId = useId();
   const bodyId = useId();
 
   const toggle = () => {
+    if (compact) return setExpanded(open => !open);
     setCollapsed((prev) => {
       writeCollapsed(!prev);
       return !prev;
@@ -109,7 +112,7 @@ export default function AttentionPanel({ className = '' }) {
     return (
       <section aria-label="Needs attention" aria-busy="true" className={`space-y-3 ${className}`}>
         <Skeleton className="h-5 w-40 bg-raised rounded" />
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        <div hidden={collapsed} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
           {[0, 1, 2].map((i) => <Skeleton key={i} className={`h-32 bg-raised/70 rounded-xl ${i > 0 ? 'hidden md:block' : ''} ${i > 1 ? 'md:hidden xl:block' : ''}`} />)}
         </div>
       </section>

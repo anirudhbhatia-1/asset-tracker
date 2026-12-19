@@ -73,7 +73,7 @@ export default function EmployeePicker({ people, query, setQuery, choose, render
           aria-controls={`${id}-list`} aria-expanded={results.length > 0}
           aria-activedescendant={results[active] ? `${id}-row-${active}` : undefined}
           placeholder="Name, email or department" value={query} onChange={e => search(e.target.value)}
-          onKeyDown={handleKey} className={`${controlClass()} h-11 px-9! max-sm:text-base!`} />
+          onKeyDown={handleKey} className={`${controlClass()} h-11 px-9! max-sm:text-[length:1rem]!`} />
         {query && (
           <button type="button" onClick={() => { search(''); input.current.focus(); }}
             aria-label="Clear search" className="absolute right-0 top-0 size-11 grid place-items-center text-secondary cursor-pointer">

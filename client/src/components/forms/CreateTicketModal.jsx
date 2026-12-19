@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { getEmployeeAssets } from '../../api/employeesApi';
 import { getCategories } from '../../api/categoriesApi';
 import toast from 'react-hot-toast';
-import Modal from '../ui/Modal';
+import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
 import Field, { Input, Select, Textarea } from '../ui/Field';
 import { DEFAULT_PRIORITY, PRIORITIES, QUEUE_HINTS, defaultQueueFor, queueLabel, resolveRequestedItem } from '../../utils/ticketMeta';
@@ -132,13 +132,16 @@ const CreateTicketModal = ({ isOpen, onClose, onSubmit, initialType = 'issue', i
   };
 
   return (
-    <Modal fitViewport
+    <DraftModal
+      busy={submitting}
+      dirty={title || description || requestText || type !== initialType || String(assetId ?? '') !== String(initialAssetId ?? '') ||
+        priority !== DEFAULT_PRIORITY || targetAdminType !== defaultQueueFor(initialType)}
       isOpen={isOpen}
       onClose={onClose}
       title="Raise a Ticket"
-      footer={!loadingContext && (
+      footer={requestClose => !loadingContext && (
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={requestClose}>Cancel</Button>
           <Button type="submit" form="create-ticket-form" loading={submitting}>Submit Ticket</Button>
         </>
       )}
@@ -244,7 +247,7 @@ const CreateTicketModal = ({ isOpen, onClose, onSubmit, initialType = 'issue', i
           </div>
         </form>
       )}
-    </Modal>
+    </DraftModal>
   );
 };
 

@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-async function openWorkspace(page, path, data) {
-  const user = { id: 1, role: 'director', name: 'Test Director' };
+async function openWorkspace(page, path, data, user = { id: 1, role: 'director', name: 'Test Director' }) {
   await page.addInitScript(account => {
     sessionStorage.setItem('token', 'test');
     sessionStorage.setItem('user', JSON.stringify(account));
@@ -19,7 +18,7 @@ test('ticket counts follow the priority filter and keyboard navigation', async (
     {id: 2, title: 'Display cable', priority:'low', status:'resolved'},
   ]});
   await expect(page.getByText('1 ticket shown')).toBeVisible();
-  await page.getByRole('tab', {name:/Open & In Progress/}).press('End');
+  await page.getByRole('radio', {name:/Open & In Progress/}).press('End');
   await expect(page.getByText('2 tickets shown')).toBeVisible();
   await page.getByLabel('Priority', {exact:true}).selectOption('high');
   await expect(page.getByText('1 ticket shown')).toBeVisible();
@@ -132,4 +131,270 @@ test('offboarding retries the directory, blocks duplicate submissions and forget
   await dialog.getByRole('option', {name:'Sam'}).click();
   await expect(dialog.getByLabel('Notes')).toHaveValue('');
   await expect(submit).toBeEnabled();
+});
+
+for (const theme of ['light', 'dark']) {
+  test(`scanner shows typed codes in ${theme} mode`, async ({ page }) => {
+    await page.addInitScript(value => localStorage.setItem('assettrack-theme', value), theme);
+    await openWorkspace(page, '/scanner', {});
+    const input = page.getByLabel('Asset ID or serial number');
+    await input.pressSequentially('TV-005');
+    await expect(input).toHaveValue('TV-005');
+    const label = page.locator('label[for="manual-serial"]');
+    const foreground = await label.evaluate(el => getComputedStyle(el).color);
+    await expect(input).toHaveCSS('color', foreground);
+    await expect(input).not.toHaveCSS('background-color', foreground);
+  });
+}
+
+test('scanner asks on demand and recovers with manual lookup after denial', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.attempts = 0;
+    Object.defineProperty(navigator, 'mediaDevices', {value:{getUserMedia:async () => {
+      window.attempts++;
+      throw new DOMException('Blocked','NotAllowedError');
+    }}});
+  });
+  await openWorkspace(page, '/scanner', {'serial/scan/X123': {
+    id: 5, name:'Field laptop', assetTag:'TV-005', serialNumber:'X123', status:'available',
+  }});
+  const input = page.getByLabel('Asset ID or serial number');
+  await expect(input).toBeVisible();
+  expect(await page.evaluate(() => window.attempts)).toBe(0);
+  await page.getByRole('button',{name:'Start camera'}).click();
+  await expect(page.getByText(/Allow camera access in site settings/)).toBeVisible();
+  await input.fill('X123');
+  await input.press('Enter');
+  await expect(page.getByText('TV-005')).toHaveCount(2);
+  await expect(page.getByRole('link',{name:'Open details'})).toHaveAttribute('href','/inventory/5');
+  await page.getByRole('button',{name:'Clear',exact:true}).first().click();
+  await expect(input).toHaveValue('');
+  expect(await page.evaluate(() => window.attempts)).toBe(1);
+});
+
+test('scanner releases a late camera grant and decodes a simulated label', async ({ page }) => {
+  await page.addInitScript(() => {
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    window.BarcodeDetector = class { async detect() { return [{ rawValue: 'SIM' }]; } };
+    Object.defineProperty(navigator, 'mediaDevices', {value:{getUserMedia:() => new Promise(resolve => {
+      window.grant = () => {
+        const stream = canvas.captureStream(10);
+        window.track = stream.getVideoTracks()[0];
+        resolve(stream);
+        setTimeout(() => ctx.fillRect(0,0,20,20), 100);
+      };
+    })}});
+  });
+  await openWorkspace(page, '/scanner', { 'serial/scan/SIM':{id:4,serialNumber:'SIM',name:'Simulated device',status:'available'} });
+  const start = page.getByRole('button',{name:'Start camera'});
+  await start.click();
+  await page.getByRole('button',{name:'Cancel'}).click();
+  await page.evaluate(() => window.grant());
+  await expect.poll(() => page.evaluate(() => window.track.readyState)).toBe('ended');
+  await start.click();
+  await page.evaluate(() => window.grant());
+  await expect(page.getByText('Asset found',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Stop camera'}).click();
+  expect(await page.evaluate(() => window.track.readyState)).toBe('ended');
+});
+
+// iPhone browsers and Firefox have no BarcodeDetector: the bundled reader must
+// still read a label once the camera picture is already playing.
+test('scanner reads a serial-number QR label without a native barcode detector', async ({ page }) => {
+  await page.addInitScript({ path: 'client/node_modules/@zxing/library/umd/index.min.js' });
+  await page.addInitScript(() => {
+    window.BarcodeDetector = undefined;
+    const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 320 });
+    const ctx = canvas.getContext('2d');
+    const draw = () => {
+      const matrix = new window.ZXing.QRCodeWriter().encode('PF2ABC34', window.ZXing.BarcodeFormat.QR_CODE, 280, 280, new Map());
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, 320, 320);
+      ctx.fillStyle = '#000';
+      for (let x = 0; x < matrix.getWidth(); x++) {
+        for (let y = 0; y < matrix.getHeight(); y++) if (matrix.get(x, y)) ctx.fillRect(x + 20, y + 20, 1, 1);
+      }
+    };
+    Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: async () => {
+      draw();
+      const stream = canvas.captureStream(10);
+      setInterval(draw, 100);
+      return stream;
+    } } });
+  });
+  // On a phone the reader's code arrives after the camera picture has started.
+  await page.route(/zxing/, async route => { await new Promise(r => setTimeout(r, 1500)); await route.continue(); });
+  await openWorkspace(page, '/scanner', { 'serial/scan/PF2ABC34': { id: 7, serialNumber: 'PF2ABC34', assetTag: 'TV-LAP-0007', name: 'Scanned laptop', status: 'available' } });
+  await page.getByRole('button', { name: 'Start camera' }).click();
+  await expect(page.getByText('Asset found', { exact: true })).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Scanned laptop').first()).toBeVisible();
+});
+
+test('sign-in recovers after a rejected password and restores the requested page', async ({page}) => {
+  const user = {id: 1, role:'director', name:'Test Director'};
+  await page.route('/api/**', route => {
+    if (route.request().url().endsWith('/auth/login')) {
+      if (route.request().postDataJSON().password === 'wrong') return route.fulfill({status:401,json:{message:'Try again'}});
+      return route.fulfill({json:{data:{user,token:'test'}}});
+    }
+    return route.fulfill({json:{data:route.request().url().endsWith('/auth/me') ? user : []}});
+  });
+  await page.goto('/scanner');
+  await page.getByLabel('Email',{exact:true}).fill('tester@example.test');
+  const password = page.getByLabel('Password',{exact:true});
+  await password.fill('wrong');
+  await page.getByRole('button',{name:'Show password'}).click();
+  await expect(password).toHaveAttribute('type','text');
+  await page.getByRole('button',{name:'Hide password'}).click();
+  await password.press('Enter');
+  await expect(page.locator('#login-error')).toBeVisible();
+  await password.fill('correct');
+  await expect(page.locator('#login-error')).toHaveCount(0);
+  await password.press('Enter');
+  await expect(page).toHaveURL('/scanner');
+});
+
+test('profile supports cancel, keyboard save and long assigned serials', async ({ page }) => {
+  const profile = {name:'Sam',email:'long'.repeat(14)+'@example.test'};
+  await openWorkspace(page,'/profile',{'employees/me':profile,'employees/1/assets':[
+    {id:5,name:'Laptop',serialNumber:'S'.repeat(65),assetTag:'TV-456',status:'in-use'}
+  ]});
+  await page.route('/api/employees/me', route => route.fulfill({json:{data:{...profile,name:route.request().postDataJSON()?.name ?? profile.name}}}));
+  const edit = page.getByRole('button',{name:'Edit name'});
+  await edit.click();
+  const input = page.getByRole('textbox',{name:'Name'});
+  await input.fill('Discard');
+  await input.press('Escape');
+  await edit.click();
+  await expect(input).toHaveValue('Sam');
+  await input.fill('Sam Rao');
+  await input.press('Enter');
+  await expect(page.getByRole('heading',{name:'Sam Rao'})).toBeVisible();
+  await expect(page.getByText('TV-456')).toBeVisible();
+  expect(await page.locator('main').evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2);
+});
+
+test('settings search can recover from no results across sections and malformed addresses', async ({page}) => {
+  await openWorkspace(page, '/settings/roles', {
+    roles:[{id:1,name:'Support',permissions:[],activeUserCount:3}],
+    categories:[{id:1,name:'Laptop',fields:[]}],
+    locations:[{id:1,name:'North',addresses:'invalid'},{id:2,name:'South',addresses:['Market Road']}],
+  });
+  for (const section of ['roles','categories','locations']) {
+    if (section !== 'roles') await page.getByRole('navigation',{name:'Settings sections'}).getByRole('link',{name:section}).click();
+    const input = page.getByRole('searchbox',{name:'Search '+section});
+    await input.fill('no such entry');
+    await page.getByRole('button',{name:'Clear search'}).click();
+    await expect(input).toHaveValue('');
+  }
+  await page.getByLabel('Search locations').fill('market south');
+  await expect(page.getByText('1 of 2 locations')).toBeVisible();
+  await expect(page.getByText('North',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Manage addresses for South'}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByLabel('Search locations')).toHaveValue('market south');
+});
+
+test('global search opens batch QR printing from the keyboard', async ({ page }) => {
+  await openWorkspace(page, '/scanner', {});
+  await page.getByRole('heading', {name:/scanner/i}).first().waitFor();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox', {name:/Search assets/}).fill('batch qr');
+  await page.getByRole('option', {name:/Print QR labels/}).waitFor();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/audits\?view=labels/);
+});
+
+test('notifications distinguish failed requests from an empty inbox', async ({ page }) => {
+  await openWorkspace(page, '/scanner', {});
+  const bell = page.getByRole('button', {name:/View notifications/});
+  await bell.waitFor();
+  let offline = true;
+  await page.route('/api/notifications', route => route.fulfill(offline
+    ? {status: 503, json: {}}
+    : {json: {data: [{id: 5, title: 'Ready for collection', createdAt: new Date().toISOString()}]}}));
+  await bell.click();
+  const panel = page.getByRole('dialog', {name:'Notifications'});
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await expect(panel.getByText(/all caught up/)).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.getItem('last_notification_read_at:1'))).toBeNull();
+  offline = false;
+  await panel.getByRole('button', {name:'Retry'}).click();
+  await expect(panel.getByText('Ready for collection')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(bell).toBeFocused();
+});
+
+test('registration keeps the draft until navigation is confirmed', async ({page}) => {
+  await openWorkspace(page, '/inventory/new', {});
+  const name = page.getByPlaceholder(/MacBook Pro/).first();
+  await name.fill('Draft laptop');
+  await page.getByRole('link', {name:'Go back'}).click();
+  await page.getByRole('button', {name:'Keep editing'}).click();
+  await expect(name).toHaveValue('Draft laptop');
+  await page.getByRole('button', {name:'Cancel',exact:true}).last().click();
+  await page.getByRole('button',{name:'Discard',exact:true}).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+});
+
+test('ticket Escape can keep or discard a draft', async ({page}) => {
+  await openWorkspace(page, '/tickets', {});
+  const open = page.getByRole('button',{name:/Raise Ticket/i}).first();
+  await open.click();
+  const title = page.getByRole('dialog').getByRole('textbox',{name:/Title/});
+  await title.fill('Laptop repair');
+  await title.press('Escape');
+  await page.getByRole('button',{name:'Keep editing'}).click();
+  await expect(title).toHaveValue('Laptop repair');
+  await title.press('Escape');
+  await page.getByRole('button',{name:'Discard',exact:true}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await open.click();
+  await expect(title).toHaveValue('');
+});
+
+test('a non-Director is only offered role changes the server allows', async ({page}) => {
+  const admin = {id: 1, role: 'admin', name: 'Test Admin', permissions: ['employees:read', 'roles:read', 'roles:manage', 'assets:read']};
+  await openWorkspace(page, '/employees', {
+    employees: [
+      {id: 8, name: 'Dana', email: 'dana@example.test', role: 'director', isDirector: true, roleId: 1, hasLogin: true},
+      {id: 9, name: 'Casey', email: 'casey@example.test', role: 'employee', roleId: 4, hasLogin: true},
+    ],
+    roles: [
+      {id: 1, name: 'Director', isDirector: true, isSystem: true, permissions: [{key: '*'}]},
+      {id: 4, name: 'Employee', isSystem: true, permissions: [{key: 'tickets:create'}]},
+      {id: 2, name: 'Asset viewer', permissions: [{key: 'assets:read'}]},
+      {id: 3, name: 'Auditor', permissions: [{key: 'audit:read'}]},
+    ],
+  }, admin);
+  await page.getByRole('tab', {name: 'Role Management'}).click();
+  await expect(page.getByLabel(/Change role for Dana/)).toBeDisabled();
+  const casey = page.getByLabel(/Change role for Casey/);
+  await expect(casey).toBeEnabled();
+  await expect(casey.locator('option')).toHaveText(['Employee', 'Asset viewer']);
+});
+
+test('role changes require confirmation before sending a request', async ({page}) => {
+  let writes = 0;
+  let sent = null;
+  await openWorkspace(page, '/employees', {employees:[{id:9,name:'Casey',email:'casey@example.test',role:'employee',roleId:4,hasLogin:true}],roles:[{id:4,name:'Employee'},{id:2,name:'Admin'}]});
+  await page.route('/api/**',route=>{
+    if(route.request().method()==='GET') return route.fallback();
+    writes++;
+    sent = { method: route.request().method(), path: new URL(route.request().url()).pathname, body: route.request().postDataJSON() };
+    return route.fulfill({json:{data:{}}});
+  });
+  await page.getByRole('tab',{name:'Role Management'}).click();
+  const selector = page.getByLabel(/Change role for Casey/);
+  await selector.selectOption('2');
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(selector).toHaveValue('4');
+  expect(writes).toBe(0);
+  await selector.selectOption('2');
+  await page.getByRole('button',{name:'Apply role change'}).click();
+  await expect.poll(()=>writes).toBe(1);
+  expect(sent).toEqual({ method: 'PATCH', path: '/api/employees/9/role', body: { roleId: 2 } });
 });

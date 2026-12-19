@@ -1,12 +1,12 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, RouterProvider, Outlet, Route, Navigate, useLocation, useRouteError } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { ThemeProvider } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import ProtectedRoute from './components/layout/ProtectedRoute';
 
 import MainLayout from './components/layout/MainLayout';
-import RouteErrorBoundary from './components/ErrorBoundary';
+import RouteErrorBoundary, { ErrorFallback } from './components/ErrorBoundary';
 import { recordLocation } from './utils/navHistory';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -83,90 +83,100 @@ const RoleBasedDashboard = () => {
   return <EmployeeDashboard />;
 };
 
-const App = () => {
+// Errors outside any page (sign-in state, toasts) get the app's own screen
+// instead of the router's bare default.
+function RootError() {
+  return <ErrorFallback fullScreen error={useRouteError()}
+    onReload={() => window.location.reload()} onGoHome={() => window.location.assign('/')} />;
+}
+
+function AppShell() {
   return (
-    <ThemeProvider>
-      <BrowserRouter>
-        <AuthProvider>
-          <LocationTracker />
-          <AppToaster />
-          <RouteErrorBoundary fullScreen>
-          <Suspense fallback={
-            <div className="flex h-screen w-full items-center justify-center bg-base">
-              <div className="flex flex-col items-center gap-4">
-                <div className="w-12 h-12 border-4 border-accent border-t-transparent rounded-full animate-spin"></div>
-                <p className="text-secondary text-sm font-medium animate-pulse">Loading AssetTrack…</p>
-              </div>
-            </div>
-          }>
-            <Routes>
-              <Route path="/login" element={<Login />} />
-              <Route path="/" element={<ProtectedRoute />}>
-                <Route element={<MainLayout />}>
-                  {/* Common Routes */}
-                  <Route index element={<RoleBasedDashboard />} />
-                  
-                  {/* Profile — accessible to all authenticated users */}
-                  <Route path="profile" element={<ProfilePage />} />
-
-                  {/* Settings Routes */}
-                  <Route element={<ProtectedRoute requiredAnyPermission={['roles:read', 'categories:manage', 'locations:manage', 'audit:read']} />}>
-                    <Route path="settings/*" element={<Settings />} />
-                  </Route>
-
-                  {/* Inventory & Asset Routes — Static routes FIRST */}
-                  <Route element={<ProtectedRoute requiredPermission="assets:create" />}>
-                    <Route path="inventory/new" element={<AddEditAsset />} />
-                  </Route>
-
-                  <Route element={<ProtectedRoute requiredPermission="assets:read" />}>
-                    <Route path="inventory" element={<Inventory />} />
-                    <Route path="inventory/:id" element={<AssetDetail />} />
-                    <Route path="assets/:id" element={<AssetDetail />} />
-                  </Route>
-
-                  <Route element={<ProtectedRoute requiredPermission="assets:update" />}>
-                    <Route path="inventory/:id/edit" element={<AddEditAsset />} />
-                  </Route>
-
-                  <Route element={<ProtectedRoute requiredPermission="scanner:read" />}>
-                    <Route path="scanner" element={<Scanner />} />
-                  </Route>
-
-                  {/* Tickets Route */}
-                  <Route element={<ProtectedRoute requiredPermission="tickets:read" />}>
-                    <Route path="tickets" element={<Tickets />} />
-                  </Route>
-
-                  {/* Employees & Onboarding Routes */}
-                  <Route element={<ProtectedRoute requiredPermission="employees:read" />}>
-                    <Route path="employees" element={<Employees />} />
-                  </Route>
-
-                  <Route element={<ProtectedRoute requiredPermission="onboarding:read" />}>
-                    <Route path="onboarding" element={<Onboarding />} />
-                  </Route>
-
-                  <Route element={<ProtectedRoute requiredPermission="offboarding:read" />}>
-                    <Route path="offboarding" element={<Offboarding />} />
-                  </Route>
-
-                  <Route element={<ProtectedRoute requiredPermission="asset_audits:read" />}>
-                    <Route path="audits" element={<AssetAudits />} />
-                  </Route>
-
-                  {/* Catch-all Route for 404s (signed-out users are sent to
-                      /login by the ProtectedRoute above before reaching it) */}
-                  <Route path="*" element={<NotFound />} />
-                </Route>
-              </Route>
-            </Routes>
-          </Suspense>
-          </RouteErrorBoundary>
-        </AuthProvider>
-      </BrowserRouter>
-    </ThemeProvider>
+    <AuthProvider>
+      <LocationTracker />
+      <AppToaster />
+      <RouteErrorBoundary fullScreen>
+      <Suspense fallback={
+        <div className="flex h-screen w-full items-center justify-center bg-base">
+          <div className="flex flex-col items-center gap-4">
+            <div className="w-12 h-12 border-4 border-accent border-t-transparent rounded-full animate-spin"></div>
+            <p className="text-secondary text-sm font-medium animate-pulse">Loading AssetTrack…</p>
+          </div>
+        </div>
+      }>
+        <Outlet />
+      </Suspense>
+      </RouteErrorBoundary>
+    </AuthProvider>
   );
-};
+}
 
-export default App;
+// A data router lets unsaved forms guard browser Back and in-app links alike.
+const router = createBrowserRouter(createRoutesFromElements(
+  <Route element={<AppShell />} errorElement={<RootError />}>
+    <Route path="/login" element={<Login />} />
+    <Route path="/" element={<ProtectedRoute />}>
+      <Route element={<MainLayout />}>
+        {/* Common Routes */}
+        <Route index element={<RoleBasedDashboard />} />
+
+        {/* Profile — accessible to all authenticated users */}
+        <Route path="profile" element={<ProfilePage />} />
+
+        {/* Settings Routes */}
+        <Route element={<ProtectedRoute requiredAnyPermission={['roles:read', 'categories:manage', 'locations:manage', 'audit:read']} />}>
+          <Route path="settings/*" element={<Settings />} />
+        </Route>
+
+        {/* Inventory & Asset Routes — Static routes FIRST */}
+        <Route element={<ProtectedRoute requiredPermission="assets:create" />}>
+          <Route path="inventory/new" element={<AddEditAsset />} />
+        </Route>
+
+        <Route element={<ProtectedRoute requiredPermission="assets:read" />}>
+          <Route path="inventory" element={<Inventory />} />
+          <Route path="inventory/:id" element={<AssetDetail />} />
+          <Route path="assets/:id" element={<AssetDetail />} />
+        </Route>
+
+        <Route element={<ProtectedRoute requiredPermission="assets:update" />}>
+          <Route path="inventory/:id/edit" element={<AddEditAsset />} />
+        </Route>
+
+        <Route element={<ProtectedRoute requiredPermission="scanner:read" />}>
+          <Route path="scanner" element={<Scanner />} />
+        </Route>
+
+        {/* Tickets Route */}
+        <Route element={<ProtectedRoute requiredPermission="tickets:read" />}>
+          <Route path="tickets" element={<Tickets />} />
+        </Route>
+
+        {/* Employees & Onboarding Routes */}
+        <Route element={<ProtectedRoute requiredPermission="employees:read" />}>
+          <Route path="employees" element={<Employees />} />
+        </Route>
+
+        <Route element={<ProtectedRoute requiredPermission="onboarding:read" />}>
+          <Route path="onboarding" element={<Onboarding />} />
+        </Route>
+
+        <Route element={<ProtectedRoute requiredPermission="offboarding:read" />}>
+          <Route path="offboarding" element={<Offboarding />} />
+        </Route>
+
+        <Route element={<ProtectedRoute requiredPermission="asset_audits:read" />}>
+          <Route path="audits" element={<AssetAudits />} />
+        </Route>
+
+        {/* Catch-all Route for 404s (signed-out users are sent to
+            /login by the ProtectedRoute above before reaching it) */}
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Route>
+  </Route>
+));
+
+export default function App() {
+  return <ThemeProvider><RouterProvider router={router} /></ThemeProvider>;
+}

@@ -104,7 +104,7 @@ export default function AuditReports({ type, onTypeChange, onOpenAudit }) {
                 ? `Showing the first ${report.rows.length} of ${report.total} rows. Excel and PDF include all of them.`
                 : `${report.total} row${report.total === 1 ? '' : 's'}`}
             </p>
-            <div className="overflow-x-auto rounded-2xl border border-border bg-surface shadow-sm" tabIndex={0} role="region" aria-label={report.title}>
+            <div className="relative overflow-x-auto rounded-2xl border border-border bg-surface shadow-sm" tabIndex={0} role="region" aria-label={report.title}>
               <table className="w-full text-sm">
                 <thead className="bg-raised/60 text-left text-xs text-secondary">
                   <tr>{report.columns.map(column => <th key={column.key} scope="col" className="px-3 py-2.5 font-semibold whitespace-nowrap">{column.header}</th>)}

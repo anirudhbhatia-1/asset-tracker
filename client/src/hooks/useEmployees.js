@@ -42,11 +42,17 @@ export default function useEmployees() {
   const changeRoleInline = useCallback(async (employeeId, newRole) => {
     try {
       await updateEmployeeRole(employeeId, newRole);
-      await reloadEmployees();
-      toast.success('Role updated successfully');
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to update role');
+      return false;
     }
+    toast.success('Role updated successfully');
+    try {
+      await reloadEmployees();
+    } catch {
+      toast.error('Role updated, but the list could not refresh. Reload the page to see it.');
+    }
+    return true;
   }, []);
 
   const addEmployee = async (data) => {

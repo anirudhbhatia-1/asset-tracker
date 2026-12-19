@@ -10,7 +10,6 @@ import TicketDetailsModal from '../components/tickets/TicketDetailsModal';
 import ReopenTicketModal from '../components/tickets/ReopenTicketModal';
 import StatusBadge, { PriorityBadge, TicketAgeBadge, TicketTypeBadge } from '../components/tickets/TicketStatusBadge';
 import { formatDate } from '../utils/formatters';
-import { onActivateKey } from '../utils/a11y';
 import PageHeader from '../components/ui/PageHeader';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import EmptyState from '../components/ui/EmptyState';
@@ -248,15 +247,9 @@ const Tickets = () => {
             <div className="h-3 bg-raised rounded w-32" />
           </li>
         )) : visibleTickets.map((ticket) => (
-          <li
-            key={ticket.id}
-            onClick={() => setSelectedTicket(ticket)}
-            role="button"
-            aria-label={`Open ticket ${ticketRef(ticket)}: ${ticket.title}`}
-            tabIndex={0}
-            onKeyDown={onActivateKey(() => setSelectedTicket(ticket))}
-            className="bg-surface border border-border rounded-xl shadow-sm p-4 space-y-2 cursor-pointer hover:border-accent/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          >
+          <li key={ticket.id} className="relative bg-surface border border-border rounded-xl shadow-sm p-4 space-y-2 hover:border-accent/50 transition-colors focus-within:ring-2 focus-within:ring-accent">
+            <button type="button" className="absolute inset-0 rounded-xl cursor-pointer"
+              aria-label={`Open ticket ${ticketRef(ticket)}: ${ticket.title}`} onClick={() => setSelectedTicket(ticket)} />
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="font-semibold text-primary line-clamp-2 wrap-anywhere">{ticket.title}</div>
@@ -310,15 +303,12 @@ const Tickets = () => {
                   <tr
                     key={ticket.id}
                     onClick={() => setSelectedTicket(ticket)}
-                    role="button"
-                    aria-label={`Open ticket ${ticketRef(ticket)}: ${ticket.title}`}
-                    tabIndex={0}
-                    onKeyDown={onActivateKey(() => setSelectedTicket(ticket))}
                     className="hover:bg-accent/5 transition-colors cursor-pointer group focus-visible:-outline-offset-2"
                   >
                     <td className={`${TD} font-mono text-xs text-secondary group-hover:text-accent`}>{ticketRef(ticket)}</td>
                     <td className={TD}>
-                      <div className="font-semibold text-primary max-w-xs whitespace-normal wrap-anywhere line-clamp-2">{ticket.title}</div>
+                      <button type="button" className="text-left cursor-pointer font-semibold text-primary max-w-xs whitespace-normal wrap-anywhere line-clamp-2"
+                        aria-label={`Open ticket ${ticketRef(ticket)}: ${ticket.title}`}>{ticket.title}</button>
                       <div className="text-xs text-secondary truncate max-w-56 mt-0.5">{ticket.description || 'No description'}</div>
                     </td>
                     <td className={TD}><PriorityBadge priority={ticket.priority} /></td>

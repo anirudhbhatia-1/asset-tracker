@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 // theme: the page renders one title, nothing overflows sideways, and the
 // browser console stays free of errors.
 const PAGES = [
-  '/', '/?tab=admin', '/?tab=hr', '/?tab=employee', '/audits', '/offboarding',
+  '/', '/?tab=admin', '/?tab=hr', '/?tab=employee', '/audits', '/audits?view=progress', '/audits?view=labels', '/audits?view=reports', '/offboarding',
   '/inventory?view=bulk', '/inventory', '/inventory?ownership=client', '/inventory/new', '/tickets',
   '/onboarding', '/scanner', '/employees', '/settings/roles', '/settings/categories',
   '/settings/locations', '/profile',

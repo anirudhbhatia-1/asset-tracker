@@ -130,8 +130,8 @@ export default function AuditLogTab() {
               maxLength={100}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Name of who did it or who it affected"
-              className={`${controlClass(false)} min-w-0 pl-9`}
+              placeholder="Actor or affected person"
+              className={`${controlClass(false)} min-w-0 pl-9!`}
             />
           </div>
         </div>
@@ -192,7 +192,7 @@ export default function AuditLogTab() {
       ) : (
         <>
           {/* Phones: one card per event. */}
-          <ul aria-label="Access history" aria-busy={loading || undefined} className="md:hidden space-y-3">
+          <ul aria-label="Access history" aria-busy={loading || undefined} className="lg:hidden space-y-3">
             {loading ? [1, 2, 3].map((i) => (
               <li key={i} className="bg-surface rounded-xl border border-border p-4 animate-pulse space-y-2">
                 <div className="h-3 bg-raised rounded w-28" />
@@ -219,7 +219,7 @@ export default function AuditLogTab() {
             })}
           </ul>
 
-          <div className="hidden md:block bg-surface rounded-xl border border-border shadow-sm overflow-hidden">
+          <div className="hidden lg:block bg-surface rounded-xl border border-border shadow-sm overflow-hidden">
             <table aria-label="Access history" aria-busy={loading || undefined} className="w-full text-left text-sm">
               <thead className="bg-base/60 border-b border-border text-xs text-secondary uppercase tracking-wider">
                 <tr>

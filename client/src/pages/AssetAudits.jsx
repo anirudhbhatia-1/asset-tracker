@@ -4,7 +4,7 @@ import { ClipboardCheck, AlertCircle, BarChart3, FileText, Search, ChevronRight,
 import { useAuth } from '../context/AuthContext';
 import { assetAuditsApi } from '../api/assetAuditsApi';
 import PageHeader from '../components/ui/PageHeader';
-import SegmentedControl from '../components/ui/SegmentedControl';
+import SegmentedControl, { SegmentPanel } from '../components/ui/SegmentedControl';
 import EmptyState from '../components/ui/EmptyState';
 import Button from '../components/ui/Button';
 import AuditProgress from '../components/audits/AuditProgress';
@@ -45,6 +45,7 @@ export default function AssetAudits() {
   // From a Progress row: skips choosing who.
   const [startFor, setStartFor] = useState(null);
   const [search, setSearch] = useState('');
+  const [batch, setBatch] = useState(() => new Map());
   const [revision, setRevision] = useState(0);
   const reload = () => setRevision(n => n + 1);
 
@@ -118,95 +119,97 @@ export default function AssetAudits() {
           </Button>
         )}
       />
-      <SegmentedControl label="Audit sections" value={view} options={VIEWS} onChange={value => showView(value)} />
+      <SegmentedControl className="max-sm:grid! max-sm:grid-cols-2 max-sm:w-full" panelId="audit-view" label="Audit sections" value={view} options={VIEWS} onChange={value => showView(value)} />
 
-      {view === 'progress' && (
-        <AuditProgress revision={revision} canPerform={canPerform}
-          onOpenAudit={id => setParam('audit', id)}
-          onStartAudit={person => { setStartFor({ id: person.employeeId }); setIsStartOpen(true); }}
-          onOpenReport={type => showView('reports', type)} />
-      )}
-      {view === 'labels' && <LabelPrinting key={revision} canConfirm={canPerform} />}
-      {view === 'reports' && (
-        <AuditReports type={reportType} onTypeChange={type => showView('reports', type)} onOpenAudit={id => setParam('audit', id)} />
-      )}
+      <SegmentPanel id="audit-view" value={view} className="space-y-6">
+        {view === 'progress' && (
+          <AuditProgress revision={revision} canPerform={canPerform}
+            onOpenAudit={id => setParam('audit', id)}
+            onStartAudit={person => { setStartFor({ id: person.employeeId }); setIsStartOpen(true); }}
+            onOpenReport={type => showView('reports', type)} />
+        )}
+        {view === 'labels' && <LabelPrinting batch={batch} setBatch={setBatch} key={revision} canConfirm={canPerform} />}
+        {view === 'reports' && (
+          <AuditReports type={reportType} onTypeChange={type => showView('reports', type)} onOpenAudit={id => setParam('audit', id)} />
+        )}
 
-      {view === 'audits' && <>
-      <div className="flex flex-wrap items-center gap-3">
-        <SegmentedControl label="Filter by status" value={filter} options={AUDIT_FILTERS}
-          className="max-sm:grid! max-sm:grid-cols-2 max-sm:w-full max-sm:[&>button]:justify-center max-sm:[&>button]:min-h-10"
-          onChange={value => { if (filter !== value) { setLoading(true); setFilter(value); } }} />
-        <div className="relative flex-1 min-w-48">
-          <Search aria-hidden="true" className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-secondary" />
-          <input type="search" value={search} aria-label="Search audits" placeholder="Employee or auditor"
-            className={`${controlClass()} pl-9! bg-surface! h-11`} onChange={e => setSearch(e.target.value)} />
+        {view === 'audits' && <>
+        <div className="flex flex-wrap items-center gap-3">
+          <SegmentedControl label="Filter by status" value={filter} options={AUDIT_FILTERS}
+            className="max-sm:grid! max-sm:grid-cols-2 max-sm:w-full max-sm:[&>button]:justify-center max-sm:[&>button]:min-h-10"
+            onChange={value => { if (filter !== value) { setLoading(true); setFilter(value); } }} />
+          <div className="relative flex-1 min-w-48">
+            <Search aria-hidden="true" className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-secondary" />
+            <input type="search" value={search} aria-label="Search audits" placeholder="Employee or auditor"
+              className={`${controlClass()} pl-9! bg-surface! h-11`} onChange={e => setSearch(e.target.value)} />
+          </div>
         </div>
-      </div>
-      {employeeFilter && (
-        <div className="flex items-center flex-wrap gap-2 text-sm text-secondary">
-          <span>Audits for <strong className="text-primary wrap-anywhere">{filteredName || `employee #${employeeFilter}`}</strong></span>
-          <Button size="sm" variant="ghost" onClick={() => { setLoading(true); setParam('employee', null); }}>Show everyone</Button>
-        </div>
-      )}
-      {loading ? (
-        <div role="status" className="space-y-2 text-sm text-secondary">Loading audits…
-          {[1, 2, 3].map(i => <div key={i} className="h-16 rounded-xl bg-raised animate-pulse" />)}
-        </div>
-      ) : error ? (
-        <div role="alert" className="bg-error/10 text-error rounded-lg p-4 flex flex-wrap items-center gap-3">
-          <AlertCircle className="size-5 shrink-0" aria-hidden="true" />
-          <p className="text-sm font-medium">{error}</p>
-          <Button variant="secondary" onClick={() => { setLoading(true); reload(); }}>Retry</Button>
-        </div>
-      ) : !matches.length ? (
-        <EmptyState icon={ClipboardCheck}
-          title={term ? 'No matching audits' : filter === 'in_progress' ? 'No audits in progress' : 'No audits found'}
-          description={term ? 'Try a different employee, department or auditor.' : 'No audits match this view.'}
-          actionText={term ? 'Clear search' : filter !== 'all' ? 'View all audits' : undefined}
-          onAction={() => term ? setSearch('') : setFilter('all')} />
-      ) : (
-        <ul aria-label="Asset audits" className="divide-y divide-border rounded-2xl bg-surface border border-border shadow-sm overflow-hidden">
-          {matches.map(audit => {
-            const { counts } = audit;
-            const findings = describeFindings(counts);
-            const cancelled = audit.status === 'cancelled';
-            return (
-              <li key={audit.id}>
-                <button type="button" onClick={() => setParam('audit', audit.id)}
-                  className="group w-full cursor-pointer text-left flex items-center gap-3 p-4 sm:p-5 hover:bg-raised focus-visible:-outline-offset-2">
-                  <span aria-hidden="true" className="hidden sm:grid place-items-center shrink-0 size-10 bg-accent/10 text-accent rounded-full font-semibold text-sm">
-                    {getInitials(audit.employeeName)}
-                  </span>
-                  <span className="flex-1 min-w-0 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 lg:grid-cols-[1.3fr_1fr_1fr_7rem] text-sm">
-                    <span className="min-w-0 wrap-anywhere">
-                      <span className="block font-semibold group-hover:text-accent">{audit.employeeName}{audit.employeeDeleted && ' (removed)'}</span>
-                      <span className="block text-secondary text-xs mt-1">{audit.employeeDepartment}</span>
-                      {audit.employeeEmail && <span className="block text-secondary text-xs mt-0.5">{audit.employeeEmail}</span>}
+        {employeeFilter && (
+          <div className="flex items-center flex-wrap gap-2 text-sm text-secondary">
+            <span>Audits for <strong className="text-primary wrap-anywhere">{filteredName || `employee #${employeeFilter}`}</strong></span>
+            <Button size="sm" variant="ghost" onClick={() => { setLoading(true); setParam('employee', null); }}>Show everyone</Button>
+          </div>
+        )}
+        {loading ? (
+          <div role="status" className="space-y-2 text-sm text-secondary">Loading audits…
+            {[1, 2, 3].map(i => <div key={i} className="h-16 rounded-xl bg-raised animate-pulse" />)}
+          </div>
+        ) : error ? (
+          <div role="alert" className="bg-error/10 text-error rounded-lg p-4 flex flex-wrap items-center gap-3">
+            <AlertCircle className="size-5 shrink-0" aria-hidden="true" />
+            <p className="text-sm font-medium">{error}</p>
+            <Button variant="secondary" onClick={() => { setLoading(true); reload(); }}>Retry</Button>
+          </div>
+        ) : !matches.length ? (
+          <EmptyState icon={ClipboardCheck}
+            title={term ? 'No matching audits' : filter === 'in_progress' ? 'No audits in progress' : 'No audits found'}
+            description={term ? 'Try a different employee, department or auditor.' : 'No audits match this view.'}
+            actionText={term ? 'Clear search' : filter !== 'all' ? 'View all audits' : undefined}
+            onAction={() => term ? setSearch('') : setFilter('all')} />
+        ) : (
+          <ul aria-label="Asset audits" className="divide-y divide-border rounded-2xl bg-surface border border-border shadow-sm overflow-hidden">
+            {matches.map(audit => {
+              const { counts } = audit;
+              const findings = describeFindings(counts);
+              const cancelled = audit.status === 'cancelled';
+              return (
+                <li key={audit.id}>
+                  <button type="button" onClick={() => setParam('audit', audit.id)}
+                    className="group w-full cursor-pointer text-left flex items-center gap-3 p-4 sm:p-5 hover:bg-raised focus-visible:-outline-offset-2">
+                    <span aria-hidden="true" className="hidden sm:grid place-items-center shrink-0 size-10 bg-accent/10 text-accent rounded-full font-semibold text-sm">
+                      {getInitials(audit.employeeName)}
                     </span>
-                    <span className="justify-self-end max-sm:self-start lg:order-last"><AuditStatusPill status={audit.status} /></span>
-                    <span className="max-lg:col-span-2 text-xs tabular-nums">
-                      <span className="font-medium">{describeAuditProgress(counts)}</span>
-                      {counts.total > 0 && !cancelled && (
-                        <span className="block mt-1.5 h-1.5 bg-border rounded-full overflow-hidden">
-                          <span className={`block h-full ${counts.pending ? 'bg-accent' : 'bg-success'}`}
-                            style={{ width: `${100 * (counts.total - counts.pending) / counts.total}%` }} />
-                        </span>
-                      )}
-                      {findings && <span className="block mt-1 text-secondary">{findings}</span>}
+                    <span className="flex-1 min-w-0 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 lg:grid-cols-[1.3fr_1fr_1fr_7rem] text-sm">
+                      <span className="min-w-0 wrap-anywhere">
+                        <span className="block font-semibold group-hover:text-accent">{audit.employeeName}{audit.employeeDeleted && ' (removed)'}</span>
+                        <span className="block text-secondary text-xs mt-1">{audit.employeeDepartment}</span>
+                        {audit.employeeEmail && <span className="block text-secondary text-xs mt-0.5">{audit.employeeEmail}</span>}
+                      </span>
+                      <span className="justify-self-end max-sm:self-start lg:order-last"><AuditStatusPill status={audit.status} /></span>
+                      <span className="max-lg:col-span-2 text-xs tabular-nums">
+                        <span className="font-medium">{describeAuditProgress(counts)}</span>
+                        {counts.total > 0 && !cancelled && (
+                          <span className="block mt-1.5 h-1.5 bg-border rounded-full overflow-hidden">
+                            <span className={`block h-full ${counts.pending ? 'bg-accent' : 'bg-success'}`}
+                              style={{ width: `${100 * (counts.total - counts.pending) / counts.total}%` }} />
+                          </span>
+                        )}
+                        {findings && <span className="block mt-1 text-secondary">{findings}</span>}
+                      </span>
+                      <span className="max-lg:col-span-2 text-xs text-secondary wrap-anywhere">
+                        <span className="block">{audit.completedAt ? 'Completed' : 'Started'} by {audit.completedByName || audit.startedByName || 'Unknown'} </span>
+                        <span className="block mt-1">{formatDateTime(audit.completedAt || audit.startedAt)}</span>
+                      </span>
                     </span>
-                    <span className="max-lg:col-span-2 text-xs text-secondary wrap-anywhere">
-                      <span className="block">{audit.completedAt ? 'Completed' : 'Started'} by {audit.completedByName || audit.startedByName || 'Unknown'} </span>
-                      <span className="block mt-1">{formatDateTime(audit.completedAt || audit.startedAt)}</span>
-                    </span>
-                  </span>
-                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-secondary group-hover:text-accent" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      </>}
+                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-secondary group-hover:text-accent" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        </>}
+      </SegmentPanel>
 
       <StartAuditModal
         isOpen={isStartOpen}
