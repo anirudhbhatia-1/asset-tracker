@@ -165,3 +165,38 @@ test('long names, short screens and dark mode keep actions accessible', async ({
     headingVisible: el.querySelector('h2').getBoundingClientRect().top >= el.getBoundingClientRect().top,
   }))).toEqual({ overflow: 0, scroll: 0, headingVisible: true });
 });
+
+test('retry a checklist in place and find a device by partial serial', async ({ page }) => {
+  await setup(page);
+  await page.route('/api/asset-audits/9', route => route.fulfill({ status: 500, json: {} }));
+  await page.goto('/audits?audit=9');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await page.unroute('/api/asset-audits/9');
+  await dialog.getByRole('button', { name: 'Retry' }).click();
+  const search = dialog.getByLabel(/Find an item/);
+  await search.fill('unknown');
+  await expect(dialog.getByText('No matching items.')).toBeVisible();
+  await search.fill('sn-12');
+  await dialog.getByRole('button', { name: 'Check Laptop' }).click();
+  await expect(dialog.getByRole('button', { name: 'Save finding' })).toBeVisible();
+});
+
+test('check next reveals a pending device even from the issues filter', async ({ page }) => {
+  await setup(page);
+  await page.route('/api/asset-audits/9', route => route.fulfill({ json: { data: {
+    id: 9, employeeId: 3, employeeName: people[1].name, status: 'in_progress',
+    counts: { total: 2, pending: 1, missing: 1 },
+    items: [
+      { id: 1, kind: 'asset', name: 'Monitor', assetTag: 'TV-1', result: 'missing' },
+      { id: 2, kind: 'asset', name: 'Keyboard', assetTag: 'TV-2', result: 'pending' },
+    ],
+  } } }));
+  await page.goto('/audits?audit=9');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('radio', { name: /^Issues/ }).click();
+  await expect(dialog.getByText('Monitor', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Keyboard', { exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Check next (1)' }).click();
+  await expect(dialog.getByRole('button', { name: 'Save finding' })).toBeVisible();
+});

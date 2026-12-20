@@ -7,7 +7,7 @@ const withoutBlanks = filters => Object.fromEntries(Object.entries(filters).filt
 // Every mutation answers the full audit: { ...audit, items, timeline }.
 export const assetAuditsApi = {
   // filters: { status?: 'in_progress'|'completed'|'cancelled', employeeId? }
-  getAll: (filters = {}) => api.get('/asset-audits', { params: filters }).then((res) => res.data.data),
+  getAll: (filters = {}, signal) => api.get('/asset-audits', { params: filters, signal }).then((res) => res.data.data),
 
   labels: signal => api.get('/asset-audits/labels', { signal }).then(res => res.data.data),
   confirmLabels: items => api.post('/asset-audits/labels', {

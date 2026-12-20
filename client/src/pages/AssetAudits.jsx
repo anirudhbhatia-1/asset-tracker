@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ClipboardCheck, AlertCircle, BarChart3, FileText, Search, ChevronRight, Printer } from 'lucide-react';
+import { ClipboardCheck, AlertCircle, BarChart3, FileText, Search, ChevronRight, Printer, Plus } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { assetAuditsApi } from '../api/assetAuditsApi';
 import PageHeader from '../components/ui/PageHeader';
@@ -33,14 +33,14 @@ export default function AssetAudits() {
   const canPerform = hasPermission('asset_audits:perform');
   const [searchParams, setSearchParams] = useSearchParams();
   const employeeFilter = searchParams.get('employee');
-  const deepLinkId = searchParams.get('audit');
+  const deepLinkId = /^[1-9][0-9]*$/.test(searchParams.get('audit')) ? searchParams.get('audit') : null;
   const view = VIEWS.some(option => option.value === searchParams.get('view')) ? searchParams.get('view') : 'audits';
   const reportType = AUDIT_REPORTS.some(option => option.value === searchParams.get('report')) ? searchParams.get('report') : 'employees';
 
-  const [filter, setFilter] = useState(employeeFilter ? 'all' : 'in_progress');
-  const [audits, setAudits] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const filter = AUDIT_FILTERS.find(option => option.value === searchParams.get('status'))?.value
+    ?? (employeeFilter ? 'all' : 'in_progress');
+  const setFilter = value => setParam('status', value);
+  const [loaded, setLoaded] = useState(null);
   const [isStartOpen, setIsStartOpen] = useState(false);
   // From a Progress row: skips choosing who.
   const [startFor, setStartFor] = useState(null);
@@ -49,29 +49,31 @@ export default function AssetAudits() {
   const [revision, setRevision] = useState(0);
   const reload = () => setRevision(n => n + 1);
 
+  const key = JSON.stringify([filter, employeeFilter, revision]);
+  const loading = loaded?.key !== key;
+  const audits = loading ? [] : loaded.rows;
+  const error = !loading && loaded.error;
+
   useEffect(() => {
-    let active = true;
+    if (view !== 'audits') return;
+    const controller = new AbortController();
     assetAuditsApi.getAll({
       status: filter === 'all' ? undefined : filter,
       employeeId: employeeFilter || undefined,
-    }).then(data => {
-      if (!active) return;
-      setError(null);
-      setAudits(Array.isArray(data) ? data : []);
+    }, controller.signal).then(rows => {
+      if (!controller.signal.aborted) setLoaded({ key, rows });
     }).catch(err => {
-      if (active) setError(err.response?.data?.message || 'Could not load audits');
-    }).finally(() => {
-      if (active) setLoading(false);
+      if (!controller.signal.aborted) setLoaded({ key, rows: [], error: err.response?.data?.message || 'Could not load audits' });
     });
-    return () => { active = false; };
-  }, [filter, employeeFilter, revision]);
+    return () => controller.abort();
+  }, [view, key, filter, employeeFilter]);
 
   const openStarted = (id, employeeId) => {
-    setFilter('in_progress');
     setSearch('');
     setSearchParams(prev => {
       const next = new URLSearchParams(prev);
       if (employeeFilter !== String(employeeId)) next.delete('employee');
+      next.set('status', 'in_progress');
       next.set('audit', id);
       return next;
     }, { replace: true });
@@ -84,11 +86,12 @@ export default function AssetAudits() {
     return next;
   }, { replace: true });
 
-  const showView = (next, report) => setSearchParams((prev) => {
+  const showView = (next, report, from) => setSearchParams((prev) => {
     const params = new URLSearchParams(prev);
     if (next === 'audits') params.delete('view'); else params.set('view', next);
     if (report) params.set('report', report);
-    if (next !== 'reports') params.delete('report');
+    if (next !== 'reports') { params.delete('report'); params.delete('from'); }
+    if (from) params.set('from', from);
     return params;
   }, { replace: true });
 
@@ -107,47 +110,49 @@ export default function AssetAudits() {
   const filteredName = employeeFilter && audits[0]?.employeeName;
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
+    <div aria-hidden={isStartOpen || Boolean(deepLinkId)} inert={isStartOpen || Boolean(deepLinkId)} className="max-w-7xl mx-auto space-y-4">
       <PageHeader
         icon={ClipboardCheck}
         title="Asset audits"
-        subtitle="Check assigned equipment, record findings and print QR labels."
+        className="max-sm:[&>div:first-child]:basis-auto max-sm:[&_h1_svg]:hidden max-sm:[&_h1]:text-xl max-sm:gap-1"
         actions={canPerform && (
           <Button onClick={() => setIsStartOpen(true)}>
-            <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
+            <Plus className="w-4 h-4" aria-hidden="true" />
             Start audit
           </Button>
         )}
       />
-      <SegmentedControl className="max-sm:grid! max-sm:grid-cols-2 max-sm:w-full" panelId="audit-view" label="Audit sections" value={view} options={VIEWS} onChange={value => showView(value)} />
+      <SegmentedControl className="max-sm:grid! max-sm:grid-cols-[1fr_1.1fr_1.3fr_1fr] max-sm:w-full max-sm:[&_svg]:hidden max-sm:[&_button]:px-0! max-sm:[&_button]:text-xs! max-sm:[&_button]:whitespace-nowrap" panelId="audit-view" label="Audit sections" value={view} options={VIEWS} onChange={value => showView(value)} />
 
-      <SegmentPanel id="audit-view" value={view} className="space-y-6">
+      <SegmentPanel id="audit-view" value={view} className="space-y-4">
         {view === 'progress' && (
           <AuditProgress revision={revision} canPerform={canPerform}
             onOpenAudit={id => setParam('audit', id)}
             onStartAudit={person => { setStartFor({ id: person.employeeId }); setIsStartOpen(true); }}
-            onOpenReport={type => showView('reports', type)} />
+            onOpenReport={(type, from) => showView('reports', type, from)} />
         )}
         {view === 'labels' && <LabelPrinting batch={batch} setBatch={setBatch} key={revision} canConfirm={canPerform} />}
         {view === 'reports' && (
-          <AuditReports type={reportType} onTypeChange={type => showView('reports', type)} onOpenAudit={id => setParam('audit', id)} />
+          <AuditReports revision={revision} from={searchParams.get('from') || ''} onFromChange={date => setParam('from', date)} type={reportType} onTypeChange={type => showView('reports', type)} onOpenAudit={id => setParam('audit', id)} />
         )}
 
         {view === 'audits' && <>
         <div className="flex flex-wrap items-center gap-3">
           <SegmentedControl label="Filter by status" value={filter} options={AUDIT_FILTERS}
-            className="max-sm:grid! max-sm:grid-cols-2 max-sm:w-full max-sm:[&>button]:justify-center max-sm:[&>button]:min-h-10"
-            onChange={value => { if (filter !== value) { setLoading(true); setFilter(value); } }} />
+            size="sm" className="max-sm:hidden!" onChange={setFilter} />
+          <select aria-label="Filter by status" className={`${controlClass()} sm:hidden! bg-surface! h-11`} value={filter} onChange={e => setFilter(e.target.value)}>
+            {AUDIT_FILTERS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
           <div className="relative flex-1 min-w-48">
             <Search aria-hidden="true" className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-secondary" />
-            <input type="search" value={search} aria-label="Search audits" placeholder="Employee or auditor"
+            <input type="search" value={search} aria-label="Search audits" placeholder="Employee, team or auditor"
               className={`${controlClass()} pl-9! bg-surface! h-11`} onChange={e => setSearch(e.target.value)} />
           </div>
         </div>
         {employeeFilter && (
           <div className="flex items-center flex-wrap gap-2 text-sm text-secondary">
             <span>Audits for <strong className="text-primary wrap-anywhere">{filteredName || `employee #${employeeFilter}`}</strong></span>
-            <Button size="sm" variant="ghost" onClick={() => { setLoading(true); setParam('employee', null); }}>Show everyone</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setParam('employee', null); }}>Show everyone</Button>
           </div>
         )}
         {loading ? (
@@ -158,7 +163,7 @@ export default function AssetAudits() {
           <div role="alert" className="bg-error/10 text-error rounded-lg p-4 flex flex-wrap items-center gap-3">
             <AlertCircle className="size-5 shrink-0" aria-hidden="true" />
             <p className="text-sm font-medium">{error}</p>
-            <Button variant="secondary" onClick={() => { setLoading(true); reload(); }}>Retry</Button>
+            <Button variant="secondary" onClick={reload}>Retry</Button>
           </div>
         ) : !matches.length ? (
           <EmptyState icon={ClipboardCheck}
@@ -167,6 +172,8 @@ export default function AssetAudits() {
             actionText={term ? 'Clear search' : filter !== 'all' ? 'View all audits' : undefined}
             onAction={() => term ? setSearch('') : setFilter('all')} />
         ) : (
+          <>
+          <p role="status" className="text-xs text-secondary">{matches.length} {matches.length === 1 ? 'audit' : 'audits'}</p>
           <ul aria-label="Asset audits" className="divide-y divide-border rounded-2xl bg-surface border border-border shadow-sm overflow-hidden">
             {matches.map(audit => {
               const { counts } = audit;
@@ -190,7 +197,7 @@ export default function AssetAudits() {
                         <span className="font-medium">{describeAuditProgress(counts)}</span>
                         {counts.total > 0 && !cancelled && (
                           <span className="block mt-1.5 h-1.5 bg-border rounded-full overflow-hidden">
-                            <span className={`block h-full ${counts.pending ? 'bg-accent' : 'bg-success'}`}
+                            <span className={`block h-full ${counts.missing || counts.damaged ? 'bg-warning' : counts.pending ? 'bg-accent' : 'bg-success'}`}
                               style={{ width: `${100 * (counts.total - counts.pending) / counts.total}%` }} />
                           </span>
                         )}
@@ -207,6 +214,7 @@ export default function AssetAudits() {
               );
             })}
           </ul>
+          </>
         )}
         </>}
       </SegmentPanel>

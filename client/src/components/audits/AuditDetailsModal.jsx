@@ -7,6 +7,7 @@ import {
 import { assetAuditsApi } from '../../api/assetAuditsApi';
 import { useAuth } from '../../context/AuthContext';
 import QrLabelsModal from '../inventory/QrLabelsModal';
+import SegmentedControl from '../ui/SegmentedControl';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import Pill from '../ui/Pill';
@@ -56,15 +57,20 @@ function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding,
     });
   };
 
+  const selectedStyle = {
+    verified: 'border-success bg-success/10 text-success',
+    missing: 'border-danger bg-danger/10 text-danger',
+    damaged: 'border-warning bg-warning/10 text-warning',
+  };
   const Icon = isStock ? Package : Laptop;
   return (
-    <li className="bg-base/80 p-3 rounded-xl border border-border/80">
+    <li className={`p-3 rounded-xl border transition-colors ${editing ? 'bg-surface border-accent/60 ring-2 ring-accent/10' : 'bg-base/80 border-border/80'}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-start gap-2.5 min-w-0 flex-1 basis-32">
           <Icon className="w-4 h-4 mt-0.5 text-accent shrink-0" aria-hidden="true" />
           <div className="min-w-0">
             {item.assetId && canOpenAsset ? (
-              <Link to={`/inventory/${item.assetId}`} className="text-sm font-semibold text-primary hover:text-accent break-words">
+              <Link target="_blank" rel="noopener noreferrer" to={`/inventory/${item.assetId}`} className="text-sm font-semibold text-primary hover:text-accent break-words">
                 {item.name}
               </Link>
             ) : (
@@ -78,7 +84,7 @@ function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding,
                 isStock && `on record: ${item.expectedQuantity}${item.foundQuantity !== null && item.foundQuantity !== undefined ? ` · found: ${item.foundQuantity}` : ''}`,
               ].filter(Boolean).reduce((acc, part, i) => (i ? [...acc, ' · ', part] : [part]), [])}
             </p>
-            {serialChanged(item) && <p className="text-xs text-warning mt-1">The serial number in inventory has changed since this was listed. Check it against the device.</p>}
+            {serialChanged(item) && <p className="text-xs text-warning mt-1">The serial number in inventory has changed since this was listed. Check it against the device.{item.currentSerial && <span className="block font-mono wrap-anywhere">Current serial {item.currentSerial}</span>}</p>}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 max-sm:ml-auto">
@@ -127,7 +133,7 @@ function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding,
                   <label
                     key={choice}
                     className={`py-3 px-0.5 sm:py-2 sm:px-3 text-center rounded-lg border text-xs sm:text-sm cursor-pointer transition-colors has-focus-visible:ring-2 has-focus-visible:ring-accent ${
-                      result === choice ? 'border-accent bg-accent/10 text-primary font-semibold' : 'border-border text-secondary hover:bg-raised'
+                      result === choice ? `${selectedStyle[choice]} font-semibold` : 'border-border text-secondary hover:bg-raised'
                     }`}
                   >
                     <input
@@ -231,19 +237,20 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
   const [labelSelection, setLabelSelection] = useState(null); // 'all' or a checklist item ID
   const [code, setCode] = useState('');
 
+  const [attempt, setAttempt] = useState(0);
+  const [failure, setFailure] = useState('');
+  const [scope, setScope] = useState('all');
+
   useEffect(() => {
     if (!isOpen || !auditId) return;
-    // Ignore late responses after closing or switching to another audit.
-    let active = true;
-    assetAuditsApi.getById(auditId).then((fresh) => {
-      if (active) setAudit(fresh);
-    }).catch((err) => {
-      if (!active) return;
-      toast.error(errorMessage(err, 'Could not load the audit'));
-      onClose();
+    const controller = new AbortController();
+    assetAuditsApi.getById(auditId, controller.signal).then(fresh => {
+      if (!controller.signal.aborted) setAudit(fresh);
+    }).catch(err => {
+      if (!controller.signal.aborted) setFailure(errorMessage(err, 'Could not load the audit'));
     });
-    return () => { active = false; };
-  }, [isOpen, auditId, onClose]);
+    return () => controller.abort();
+  }, [isOpen, auditId, attempt]);
 
   const applyUpdate = (updated) => {
     setAudit(updated);
@@ -314,15 +321,30 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
   };
 
   // A handheld scanner types the code and presses Enter; so can a person.
+  const term = code.trim().toLowerCase();
+  const items = audit?.items ?? [];
+  const hasIssue = item => ['missing', 'damaged'].includes(item.result);
+  const visible = items.filter(item => {
+    if (term) return [item.name, item.assetTag, item.currentSerial, item.serialNumber]
+      .some(value => value?.toLowerCase().includes(term));
+    if (scope === 'issues') return hasIssue(item);
+    return scope === 'all' || item.result === scope;
+  });
+
+  const openItem = id => {
+    setCode('');
+    setScope('all');
+    setEditingId(id);
+  };
+
   const handleFind = (e) => {
     e.preventDefault();
     const item = findAuditItem(audit.items, code);
     if (!item) {
-      toast.error(`${code.trim()} is not on ${audit.employeeName}'s checklist`);
+      toast.error(visible.length ? 'Choose a matching item below or enter its full asset ID or serial.' : 'No matching items on this checklist.');
       return;
     }
-    setCode('');
-    setEditingId(item.id);
+    openItem(item.id);
   };
 
   const handleAddRemark = async (e) => {
@@ -380,7 +402,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
         <>
           <Button size="sm" variant="ghost" disabled={saving} onClick={() => beginClose('cancel')} className="mr-auto text-danger!">Cancel audit</Button>
           {nextItem ? (
-            <Button size="sm" disabled={saving} onClick={() => setEditingId(nextItem.id)}>
+            <Button size="sm" disabled={saving} onClick={() => openItem(nextItem.id)}>
               <ClipboardCheck className="size-4" aria-hidden="true" /> Check next ({pending})
             </Button>
           ) : (
@@ -426,7 +448,12 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
         </>}>
         <p className="text-sm text-secondary">Your current draft will be lost. Saved findings and remarks will stay on the audit.</p>
       </Modal>
-      {!audit ? (
+      {failure ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 text-sm text-error">
+          {failure}
+          <Button variant="secondary" onClick={() => { setFailure(''); setAttempt(n => n + 1); }}>Retry</Button>
+        </div>
+      ) : !audit ? (
         <div className="space-y-3 animate-pulse">
           {[1, 2, 3].map((i) => <div key={i} className="h-14 bg-base rounded-xl border border-border/60" />)}
         </div>
@@ -444,8 +471,8 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
       ) : (
         <div className="space-y-5 wrap-anywhere">
           {/* Summary: who, when, overall result */}
-          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm bg-base/60 p-4 rounded-xl border border-border/60">
-            <div>
+          <dl className="grid grid-cols-2 gap-3 text-sm bg-base/60 p-3 sm:p-4 rounded-xl border border-border/60">
+            <div className="max-sm:col-span-2">
               <dt className="text-[11px] font-semibold text-secondary uppercase tracking-wider">Employee</dt>
               <dd className="text-primary font-medium flex flex-wrap items-center gap-2">
                 {audit.employeeName}
@@ -458,7 +485,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
               <dd className="text-primary" aria-live="polite">{describeAuditProgress(audit.counts)}</dd>
               {audit.counts.total > 0 && (
                 <dd className="h-1.5 bg-border rounded-full overflow-hidden my-1.5">
-                  <div className={`h-full ${pending ? 'bg-accent' : 'bg-success'}`}
+                  <div className={`h-full ${audit.counts.damaged || audit.counts.missing ? 'bg-warning' : pending ? 'bg-accent' : 'bg-success'}`}
                     style={{ width: `${100 * (audit.counts.total - pending) / audit.counts.total}%` }} />
                 </dd>
               )}
@@ -477,7 +504,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
               </div>
             )}
             {audit.remarks && (
-              <div className="sm:col-span-2">
+              <div className="col-span-2">
                 <dt className="text-[11px] font-semibold text-secondary uppercase tracking-wider">Overall remark</dt>
                 <dd className="text-primary whitespace-pre-wrap break-words">{audit.remarks}</dd>
               </div>
@@ -502,15 +529,24 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
                 </Button>
               )}
             </div>
-            {canPerform && isOpenAudit && audit.items.some(item => item.assetTag) && !editing && (
-              <form onSubmit={handleFind} className="flex flex-wrap gap-2">
-                <label htmlFor={`${idBase}-find`} className="basis-full text-sm font-medium">Find an item by Asset ID or serial number</label>
-                <Input id={`${idBase}-find`} value={code} disabled={saving} autoComplete="off" onChange={e => setCode(e.target.value)}
-                  placeholder="Enter code" className="flex-1 font-mono placeholder:font-sans" />
-                <Button type="submit" variant="secondary" disabled={!code.trim() || saving}>
+            {items.length > 0 && !editing && (items.length > 1 || (canPerform && isOpenAudit)) && (
+              <form onSubmit={canPerform && isOpenAudit ? handleFind : e => e.preventDefault()} className="flex flex-wrap gap-2">
+                <label htmlFor={`${idBase}-find`} className="basis-full text-sm font-medium">Find an item<span className="sr-only"> by Asset ID or serial number</span></label>
+                <Input id={`${idBase}-find`} type="search" value={code} disabled={saving} autoComplete="off" onChange={e => setCode(e.target.value)}
+                  placeholder="Name, ID or serial" className="flex-1 font-mono placeholder:font-sans" />
+                {canPerform && isOpenAudit && <Button type="submit" variant="secondary" disabled={!code.trim() || saving}>
                   <ScanLine className="w-4 h-4" aria-hidden="true" />Find
-                </Button>
+                </Button>}
               </form>
+            )}
+            {items.length > 1 && !editing && !term && (
+              <SegmentedControl label="Checklist filter" size="sm" value={scope} onChange={setScope}
+                className="max-sm:w-full max-sm:[&_button]:px-1!"
+                options={[
+                  { value: 'all', label: 'All', count: items.length },
+                  { value: 'pending', label: 'Pending', count: pending },
+                  { value: 'issues', label: 'Issues', count: items.filter(hasIssue).length },
+                ]} />
             )}
             <QrLabelsModal
               isOpen={Boolean(isOpen && showLabels && labelSelection && previewItems.length)}
@@ -519,6 +555,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
               validateLabels={validateLabels}
               onConfirm={hasPermission('asset_audits:perform') ? async items => {
                 await assetAuditsApi.confirmLabels(items);
+                onChanged?.();
                 const ids = new Set(items.map(item => item.id));
                 setAudit(prev => ({ ...prev, items: prev.items.map(item =>
                   ids.has(item.id) ? { ...item, printedAt: new Date().toISOString() } : item) }));
@@ -527,15 +564,20 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
             />
             {audit.items.length === 0 ? (
               <p className="text-xs text-secondary">The employee held no assets or bulk items when this audit started.</p>
+            ) : !visible.length ? (
+              <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-secondary">
+                {term ? 'No matching items.' : scope === 'pending' ? 'No checks left.' : 'No missing or damaged items.'}
+                <Button size="sm" variant="ghost" onClick={() => { setScope('all'); setCode(''); }}>Show all items</Button>
+              </div>
             ) : (
               <ul className="space-y-2">
-                {audit.items.map((item) => (
+                {visible.map((item) => (
                   <AuditItemRow
                     key={`${item.id}-${editingId === item.id ? 'editing' : 'view'}`}
                     item={item}
                     editable={canPerform && isOpenAudit && !saving && (!editing || item.id === editingId)}
                     editing={editing && item.id === editingId}
-                    onEdit={setEditingId}
+                    onEdit={id => term ? openItem(id) : setEditingId(id)}
                     editorRef={editorRef}
                     showHolding={isOpenAudit || (showLabels && item.kind === 'asset')}
                     canOpenAsset={canOpenAssets}

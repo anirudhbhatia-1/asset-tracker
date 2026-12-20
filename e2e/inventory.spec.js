@@ -56,7 +56,7 @@ test('asset draft survives mode switches and invalid CSV files stay local', asyn
   await expect(page).toHaveURL('/');
   await page.goto('/inventory/new');
   await page.locator('#assetName').fill('Draft laptop');
-  await page.getByRole('tab', { name: 'Bulk upload (CSV)' }).click();
+  await page.getByRole('tab', { name: 'Bulk upload' }).click();
   await page.locator('input[accept*="csv"]').setInputFiles({ name: 'empty.csv', mimeType: 'text/csv', buffer: Buffer.alloc(0) });
   await expect(page.getByText(/non-empty .csv/)).toBeVisible();
   await page.getByRole('tab', { name: 'Single asset' }).click();

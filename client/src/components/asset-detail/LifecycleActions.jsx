@@ -5,10 +5,9 @@ import Modal from '../ui/Modal';
 import Card, { CardHeader, CardBody } from '../ui/Card';
 import Field, { Input, Textarea } from '../ui/Field';
 import AssignmentModal from '../forms/AssignmentModal';
-import StatusPill from '../ui/StatusPill';
 import { UserPlus, CornerDownLeft, Archive, Trash2, ShieldAlert, AlertTriangle } from 'lucide-react';
 
-export default function LifecycleActions({ asset, canAssign = false, canDelete = false, onAssign, onReturn, onRetire, onDelete }) {
+export default function LifecycleActions({ asset, backTo = '/inventory', canAssign = false, canDelete = false, onAssign, onReturn, onRetire, onDelete }) {
   const navigate = useNavigate();
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
@@ -68,7 +67,7 @@ export default function LifecycleActions({ asset, canAssign = false, canDelete =
     setSubmittingAction(true);
     try {
       await onDelete();
-      navigate('/inventory');
+      navigate(backTo, { replace: true });
     } catch {
       // useAsset already showed the error toast; keep the dialog open.
     } finally {
@@ -78,16 +77,16 @@ export default function LifecycleActions({ asset, canAssign = false, canDelete =
 
   return (
     <Card>
-      <CardHeader level={3} title="Lifecycle & Operational Controls" actions={<StatusPill status={asset.status} />} />
+      <CardHeader title="Asset actions" />
       <CardBody className="space-y-4">
 
       {isRetired && (
         <div className="bg-base/80 border border-warning/30 rounded-xl p-4 flex items-start gap-3 text-sm text-warning">
           <ShieldAlert className="w-5 h-5 text-warning shrink-0 mt-0.5" />
           <div>
-            <span className="font-semibold block mb-0.5">Asset is Retired & Decommissioned</span>
+            <span className="font-semibold block mb-0.5">Retired asset</span>
             <span className="text-xs text-warning/80">
-              Per engineering rules, retired hardware cannot be assigned, returned, or modified. Only view history or permanent deletion is permitted.
+              Retired assets can no longer be assigned, returned or edited.
             </span>
           </div>
         </div>
@@ -97,14 +96,14 @@ export default function LifecycleActions({ asset, canAssign = false, canDelete =
         <div className="bg-accent/10 border border-accent/20 rounded-xl p-3.5 flex items-center gap-3 text-xs text-accent">
           <ShieldAlert className="w-4.5 h-4.5 shrink-0" />
           <span>
-            This item is a sub-asset linked to its parent device. Assignment and return lifecycle actions are automatically cascaded from the parent asset.
+            Assign or return this accessory from its parent device.
           </span>
         </div>
       )}
 
-      {isClientAsset && (
+      {isClientAsset && !isReturnedToClient && (
         <p className="text-xs text-secondary mb-3">
-          Client-owned: it can only be assigned and returned to the client. It can’t be reassigned, retired or deleted.
+          Return this asset to the client when the assignment ends.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-3">
@@ -145,7 +144,7 @@ export default function LifecycleActions({ asset, canAssign = false, canDelete =
         {/* Retire Asset Button (never for client-owned assets) */}
         {canDelete && !isRetired && !isClientAsset && (
           <Button
-            variant="danger"
+            variant="secondary"
             onClick={openRetireModal}
             className="flex-1 sm:flex-initial"
           >
@@ -200,7 +199,7 @@ export default function LifecycleActions({ asset, canAssign = false, canDelete =
         )}
       >
         <div className="space-y-4">
-          <p className="text-sm text-secondary">
+          <p className="text-sm text-secondary wrap-anywhere">
             Are you sure you want to unassign <span className="font-semibold text-primary">{asset.name}</span> ({asset.serialNumber}) from <span className="font-semibold text-primary">{asset.assigneeName}</span> and {isClientAsset ? `mark it as returned to ${asset.clientName || 'the client'}? It will no longer be available to assign.` : 'mark it as available in inventory?'}
           </p>
 
@@ -244,7 +243,7 @@ export default function LifecycleActions({ asset, canAssign = false, canDelete =
             </div>
           </div>
 
-          <p className="text-sm text-secondary">
+          <p className="text-sm text-secondary wrap-anywhere">
             Retiring asset: <span className="font-semibold text-primary">{asset.name}</span> ({asset.serialNumber}).
           </p>
 
@@ -294,8 +293,8 @@ export default function LifecycleActions({ asset, canAssign = false, canDelete =
             </div>
           </div>
 
-          <p className="text-sm text-secondary">
-            To confirm deletion, please type <span className="font-mono font-bold text-primary bg-base px-1.5 py-0.5 rounded border border-border">{asset.name}</span> exactly below:
+          <p className="text-sm text-secondary wrap-anywhere">
+            To confirm deletion, please type <span className="font-mono wrap-anywhere font-bold text-primary bg-base px-1.5 py-0.5 rounded border border-border">{asset.name}</span> exactly below:
           </p>
 
           <Input

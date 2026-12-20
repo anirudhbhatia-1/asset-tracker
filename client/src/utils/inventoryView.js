@@ -19,6 +19,7 @@ export function withViewParam(params, view) {
 
 const SORT_FIELD_LABELS = {
   name: 'Name',
+  assetTag: 'Asset ID',
   serialNumber: 'Serial number',
   status: 'Status',
   warrantyExpiryDate: 'Warranty',
@@ -58,4 +59,19 @@ export function countActiveFilters({ categoryId, status, location, warranty } = 
 export function initialViewMode({ stored, userChosen, isPhone }) {
   if (userChosen && (stored === 'list' || stored === 'grid')) return stored;
   return isPhone ? 'grid' : 'list';
+}
+
+export const SORT_FIELDS = Object.keys(SORT_FIELD_LABELS);
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+// The API sends ISO dates and the most recently updated records first.
+// Missing values always come last, including in descending order.
+export function sortAssets(rows, field, direction) {
+  const sign = direction === 'desc' ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    const left = a[field] ?? '';
+    const right = b[field] ?? '';
+    if (!left || !right) return Number(!left) - Number(!right);
+    return sign * collator.compare(left, right);
+  });
 }

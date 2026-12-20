@@ -1,8 +1,11 @@
 import React, { Activity, useRef, useState } from 'react';
-import { useParams, Link, useNavigate, useBlocker } from 'react-router-dom';
+import { useParams, Link, useNavigate, useBlocker, useLocation } from 'react-router-dom';
+import Modal from '../components/ui/Modal';
+import Button from '../components/ui/Button';
 import { DiscardDialog } from '../components/ui/DraftModal';
+import { getReferrer } from '../utils/navHistory';
 import { useAuth } from '../context/AuthContext';
-import BulkCsvUpload from '../components/forms/BulkCsvUpload';
+import BulkAssetUpload from '../components/forms/BulkAssetUpload';
 import useAsset from '../hooks/useAsset';
 import AddAssetForm from '../components/forms/AddAssetForm';
 import { updateAsset as updateAssetApi } from '../api/assetsApi';
@@ -15,24 +18,38 @@ import toast from 'react-hot-toast';
 export default function AddEditAsset() {
   const { id } = useParams();
   const isEdit = Boolean(id);
+  const location = useLocation();
+  const [inventoryQuery] = useState(() => {
+    const from = getReferrer(location);
+    return from?.pathname === '/inventory' ? from.search : '';
+  });
+  const backTo = isEdit ? `/inventory/${id}` : `/inventory${inventoryQuery}`;
+  const clientView = new URLSearchParams(inventoryQuery).get('ownership') === 'client';
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const canBulkUpload = !isEdit && hasPermission('assets:import');
   const [mode, setMode] = useState('single');
 
+  const [working, setWorking] = useState(false);
   const dirty = useRef(false);
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
-    dirty.current && currentLocation.pathname !== nextLocation.pathname && nextLocation.pathname !== '/login');
+    (dirty.current || (working && mode === 'bulk')) && currentLocation.pathname !== nextLocation.pathname && nextLocation.pathname !== '/login');
+  const blockedDuringSave = useRef(false);
+  React.useEffect(() => {
+    if (blocker.state !== 'blocked') blockedDuringSave.current = false;
+    else if (working) blockedDuringSave.current = true;
+    else if (blockedDuringSave.current) blocker.reset();
+  }, [working, blocker]);
   React.useEffect(() => {
     const warn = event => {
       // A sign-out reload (expired session) has nothing left to save.
-      if (!dirty.current || !sessionStorage.getItem('token')) return;
+      if ((!dirty.current && !working) || !sessionStorage.getItem('token')) return;
       event.preventDefault();
       event.returnValue = true;
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, []);
+  }, [working]);
   const { asset, loading, error } = useAsset(isEdit ? id : null);
 
   // Errors propagate to AddAssetForm, which shows the failure toast.
@@ -72,18 +89,18 @@ export default function AddEditAsset() {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="space-y-4 max-w-4xl mx-auto">
       {/* Top Header & Navigation */}
       <PageHeader
-        icon={isEdit ? Edit3 : PlusCircle}
-        title={isEdit ? `Edit Asset: ${asset?.name || `#${id}`}` : 'Register New Hardware Asset'}
+        icon={isEdit ? Edit3 : undefined}
+        title={isEdit ? `Edit Asset: ${asset?.name || `#${id}`}` : 'Add asset'}
         subtitle={isEdit
           ? 'Update hardware details and location.'
-          : 'Verify the serial number and optionally assign this device to an employee.'}
+          : undefined}
         leading={
           <Link
             aria-label="Go back"
-            to={isEdit ? `/inventory/${id}` : '/inventory'}
+            to={backTo}
             className="shrink-0 p-2 rounded-xl bg-surface border border-border text-secondary hover:text-primary hover:bg-raised/60 transition-colors shadow-sm cursor-pointer"
             title="Go back"
           >
@@ -93,14 +110,15 @@ export default function AddEditAsset() {
       />
 
       {canBulkUpload && (
-        <div>
+        <div inert={working} className={working ? 'opacity-60' : undefined}>
           <SegmentedControl
             panelId="asset-entry" label="How to add assets"
             value={mode}
+            className="max-sm:w-full max-sm:[&_button]:px-2 max-sm:[&_button]:text-xs"
             onChange={setMode}
             options={[
               { value: 'single', label: 'Single asset', icon: PlusCircle },
-              { value: 'bulk', label: 'Bulk upload (CSV)', icon: FileSpreadsheet },
+              { value: 'bulk', label: 'Bulk upload', icon: FileSpreadsheet },
             ]}
           />
         </div>
@@ -110,20 +128,26 @@ export default function AddEditAsset() {
         {/* Keep both drafts when switching modes. Hidden effects, including camera access, pause. */}
         {canBulkUpload && (
           <Activity mode={mode === 'bulk' ? 'visible' : 'hidden'}>
-            <BulkCsvUpload />
+            <BulkAssetUpload setWorking={setWorking} />
           </Activity>
         )}
         <Activity mode={canBulkUpload && mode === 'bulk' ? 'hidden' : 'visible'}>
           <AddAssetForm
             dirtyRef={dirty}
-            initialData={isEdit ? asset : null}
+            setWorking={setWorking}
+            backTo={backTo}
+            initialData={isEdit ? asset : clientView ? { assetType: 'client' } : null}
             isEdit={isEdit}
             onSaveSuccess={isEdit ? handleSaveEdit : undefined}
           />
         </Activity>
       </SegmentPanel>
 
-      <DiscardDialog open={blocker.state === 'blocked'} keep={blocker.reset} discard={blocker.proceed} />
+      {working && blocker.state === 'blocked' ? (
+        <Modal isOpen title="Work in progress" onClose={blocker.reset} footer={<Button onClick={blocker.reset}>Stay here</Button>}>
+          <p className="text-sm text-secondary">Wait for the result before leaving. Closing this page may hide whether the save succeeded.</p>
+        </Modal>
+      ) : <DiscardDialog open={blocker.state === 'blocked'} keep={blocker.reset} discard={blocker.proceed} />}
     </div>
   );
 }

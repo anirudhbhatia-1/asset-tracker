@@ -11,8 +11,8 @@ export const fetchCategoriesList = () => getCategories().then(listOf);
 // reused; any change to categories reloads it (see utils/queryCache).
 export const LOOKUP_STALE_TIME = 5 * 60 * 1000;
 
-export default function useCategories() {
-  const { data, loading, refreshing, error, refetch } = useQuery(CATEGORIES_KEY, fetchCategoriesList, { staleTime: LOOKUP_STALE_TIME });
+export default function useCategories(enabled = true) {
+  const { data, loading, refreshing, error, refetch } = useQuery(enabled ? CATEGORIES_KEY : null, fetchCategoriesList, { staleTime: LOOKUP_STALE_TIME });
 
   const addCategory = async (payload) => {
     try {

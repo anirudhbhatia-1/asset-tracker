@@ -17,11 +17,11 @@ export function LowStockBadge({ item }) {
 }
 
 /**
- * Bulk items as cards on phones and a table from tablet width up. Selecting
+ * Bulk items as cards on phones and a table from laptop width up. Selecting
  * an item calls onOpen(item); "Assign" (with canAssign) calls onAssign(item)
  * and is disabled when nothing is in stock.
  */
-export default function BulkItemsList({ items = [], totalCount, canAssign = false, onOpen, onAssign }) {
+export default function BulkItemsList({ items = [], canAssign = false, onOpen, onAssign }) {
   const assignButton = (item) => canAssign && (
     <Button
       size="sm"
@@ -38,12 +38,12 @@ export default function BulkItemsList({ items = [], totalCount, canAssign = fals
   return (
     <>
       {/* Phone: cards */}
-      <ul className="md:hidden space-y-3" aria-label="Bulk items">
+      <ul className="lg:hidden grid sm:grid-cols-2 gap-3 wrap-anywhere" aria-label="Bulk items">
         {items.map((item) => (
           <li key={item.id}>
             <div
               onClick={() => onOpen?.(item)}
-              className="bg-surface border border-border rounded-xl p-3.5 shadow-sm cursor-pointer hover:bg-raised/40 transition-colors"
+              className="h-full flex flex-col justify-between bg-surface border border-border rounded-xl p-3.5 shadow-sm cursor-pointer hover:bg-raised/40 transition-colors"
             >
               <div className="flex items-start gap-3">
                 <Badge badgeChar={item.categoryBadgeChar || item.categoryName || item.name} color={item.categoryColor} title={item.categoryName || 'No category'} />
@@ -76,8 +76,8 @@ export default function BulkItemsList({ items = [], totalCount, canAssign = fals
         ))}
       </ul>
 
-      {/* Tablet and up: table */}
-      <div className="hidden md:block bg-surface rounded-xl border border-border/80 overflow-hidden shadow-sm">
+      {/* Laptop and up: table */}
+      <div className="hidden lg:block wrap-anywhere bg-surface rounded-xl border border-border/80 overflow-hidden shadow-sm">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Bulk items. Select a row to see who has them and the history.</caption>
           <thead className="bg-base/60 border-b border-border text-xs text-secondary uppercase tracking-wider">
@@ -119,9 +119,6 @@ export default function BulkItemsList({ items = [], totalCount, canAssign = fals
             ))}
           </tbody>
         </table>
-        <div className="px-5 py-3 bg-surface/90 border-t border-border/80 text-xs text-secondary">
-          Showing {items.length} of {totalCount ?? items.length} bulk items · not counted in asset totals
-        </div>
       </div>
     </>
   );

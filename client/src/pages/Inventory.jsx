@@ -7,13 +7,14 @@ import { exportAssetsExcel, getImportErrorMessage, importAssetsExcel } from '../
 import useBulkAssetActions from '../hooks/useBulkAssetActions';
 import { downloadBlob, exportFilename } from '../utils/download';
 import { downloadImportTemplate } from '../utils/importTemplate';
-import { focusSelectionAnchor, selectedAssetsOf, setManySelected, toggleSelected } from '../utils/assetSelection';
+import { BULK_SELECTION_LIMIT, focusSelectionAnchor, selectedAssetsOf, setManySelected, toggleSelected } from '../utils/assetSelection';
 import BulkActionBar from '../components/inventory/BulkActionBar';
 import BulkAssignSelectedModal from '../components/inventory/BulkAssignSelectedModal';
 import BulkReturnModal from '../components/inventory/BulkReturnModal';
 import BulkEditModal from '../components/inventory/BulkEditModal';
 import QrLabelsModal from '../components/inventory/QrLabelsModal';
 import toast from 'react-hot-toast';
+import { LayoutSwitch, Pagination, SortControl } from '../components/inventory/InventoryControls';
 import SearchBar from '../components/inventory/SearchBar';
 import FilterToolbar from '../components/inventory/FilterToolbar';
 import ActiveFilters from '../components/inventory/ActiveFilters';
@@ -25,18 +26,18 @@ import ImportResultsPanel from '../components/inventory/ImportResultsPanel';
 import BulkItemsView from '../components/stock/BulkItemsView';
 import Button from '../components/ui/Button';
 import SegmentedControl, { SegmentPanel } from '../components/ui/SegmentedControl';
-import { Package, Plus, RefreshCw, List, LayoutGrid, Download, Upload, Loader2, SlidersHorizontal, ChevronDown, FileSpreadsheet } from 'lucide-react';
-import { viewFromParams, withViewParam, countActiveFilters, initialViewMode } from '../utils/inventoryView';
+import { Package, Plus, RefreshCw, Boxes, Download, Upload, Loader2, SlidersHorizontal, ChevronDown, FileSpreadsheet } from 'lucide-react';
+import { SORT_FIELDS, sortAssets, viewFromParams, withViewParam, countActiveFilters, initialViewMode } from '../utils/inventoryView';
 
 // Serialized assets (default) or bulk items kept as a count (?view=bulk).
 const INVENTORY_VIEWS = [
-  { value: 'assets', label: 'Assets' },
-  { value: 'bulk', label: 'Bulk items' },
+  { value: 'assets', label: 'Assets', icon: Package },
+  { value: 'bulk', label: 'Bulk items', icon: Boxes },
 ];
 
 const OWNERSHIP_OPTIONS = [
-  { value: 'company', label: 'Company assets' },
-  { value: 'client', label: 'Client assets' },
+  { value: 'company', label: 'Company' },
+  { value: 'client', label: 'Client' },
   { value: 'all', label: 'All' },
 ];
 
@@ -59,18 +60,25 @@ const TOOLBAR_TEXT_BUTTON = 'inline-flex items-center justify-center gap-2 min-w
 
 export default function Inventory() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { categories, loading: categoriesLoading } = useCategories();
-
-  const [searchReset, setSearchReset] = useState(0);
-  const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '');
-  const [selectedCategoryId, setSelectedCategoryId] = useState(searchParams.get('categoryId') || 'all');
-  const [selectedStatus, setSelectedStatus] = useState(searchParams.get('status') || 'all');
-  const [selectedLocation, setSelectedLocation] = useState(searchParams.get('location') || 'all');
-  const [selectedWarranty, setSelectedWarranty] = useState(searchParams.get('warranty') || 'all');
-  // Company inventory by default; client-owned assets have their own view.
-  const [ownership, setOwnership] = useState(searchParams.get('ownership') || 'company');
-
   const { hasPermission } = useAuth();
+  const inventoryView = viewFromParams(searchParams);
+  const isBulk = inventoryView === 'bulk';
+  const canCategories = hasPermission('categories:read');
+  const { categories, error: categoryError, refresh: retryCategories } = useCategories(!isBulk && canCategories);
+  const [searchReset, setSearchReset] = useState(0);
+  const searchQuery = searchParams.get('q') || '';
+  const selectedCategoryId = searchParams.get('categoryId') || 'all';
+  const selectedStatus = searchParams.get('status') || 'all';
+  const selectedLocation = searchParams.get('location') || 'all';
+  const selectedWarranty = searchParams.get('warranty') || 'all';
+  const ownership = OWNERSHIP_OPTIONS.find(option => option.value === searchParams.get('ownership'))?.value || 'company';
+  const sortField = SORT_FIELDS.includes(searchParams.get('sort')) ? searchParams.get('sort') : 'updatedAt';
+  const sortDirection = searchParams.get('order') === 'asc' ? 'asc' : 'desc';
+  const [perPage, setPerPage] = useState(() => {
+    const size = Number(readStorage('inventoryPageSize'));
+    return [25, 50, 100].includes(size) ? size : 25;
+  });
+  const [exporting, setExporting] = useState(false);
   const canCreateAssets = hasPermission('assets:create');
   const canImportAssets = hasPermission('assets:import');
   const canExportAssets = hasPermission('assets:export');
@@ -82,17 +90,13 @@ export default function Inventory() {
   const [pendingImportFile, setPendingImportFile] = useState(null);
   const fileInputRef = useRef(null);
 
-  // Local state so the switch responds at once; the URL (?view=bulk) mirrors
-  // it and is read back on load and on back/forward.
-  const [inventoryView, setInventoryView] = useState(() => viewFromParams(searchParams));
   const [bulkCreateOpen, setBulkCreateOpen] = useState(false);
 
   const handleSelectView = (value) => {
-    setInventoryView(value);
     setSearchParams((current) => withViewParam(current, value), { replace: true });
   };
 
-  // Filter toolbar disclosure on phones (always shown from md up).
+  // Keep advanced filters out of the way until requested.
   const [filtersOpen, setFiltersOpen] = useState(false);
 
   // Bulk items are filtered by name on the page (kept out of the URL's `q`,
@@ -106,6 +110,17 @@ export default function Inventory() {
     return initialViewMode({ stored, userChosen, isPhone: isPhoneWidth() });
   });
 
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)');
+    const adapt = () => {
+      if (readStorage(VIEW_MODE_CHOSEN_KEY) !== '1' && readStorage(VIEW_MODE_KEY) !== 'grid') {
+        setViewModeState(media.matches ? 'grid' : 'list');
+      }
+    };
+    media.addEventListener('change', adapt);
+    return () => media.removeEventListener('change', adapt);
+  }, []);
+
   // Only an explicit pick is remembered (so phones keep defaulting to cards).
   const setViewMode = (mode) => {
     setViewModeState(mode);
@@ -113,61 +128,29 @@ export default function Inventory() {
     writeStorage(VIEW_MODE_CHOSEN_KEY, '1');
   };
 
-  // Sync state when URL search params change (e.g. navigation from Dashboard or back button)
-  useEffect(() => {
-    setSearchQuery(searchParams.get('q') || '');
-    setSelectedCategoryId(searchParams.get('categoryId') || 'all');
-    setSelectedStatus(searchParams.get('status') || 'all');
-    setSelectedLocation(searchParams.get('location') || 'all');
-    setSelectedWarranty(searchParams.get('warranty') || 'all');
-    setOwnership(searchParams.get('ownership') || 'company');
-    setInventoryView(viewFromParams(searchParams));
-  }, [searchParams]);
-
-  const updateFilterParams = useCallback((newParams) => {
-    const updated = new URLSearchParams(searchParams);
-    Object.entries(newParams).forEach(([key, value]) => {
-      if (!value || value === 'all') {
-        updated.delete(key);
-      } else {
-        updated.set(key, value);
-      }
-    });
-    setSearchParams(updated, { replace: true });
+  // Keep the URL as the single source of truth so Back and deep links
+  // restore the same search, page and order in either layout.
+  const updateParams = useCallback((changes) => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('page');
+    for (const [key, value] of Object.entries(changes)) {
+      if (value == null || value === '') next.delete(key);
+      else next.set(key, value);
+    }
+    // Commit before the next control can build a URL from stale filters.
+    setSearchParams(next, { replace: true, flushSync: true });
   }, [searchParams, setSearchParams]);
 
-  const handleSearchChange = useCallback((query) => {
-    setSearchQuery(query);
-    updateFilterParams({ q: query });
-  }, [updateFilterParams]);
-
-  const handleSelectCategory = (catId) => {
-    setSelectedCategoryId(catId);
-    updateFilterParams({ categoryId: catId });
+  const handleSearchChange = useCallback(q => updateParams({ q }), [updateParams]);
+  const choose = key => value => updateParams({ [key]: value === 'all' ? null : value });
+  const handleSelectOwnership = value => {
+    const incompatible = (value === 'client' && selectedStatus === 'retired') ||
+      (value === 'company' && selectedStatus === 'returned');
+    updateParams({ ownership: value === 'company' ? null : value, ...(incompatible && { status: null }) });
   };
-
-  const handleSelectStatus = (status) => {
-    setSelectedStatus(status);
-    updateFilterParams({ status });
-  };
-
-  const handleSelectLocation = (loc) => {
-    setSelectedLocation(loc);
-    updateFilterParams({ location: loc });
-  };
-
-  const handleSelectWarranty = (warranty) => {
-    setSelectedWarranty(warranty);
-    updateFilterParams({ warranty });
-  };
-
-  const handleSelectOwnership = (value) => {
-    setOwnership(value);
-    const updated = new URLSearchParams(searchParams);
-    if (value === 'company') updated.delete('ownership');
-    else updated.set('ownership', value);
-    setSearchParams(updated, { replace: true });
-  };
+  const handleSort = (field, direction) => updateParams({
+    sort: field, order: direction || (sortField === field && sortDirection === 'asc' ? 'desc' : 'asc'),
+  });
 
   // Construct query filters object for API
   const filters = useMemo(() => {
@@ -181,10 +164,21 @@ export default function Inventory() {
     return obj;
   }, [searchQuery, selectedCategoryId, selectedStatus, selectedLocation, selectedWarranty, ownership]);
 
-  const isBulk = inventoryView === 'bulk';
   // Assets aren't loaded while Bulk items is shown; switching back renders
   // the cached list at once and refreshes it.
   const { assets, loading: assetsLoading, refreshing: assetsRefreshing, showingPrevious, error, refresh } = useAssets(filters, { enabled: !isBulk });
+
+  const sorted = useMemo(() => sortAssets(assets, sortField, sortDirection), [assets, sortField, sortDirection]);
+  const pages = Math.max(1, Math.ceil(sorted.length / perPage));
+  const page = Math.min(pages, Math.max(1, Math.floor(Number(searchParams.get('page')) || 1)));
+  const start = (page - 1) * perPage;
+  const visibleAssets = sorted.slice(start, start + perPage);
+  const changePage = value => {
+    updateParams({ page: value > 1 ? value : null });
+    resultsRegionRef.current?.focus({ preventScroll: true });
+    resultsRegionRef.current?.scrollIntoView({ block: 'start' });
+  };
+  const pagination = <Pagination page={page} pages={pages} onPage={changePage} />;
 
   // Bulk selection (Assets view). Cleared whenever the filters or the view
   // change; otherwise only ids still in the list count.
@@ -196,14 +190,22 @@ export default function Inventory() {
   if (selectionScope !== lastSelectionScope) {
     setLastSelectionScope(selectionScope);
     if (selectedIds.size) setSelectedIds(new Set());
+    if (bulkDialog) setBulkDialog(null);
   }
   const selectedAssets = useMemo(() => selectedAssetsOf(assets, selectedIds), [assets, selectedIds]);
   // The label sheet can group by whoever has each asset.
   const labelAssets = useMemo(() => selectedAssets.map((a) => (a.status === 'in-use' && a.assigneeName
     ? { ...a, employeeId: a.assignedTo, employeeName: a.assigneeName, employeeEmail: a.assigneeEmail } : a)), [selectedAssets]);
   const selectedIdList = useMemo(() => selectedAssets.map((a) => a.id), [selectedAssets]);
-  const toggleSelect = useCallback((id) => setSelectedIds((prev) => toggleSelected(prev, id)), []);
-  const selectMany = useCallback((ids, checked) => setSelectedIds((prev) => setManySelected(prev, ids, checked)), []);
+  const applySelection = useCallback(next => {
+    if (next.size > BULK_SELECTION_LIMIT) {
+      toast.error(`Select up to ${BULK_SELECTION_LIMIT} assets at once. Choose fewer or clear your selection.`, { id: 'selection-limit' });
+      return;
+    }
+    setSelectedIds(next);
+  }, []);
+  const toggleSelect = useCallback(id => applySelection(toggleSelected(selectedIds, id)), [applySelection, selectedIds]);
+  const selectMany = (ids, checked) => applySelection(setManySelected(selectedIds, ids, checked));
   const clearSelection = useCallback(() => setSelectedIds(new Set()), []);
   const bulk = useBulkAssetActions();
   const closeBulkDialog = () => setBulkDialog(null);
@@ -248,36 +250,24 @@ export default function Inventory() {
     || selectedLocation !== 'all' || selectedWarranty !== 'all';
   // With no filters, an empty list means nothing is registered yet — offer to
   // add assets rather than to clear filters.
-  const showNoAssetsYet = !assetsLoading && !categoriesLoading && !error && !hasActiveFilters
-    && (!Array.isArray(assets) || assets.length === 0);
-
+  const showNoAssetsYet = !assetsLoading && !showingPrevious && !error && !hasActiveFilters && !assets.length;
   const handleClearFilters = () => {
     setSearchReset(n => n + 1);
-    setSearchQuery('');
-    setSelectedCategoryId('all');
-    setSelectedStatus('all');
-    setSelectedLocation('all');
-    setSelectedWarranty('all');
-    // Clearing filters keeps the chosen ownership view.
-    setSearchParams(ownership === 'company' ? {} : { ownership }, { replace: true });
+    updateParams({ q: null, categoryId: null, status: null, location: null, warranty: null });
   };
-
-  // Removing one active-filter chip goes through the same handler as its control.
-  const handleRemoveFilter = (key) => {
-    if (key === 'q') handleSearchChange('');
-    else if (key === 'categoryId') handleSelectCategory('all');
-    else if (key === 'status') handleSelectStatus('all');
-    else if (key === 'location') handleSelectLocation('all');
-    else if (key === 'warranty') handleSelectWarranty('all');
-  };
+  const handleRemoveFilter = key => updateParams({ [key]: null });
 
   const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
     try {
       const res = await exportAssetsExcel();
       downloadBlob(res.data, exportFilename());
       toast.success('Export downloaded successfully');
     } catch {
       toast.error('Export failed');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -340,47 +330,16 @@ export default function Inventory() {
   });
 
   const assetActions = (
-    /* Secondary actions grouped into one toolbar so the header doesn't wrap */
-    <div
-      role="toolbar"
-      aria-label="Inventory actions"
-      className="flex flex-wrap items-center gap-1 bg-surface border border-border rounded-2xl p-1 shadow-xs max-w-full"
-    >
-      <button
-        type="button"
-        onClick={() => setViewMode('list')}
-        aria-pressed={viewMode === 'list'}
-        className={`inline-flex items-center justify-center min-w-10 min-h-10 md:min-w-0 md:min-h-0 p-2.5 md:p-1.5 rounded-lg transition-colors cursor-pointer ${
-          viewMode === 'list' ? 'bg-accent/10 text-accent shadow-sm' : 'text-secondary hover:text-primary'
-        }`}
-        title="List View"
-        aria-label="List view"
-      >
-        <List className="w-4 h-4" />
-      </button>
-      <button
-        type="button"
-        onClick={() => setViewMode('grid')}
-        aria-pressed={viewMode === 'grid'}
-        className={`inline-flex items-center justify-center min-w-10 min-h-10 md:min-w-0 md:min-h-0 p-2.5 md:p-1.5 rounded-lg transition-colors cursor-pointer ${
-          viewMode === 'grid' ? 'bg-accent/10 text-accent shadow-sm' : 'text-secondary hover:text-primary'
-        }`}
-        title="Grid View"
-        aria-label="Grid view"
-      >
-        <LayoutGrid className="w-4 h-4" />
-      </button>
-
-      <span className="w-px h-5 bg-border mx-1" aria-hidden="true" />
-
+    <div role="group" aria-label="Inventory actions" className="flex items-center gap-1">
       <button
         type="button"
         onClick={refresh}
+        disabled={assetsRefreshing || assetsLoading}
         className={TOOLBAR_TEXT_BUTTON}
         title="Refresh list"
         aria-label="Refresh list"
       >
-        <RefreshCw className={`w-3.5 h-3.5 ${assetsLoading || assetsRefreshing ? 'animate-spin text-accent' : ''}`} />
+        <RefreshCw className={`size-4 ${assetsLoading || assetsRefreshing ? 'animate-spin text-accent' : ''}`} />
         <span className="hidden sm:inline">Refresh</span>
       </button>
 
@@ -400,7 +359,7 @@ export default function Inventory() {
             title="Download the Excel import template (with dropdowns and examples)"
             aria-label="Download import template"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <FileSpreadsheet className="size-4" />
             <span className="hidden sm:inline">Template</span>
           </button>
           <button
@@ -412,8 +371,8 @@ export default function Inventory() {
             aria-label="Import Excel"
           >
             {importing
-              ? <Loader2 className="w-3.5 h-3.5 animate-spin text-accent" />
-              : <Upload className="w-3.5 h-3.5" />}
+              ? <Loader2 className="size-4 animate-spin text-accent" />
+              : <Upload className="size-4" />}
             <span className="hidden sm:inline">
               {importing ? (pendingImportFile ? 'Importing…' : 'Checking…') : 'Import Excel'}
             </span>
@@ -425,12 +384,13 @@ export default function Inventory() {
         <button
           type="button"
           onClick={handleExport}
+          disabled={exporting}
           className={TOOLBAR_TEXT_BUTTON}
-          title="Export Excel"
-          aria-label="Export Excel"
+          title="Export all assets to Excel"
+          aria-label="Export all assets to Excel"
         >
-          <Download className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Export Excel</span>
+          {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+          <span className="hidden sm:inline">Export all</span>
         </button>
       )}
     </div>
@@ -443,6 +403,7 @@ export default function Inventory() {
     </Button>
   );
 
+  const Results = viewMode === 'list' ? AssetTable : AssetGrid;
   const assetsBody = (
     <>
       {importResult && (
@@ -456,58 +417,30 @@ export default function Inventory() {
         />
       )}
 
-      {/* Error banner if fetching failed */}
-      {error && (
-        <div className="bg-danger/10 border border-danger/30 rounded-xl p-4 text-sm text-danger flex items-center justify-between">
-          <span>{error}</span>
-          <button onClick={refresh} className="underline text-xs hover:text-primary cursor-pointer">
-            Retry
-          </button>
+      <section aria-label="Find assets" className="rounded-2xl border border-border bg-surface p-3 sm:p-4 shadow-xs flex flex-col gap-3">
+        <div className="flex flex-col md:flex-row md:items-center gap-2 sm:gap-3">
+          <SegmentedControl className="shrink-0" label="Asset ownership" options={OWNERSHIP_OPTIONS}
+            value={ownership} onChange={handleSelectOwnership} size="sm" />
+          <div className="flex flex-1 min-w-0 items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <SearchBar key={searchReset} label="Search assets by name, model, asset ID or serial number"
+                placeholder="Find assets…" initialValue={searchQuery} onSearch={handleSearchChange} />
+            </div>
+            <Button variant="secondary" onClick={() => setFiltersOpen(open => !open)}
+              aria-expanded={filtersOpen} aria-controls="inventory-filters" className="h-11! max-sm:px-2!">
+              <SlidersHorizontal className="size-4" aria-hidden="true" />
+              <span>Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}</span>
+              <ChevronDown className={`hidden sm:block size-4 transition-transform ${filtersOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
+            </Button>
+          </div>
         </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-        <SegmentedControl
-          label="Asset ownership"
-          options={OWNERSHIP_OPTIONS}
-          value={ownership}
-          onChange={handleSelectOwnership}
-          className="self-start"
-        />
-        {ownership === 'client' && (
-          <p className="text-xs text-secondary">
-            Client assets are excluded from company totals.
-          </p>
-        )}
-      </div>
-
-      {/* Search Bar & Filter Toolbar */}
-      <div className="space-y-3">
-        <SearchBar key={searchReset} initialValue={searchQuery} onSearch={handleSearchChange} />
-        {/* On phones the filters sit behind a disclosure button. */}
-        <Button
-          variant="secondary"
-          onClick={() => setFiltersOpen((open) => !open)}
-          aria-expanded={filtersOpen}
-          aria-controls="inventory-filters"
-          className="md:hidden"
-        >
-          <SlidersHorizontal className="w-4 h-4 text-secondary" aria-hidden="true" />
-          <span>Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}</span>
-          <ChevronDown className={`w-4 h-4 text-secondary transition-transform ${filtersOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
-        </Button>
-        <div id="inventory-filters" className={filtersOpen ? 'block' : 'hidden md:block'}>
-          <FilterToolbar
-            categories={categories}
-            selectedCategoryId={selectedCategoryId}
-            onSelectCategory={handleSelectCategory}
-            selectedStatus={selectedStatus}
-            onSelectStatus={handleSelectStatus}
-            selectedLocation={selectedLocation}
-            onSelectLocation={handleSelectLocation}
-            selectedWarranty={selectedWarranty}
-            onSelectWarranty={handleSelectWarranty}
-          />
+        <div id="inventory-filters" hidden={!filtersOpen}>
+          {filtersOpen && <FilterToolbar categories={categories} ownership={ownership}
+            categoryError={categoryError} retryCategories={retryCategories}
+            selectedCategoryId={selectedCategoryId} onSelectCategory={choose('categoryId')}
+            selectedStatus={selectedStatus} onSelectStatus={choose('status')}
+            selectedLocation={selectedLocation} onSelectLocation={choose('location')}
+            selectedWarranty={selectedWarranty} onSelectWarranty={choose('warranty')} />}
         </div>
         <ActiveFilters
           searchQuery={searchQuery}
@@ -519,15 +452,26 @@ export default function Inventory() {
           onRemove={handleRemoveFilter}
           onClearAll={handleClearFilters}
         />
-      </div>
+      </section>
 
-      {/* Asset Data Table */}
-      <div ref={resultsRegionRef}>
-      {!assetsLoading && !error && assets.length > 0 && (
-        <div role="status" className="text-xs text-secondary font-medium mb-2 tabular-nums">
-          {assetsRefreshing ? 'Updating…' : `${assets.length} ${assets.length === 1 ? 'asset' : 'assets'} shown`}
-        </div>
-      )}
+      <div ref={resultsRegionRef} tabIndex={-1} className="scroll-mt-20 space-y-3 focus:outline-none">
+        {error && (
+          <div role="alert" className="bg-danger/5 border border-danger/30 rounded-xl p-4 text-sm flex items-center justify-between gap-3">
+            <span>{error}{!showingPrevious && assets.length > 0 && ' Showing the last loaded results.'}</span>
+            <Button variant="secondary" size="sm" onClick={refresh}>Retry</Button>
+          </div>
+        )}
+        {!assetsLoading && !showingPrevious && assets.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-1">
+            <span role="status" className="text-xs text-secondary font-medium tabular-nums">
+              {assetsRefreshing ? 'Updating…' : `${pages > 1 ? `${start + 1}–${start + visibleAssets.length} of ` : ''}${assets.length} ${assets.length === 1 ? 'asset' : 'assets'}`}
+            </span>
+            <div className="flex flex-wrap gap-1 items-center">
+              <SortControl field={sortField} direction={sortDirection} onSort={handleSort} />
+              {pagination}
+            </div>
+          </div>
+        )}
       {showNoAssetsYet ? (
         <EmptyState
           title={ownership === 'client' ? 'No client assets yet' : 'No assets yet'}
@@ -552,37 +496,38 @@ export default function Inventory() {
                   <button type="button" onClick={downloadImportTemplate} className="font-medium text-accent hover:underline">
                     Excel template
                   </button>
-                  {' '}and use Import Excel, or use <strong className="text-primary">Bulk upload (CSV)</strong> on the Add Asset page.
+                  {' '}and use Import Excel, or use <strong className="text-primary">Bulk upload</strong> on the Add Asset page.
                 </p>
               )}
             </>
           )}
         </EmptyState>
-      ) : viewMode === 'list' ? (
-        <AssetTable
-          assets={assets}
-          loading={assetsLoading || categoriesLoading}
-          refreshing={showingPrevious}
-          onClearFilters={handleClearFilters}
-          selectedIds={selectedIds}
-          onToggleSelect={toggleSelect}
-          onSelectMany={selectMany}
-        />
-      ) : (
-        <AssetGrid
-          assets={assets}
-          loading={assetsLoading || categoriesLoading}
-          refreshing={showingPrevious}
-          onClearFilters={handleClearFilters}
-          selectedIds={selectedIds}
-          onToggleSelect={toggleSelect}
-          onSelectMany={selectMany}
-        />
+      ) : (assetsLoading || showingPrevious || assets.length > 0 || !error) && (
+        <Results assets={showingPrevious ? [] : visibleAssets} loading={assetsLoading || showingPrevious}
+          sortField={sortField} sortDirection={sortDirection} onSort={handleSort}
+          onClearFilters={handleClearFilters} selectedIds={selectedIds}
+          onToggleSelect={toggleSelect} onSelectMany={selectMany} />
+      )}
+      {!showingPrevious && assets.length > 25 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-secondary">
+          <label className="flex items-center gap-2">Per page
+            <select value={perPage} className="border border-border rounded-lg bg-surface px-2 py-2"
+              onChange={event => {
+                setPerPage(Number(event.target.value));
+                writeStorage('inventoryPageSize', event.target.value);
+                changePage(1);
+              }}>
+              {[25, 50, 100].map(size => <option key={size}>{size}</option>)}
+            </select>
+          </label>
+          {pagination}
+        </div>
       )}
       </div>
 
       <BulkActionBar
         selectedAssets={selectedAssets}
+        otherPages={selectedAssets.length - visibleAssets.filter(asset => selectedIds.has(asset.id)).length}
         permissions={{ assign: canAssignAssets, update: canUpdateAssets, export: canExportAssets }}
         exporting={bulkExporting}
         onAssign={() => setBulkDialog('assign')}
@@ -622,27 +567,28 @@ export default function Inventory() {
 
   // One header and switch for both views; only the body below is swapped.
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="space-y-3 sm:space-y-4 max-w-[96rem] mx-auto">
       {/* Page Header — "Add Asset" lives in the global TopBar */}
       <PageHeader
         icon={Package}
-        title="Hardware Inventory"
-        subtitle={isBulk
-          ? 'Items without serial numbers, like bags or cables, kept as a count.'
-          : 'Find devices by serial number, check availability and manage assignments.'}
+        title={<><span className="max-sm:sr-only">Hardware </span>Inventory</>}
+        className={isBulk ? '' : 'max-sm:[&>div:first-child]:basis-auto max-sm:[&_h1_svg]:hidden max-sm:[&_h1]:text-xl max-sm:gap-1'}
+        subtitle={isBulk ? 'Track quantities for items without serial numbers.' : undefined}
         actions={isBulk ? bulkActions : assetActions}
       />
 
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-1">
         <SegmentedControl
+          className="max-sm:[&_svg]:hidden max-sm:[&_button]:px-2 max-sm:[&_button]:text-xs"
           panelId="inventory-view" label="Inventory view"
           options={INVENTORY_VIEWS}
           value={inventoryView}
           onChange={handleSelectView}
         />
+        {!isBulk && <LayoutSwitch value={viewMode} onChange={setViewMode} />}
       </div>
 
-      <SegmentPanel id="inventory-view" value={inventoryView} className="space-y-6">
+      <SegmentPanel id="inventory-view" value={inventoryView} className="space-y-3 sm:space-y-4">
         {isBulk ? (
           <BulkItemsView
             createOpen={bulkCreateOpen}

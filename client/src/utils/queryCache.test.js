@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   queryKey, getQueryData, getQueryEntry, fetchQuery, setQueryData, subscribeQuery,
-  invalidateQueries, clearQueryCache, invalidateAfterMutation, resourceOfUrl,
+  invalidateQueries, refreshMountedQueries, clearQueryCache, invalidateAfterMutation, resourceOfUrl,
 } from './queryCache';
 
 const deferred = () => {
@@ -246,5 +246,29 @@ describe('size cap', () => {
     expect(getQueryData('assets?q=1')).toBeUndefined();
     expect(getQueryData('assets?q=59')).toEqual([59]);
     unsubscribe();
+  });
+});
+
+describe('refreshMountedQueries', () => {
+  it('refreshes visible matching lists once and leaves other cached views intact', async () => {
+    const visible = vi.fn().mockResolvedValue(['new']);
+    const hidden = vi.fn().mockResolvedValue(['cached']);
+    const unrelated = vi.fn().mockResolvedValue([]);
+    await fetchQuery('assets?company', visible);
+    await fetchQuery('assets?client', hidden);
+    await fetchQuery('employees', unrelated);
+    const offAssets = subscribeQuery('assets?company', vi.fn());
+    const offEmployees = subscribeQuery('employees', vi.fn());
+    try {
+      const refresh = () => refreshMountedQueries(key => key.startsWith('assets'));
+      await Promise.all([refresh(), refresh()]);
+      expect(visible).toHaveBeenCalledTimes(2);
+      expect(hidden).toHaveBeenCalledTimes(1);
+      expect(unrelated).toHaveBeenCalledTimes(1);
+      expect(getQueryData('assets?client')).toEqual(['cached']);
+    } finally {
+      offAssets();
+      offEmployees();
+    }
   });
 });

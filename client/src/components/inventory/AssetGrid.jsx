@@ -6,12 +6,12 @@ import { PackageSearch } from 'lucide-react';
 import SelectCheckbox from './SelectCheckbox';
 import { selectionState } from '../../utils/assetSelection';
 
-export default function AssetGrid({ assets, loading, refreshing = false, onClearFilters, selectedIds = null, onToggleSelect, onSelectMany }) {
+export default function AssetGrid({ assets, loading, onClearFilters, selectedIds = null, onToggleSelect, onSelectMany }) {
   const selectable = Boolean(selectedIds && onToggleSelect);
   // The skeleton is only for the first load; a reload keeps the cards.
   if (loading && (!assets || assets.length === 0)) {
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
         {[...Array(8)].map((_, i) => (
           <SkeletonCard key={i} />
         ))}
@@ -44,15 +44,12 @@ export default function AssetGrid({ assets, loading, refreshing = false, onClear
             checked={state === 'all'}
             indeterminate={state === 'some'}
             onChange={(checked) => onSelectMany(ids, checked)}
-            label={`Select all ${ids.length} assets shown`}
+            label={`Select all ${ids.length} assets on this page`}
           />
-          <span aria-hidden="true">Select all {ids.length} shown</span>
+          <span aria-hidden="true">Select all {ids.length} on this page</span>
         </div>
       )}
-      <div
-        aria-busy={refreshing || undefined}
-        className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5 transition-opacity ${refreshing ? 'opacity-60' : ''}`}
-      >
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-4">
         {assets.map((asset) => (
           <AssetCard
             key={asset.id}

@@ -40,9 +40,12 @@ export const serialChanged = (item) => Boolean(
 export function findAuditItem(items, code) {
   const wanted = String(code || '').trim().toLowerCase();
   if (!wanted) return null;
-  return items.find((item) => item.assetTag?.toLowerCase() === wanted)
-    || items.find((item) => item.currentSerial?.trim().toLowerCase() === wanted)
-    || items.find((item) => item.serialNumber?.trim().toLowerCase() === wanted) || null;
+  // A shared serial (including an old one) must never open an arbitrary device.
+  for (const field of ['assetTag', 'currentSerial', 'serialNumber']) {
+    const matches = items.filter(item => item[field]?.trim().toLowerCase() === wanted);
+    if (matches.length) return matches.length === 1 ? matches[0] : null;
+  }
+  return null;
 }
 
 // Where an employee's current items stand in their latest audit.

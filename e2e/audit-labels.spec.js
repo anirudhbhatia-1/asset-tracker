@@ -316,3 +316,18 @@ test('a batch survives section changes and drops only stale devices', async ({ p
   await expect(page.getByLabel(/Select Anirudh/)).toBeChecked();
   await expect(page.getByLabel(/Select Rahul/)).not.toBeChecked();
 });
+
+test('print history filters preserve the batch across employees', async ({ page }) => {
+  const printedAt = '2026-12-01T10:00:00Z';
+  await start(page, { labels: [row(1), row(2, { printedAt }), row(3, { ...rahul, printedAt })] });
+  await page.goto('/audits?view=labels');
+  const status = page.getByLabel('Label status');
+  await status.selectOption('partial');
+  await expect(page.getByText('Rahul Sharma')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Select visible verified' }).click();
+  await status.selectOption('printed');
+  await expect(page.getByText('Rahul Sharma')).toBeVisible();
+  await status.selectOption('selected');
+  await expect(page.getByText('Anirudh Dua')).toBeVisible();
+  await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
+});

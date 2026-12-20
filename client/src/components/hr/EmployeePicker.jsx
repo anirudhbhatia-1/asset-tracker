@@ -23,8 +23,9 @@ export function Identity({ person }) {
 
 const PAGE_SIZE = 50;
 
-export default function EmployeePicker({ people, query, setQuery, choose, renderMeta, emptyHint }) {
-  const id = useId();
+export default function EmployeePicker({ people, query, setQuery, choose, renderMeta, emptyHint, inputId, error }) {
+  const generated = useId();
+  const id = inputId || generated;
   const input = useRef(null);
   const list = useRef(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -48,9 +49,10 @@ export default function EmployeePicker({ people, query, setQuery, choose, render
     setLimit(PAGE_SIZE);
   };
   const handleKey = e => {
-    if (e.nativeEvent.isComposing || !results[active]) return;
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === 'Enter') e.preventDefault();
+    if (!results[active]) return;
     if (e.key === 'Enter') {
-      e.preventDefault();
       choose(results[active].id);
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -60,7 +62,7 @@ export default function EmployeePicker({ people, query, setQuery, choose, render
   };
 
   return (
-    <form onSubmit={e => e.preventDefault()} className="space-y-3">
+    <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <label htmlFor={id} className="text-sm font-semibold text-primary">Choose an employee</label>
         <span role="status" className="text-xs text-secondary tabular-nums">
@@ -70,6 +72,7 @@ export default function EmployeePicker({ people, query, setQuery, choose, render
       <div className="relative">
         <Search className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-secondary" aria-hidden="true" />
         <input ref={input} id={id} role="combobox" autoComplete="off" aria-autocomplete="list"
+          aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-error` : undefined}
           aria-controls={`${id}-list`} aria-expanded={results.length > 0}
           aria-activedescendant={results[active] ? `${id}-row-${active}` : undefined}
           placeholder="Name, email or department" value={query} onChange={e => search(e.target.value)}
@@ -81,6 +84,7 @@ export default function EmployeePicker({ people, query, setQuery, choose, render
           </button>
         )}
       </div>
+      {error && <p id={`${id}-error`} role="alert" className="text-sm text-danger">{error}</p>}
       <div className="h-[clamp(8rem,42dvh,22rem)] overflow-y-auto overscroll-contain -mx-1 px-1"
         onScroll={e => {
           const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
@@ -111,6 +115,6 @@ export default function EmployeePicker({ people, query, setQuery, choose, render
           </div>
         )}
       </div>
-    </form>
+    </div>
   );
 }

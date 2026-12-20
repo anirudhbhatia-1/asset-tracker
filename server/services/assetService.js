@@ -24,7 +24,7 @@ const mapAsset = (row) => {
     status: row.status,
     location: row.location || null,
     address: row.address || null,
-    costCents: row.cost_cents !== undefined ? Number(row.cost_cents) : 0,
+    costCents: row.cost_cents == null ? null : Number(row.cost_cents),
     purchaseDate: row.purchase_date || null,
     notes: row.notes || null,
     warrantyExpiryDate: row.warranty_expiry_date || null,
@@ -236,7 +236,7 @@ const getAssetBySerial = async (serialNumber, { withHistory = false } = {}) => {
 const createAsset = async (data, actorUser = null) => {
   const {
     name, categoryId, model, serialNumber, status = 'available', assetType = 'company',
-    location, address, costCents = 0, purchaseDate, notes, warrantyExpiryDate, assignedTo, assignedDate,
+    location, address, costCents, purchaseDate, notes, warrantyExpiryDate, assignedTo, assignedDate,
     parentId, subAssets,
     // NEW FIELDS:
     brand, vendor, processor, ram, storage, screenSize, graphicsCard,
@@ -306,7 +306,7 @@ const createAsset = async (data, actorUser = null) => {
       RETURNING id
     `, [
       name, categoryId || null, model || null, serialNumber, status, assetType,
-      location || null, address || null, Number(costCents), purchaseDate || null,
+      location || null, address || null, costCents == null ? null : Number(costCents), purchaseDate || null,
       notes || null, warrantyExpiryDate || null, finalAssignedTo, finalAssignedDate,
       parentId || null,
       brand || null, vendor || null, processor || null, ram || null,

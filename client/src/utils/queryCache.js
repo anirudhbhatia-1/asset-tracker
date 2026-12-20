@@ -263,3 +263,9 @@ export const invalidateAfterMutation = (method, url) => {
     : SHARED_LOOKUPS;
   return invalidateQueries((key) => !kept.some((prefix) => key.startsWith(prefix)));
 };
+
+// Refresh visible lists without evicting cached filters or detaching pending requests.
+export const refreshMountedQueries = (matchesKey) => Promise.allSettled(
+  [...entries].filter(([key, entry]) => hasListeners(key) && entry.fetcher && matchesKey(key))
+    .map(([key, entry]) => fetchQuery(key, entry.fetcher))
+);

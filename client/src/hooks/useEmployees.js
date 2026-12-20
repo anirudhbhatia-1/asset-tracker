@@ -19,8 +19,8 @@ const mergeEmployee = (updated) => {
 };
 const reloadEmployees = () => invalidateQueries(EMPLOYEES_KEY);
 
-export default function useEmployees() {
-  const { data, loading, refreshing, error, refetch } = useQuery(EMPLOYEES_KEY, fetchEmployeesList);
+export default function useEmployees(enabled = true) {
+  const { data, loading, refreshing, error, refetch } = useQuery(EMPLOYEES_KEY, fetchEmployeesList, { enabled });
 
   const updateEmployee = useCallback(async (id, data) => {
     try {

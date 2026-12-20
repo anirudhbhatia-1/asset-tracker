@@ -34,13 +34,15 @@ export default function useAsset(id) {
     try {
       const res = await getAsset(id);
       if (requestId !== requestIdRef.current) return;
-      setAsset(res.data?.data || res.data || null);
+      const record = res.data?.data ?? res.data;
+      if (!record?.id) throw new Error('The asset record is missing.');
+      setAsset(record);
       setError(null);
       loadedIdRef.current = id;
     } catch (err) {
       if (requestId !== requestIdRef.current) return;
       const message = err.response?.data?.message || err.message || 'Failed to load asset details';
-      if (isRefresh) toast.error(message);
+      if (isRefresh && ![403, 404].includes(err.response?.status)) toast.error(message);
       else setError(message);
     } finally {
       if (requestId === requestIdRef.current) {
@@ -54,11 +56,18 @@ export default function useAsset(id) {
     fetchAssetData();
   }, [fetchAssetData]);
 
+  // A refresh started before a successful change must not undo it.
+  const commit = updated => {
+    requestIdRef.current += 1;
+    setRefreshing(false);
+    setAsset(updated);
+  };
+
   const updateAssetData = async (data) => {
     try {
       const res = await updateAssetApi(id, data);
       const updated = res.data?.data || res.data;
-      setAsset(updated);
+      commit(updated);
       toast.success('Asset details updated');
       return updated;
     } catch (err) {
@@ -71,7 +80,7 @@ export default function useAsset(id) {
     try {
       const res = await assignAssetApi(id, { employeeId, assignedDate, note });
       const updated = res.data?.data || res.data;
-      setAsset(updated);
+      commit(updated);
       toast.success('Asset assigned successfully');
       return updated;
     } catch (err) {
@@ -84,7 +93,7 @@ export default function useAsset(id) {
     try {
       const res = await returnAssetApi(id, note);
       const updated = res.data?.data || res.data;
-      setAsset(updated);
+      commit(updated);
       toast.success((updated?.assetType ?? asset?.assetType) === 'client' ? 'Returned to client' : 'Asset returned to stock');
       return updated;
     } catch (err) {
@@ -97,7 +106,7 @@ export default function useAsset(id) {
     try {
       const res = await retireAssetApi(id, note);
       const updated = res.data?.data || res.data;
-      setAsset(updated);
+      commit(updated);
       toast.success('Asset decommissioned and retired');
       return updated;
     } catch (err) {

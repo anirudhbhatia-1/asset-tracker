@@ -1,11 +1,12 @@
 import React from 'react';
+import { useAuth } from '../../context/AuthContext';
 import FilterStrip from '../ui/FilterStrip';
 import Badge from '../ui/Badge';
 import useLocations from '../../hooks/useLocations';
 import { STATUS_OPTIONS, WARRANTY_OPTIONS } from './filterOptions';
 
 export default function FilterToolbar({
-  categories = [],
+  categories = [], ownership, categoryError, retryCategories,
   selectedCategoryId = 'all',
   onSelectCategory,
   selectedStatus = 'all',
@@ -15,11 +16,17 @@ export default function FilterToolbar({
   selectedWarranty = 'all',
   onSelectWarranty,
 }) {
-  const { locations } = useLocations();
+  const { hasPermission } = useAuth();
+  const canLocations = hasPermission('locations:read');
+  const { locations, error, refresh } = useLocations(canLocations);
+  const statuses = STATUS_OPTIONS.filter(option => !(ownership === 'company' && option.value === 'returned')
+    && !(ownership === 'client' && option.value === 'retired'));
   const safeCategories = Array.isArray(categories) ? categories : [];
 
   return (
-    <div className="bg-surface border border-border rounded-2xl p-3 sm:px-4 space-y-2 shadow-xs">
+    <div className="space-y-2 animate-fadeIn">
+      {categoryError && <button type="button" className="text-xs text-danger underline" onClick={retryCategories}>Retry loading categories</button>}
+      {safeCategories.length > 0 && (
       <FilterStrip label="Asset categories" value={selectedCategoryId}>
         <button
           type="button"
@@ -53,13 +60,13 @@ export default function FilterToolbar({
             </button>
           );
         })}
-      </FilterStrip>
+      </FilterStrip>)}
 
       {/* Bottom row: Status, Location, Warranty dropdowns (clearing lives in the active-filters row) */}
       <div className="pt-2 border-t border-border/50 text-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-3">
           {/* Status Dropdown */}
-          <div className="grid min-w-0 grid-cols-[4rem_1fr] sm:grid-cols-1 xl:grid-cols-[auto_1fr] items-center gap-1.5">
+          <div className="grid min-w-0 grid-cols-1 items-center gap-1.5">
             <label htmlFor="status-filter" className="text-secondary font-medium">
               Status
             </label>
@@ -67,17 +74,17 @@ export default function FilterToolbar({
               id="status-filter"
               value={selectedStatus}
               onChange={(e) => onSelectStatus(e.target.value)}
-              className="min-w-0 w-full bg-base border border-border rounded-lg px-2.5 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
+              className="min-w-0 w-full bg-base border border-border rounded-lg px-2.5 min-h-10 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
             >
               <option value="all">All Statuses</option>
-              {STATUS_OPTIONS.map((opt) => (
+              {statuses.map((opt) => (
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
             </select>
           </div>
 
-          {/* Location Dropdown */}
-          <div className="grid min-w-0 grid-cols-[4rem_1fr] sm:grid-cols-1 xl:grid-cols-[auto_1fr] items-center gap-1.5">
+          {canLocations && (error ? <button type="button" className="text-xs text-danger underline" onClick={refresh}>Retry loading locations</button> : (
+          <div className="grid min-w-0 grid-cols-1 items-center gap-1.5">
             <label htmlFor="location-filter" className="text-secondary font-medium">
               Location
             </label>
@@ -85,7 +92,7 @@ export default function FilterToolbar({
               id="location-filter"
               value={selectedLocation}
               onChange={(e) => onSelectLocation(e.target.value)}
-              className="min-w-0 w-full bg-base border border-border rounded-lg px-2.5 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
+              className="min-w-0 w-full bg-base border border-border rounded-lg px-2.5 min-h-10 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
             >
               <option value="all">All Locations</option>
               {locations.map((loc) => (
@@ -96,8 +103,9 @@ export default function FilterToolbar({
             </select>
           </div>
 
+          ))}
           {/* Warranty Dropdown */}
-          <div className="grid min-w-0 grid-cols-[4rem_1fr] sm:grid-cols-1 xl:grid-cols-[auto_1fr] items-center gap-1.5">
+          <div className="grid min-w-0 grid-cols-1 items-center gap-1.5">
             <label htmlFor="warranty-filter" className="text-secondary font-medium">
               Warranty
             </label>
@@ -105,7 +113,7 @@ export default function FilterToolbar({
               id="warranty-filter"
               value={selectedWarranty}
               onChange={(e) => onSelectWarranty(e.target.value)}
-              className="min-w-0 w-full bg-base border border-border rounded-lg px-2.5 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
+              className="min-w-0 w-full bg-base border border-border rounded-lg px-2.5 min-h-10 py-1.5 text-primary focus:outline-none focus:ring-1 focus:ring-accent text-xs cursor-pointer"
             >
               <option value="all">All Warranty</option>
               {WARRANTY_OPTIONS.map((opt) => (

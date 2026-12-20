@@ -47,7 +47,7 @@ const MainLayout = () => {
   };
 
   return (
-    <div className="app-shell min-h-dvh text-primary flex" style={{ '--sidebar-size': isSidebarOpen ? '17.5rem' : '4rem' }}>
+    <div className="app-shell min-h-dvh text-primary flex" style={{ '--sidebar-size': isSidebarOpen ? '15.5rem' : '4.5rem' }}>
       {/* First stop for keyboard users: jump past the sidebar and top bar. */}
       <a
         href="#main-content"
@@ -55,13 +55,13 @@ const MainLayout = () => {
       >
         Skip to Main Content
       </a>
-      <Sidebar isOpen={isSidebarOpen} onToggle={toggleSidebar} onSearch={openSearch}
+      <Sidebar isOpen={isSidebarOpen}
         moreOpen={panel?.name === 'more'} showPanel={showPanel} />
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 transition-[margin-left] duration-200 ease-out pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 md:ml-(--sidebar-size)">
         <OfflineBanner />
-        <TopBar panel={panel?.name} showPanel={showPanel} />
+        <TopBar sidebarOpen={isSidebarOpen} toggleSidebar={toggleSidebar} panel={panel?.name} showPanel={showPanel} />
         {/* overflow-x-clip (not overflow-auto) so position: sticky children stick to the window scroll */}
         <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 xl:p-10 overflow-x-clip scroll-mt-20 focus:outline-none">
           {/* A page that fails to render shows a friendly error here; the

@@ -24,13 +24,13 @@ function TicketEntry({ ticket, relation, linkable }) {
   const body = (
     <>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <Pill tone="accent" className="font-mono">
             {ticketRef(ticket)}
           </Pill>
           <TicketStatusBadge status={ticket.status} />
         </div>
-        <span className="text-xs font-mono text-secondary" title={ticket.created_at}>
+        <span className="text-xs text-secondary" title={ticket.created_at}>
           {safeDateTime(ticket.created_at)}
         </span>
       </div>
@@ -131,10 +131,9 @@ export default function HistoryTimeline({ history = [], tickets = [], assetId = 
     <Card>
       <CardHeader
         icon={History}
-        level={3}
-        title="Activity Timeline"
+        title="Activity"
         actions={(
-          <span className="text-xs font-mono text-secondary">
+          <span className="text-xs text-secondary">
             {entries.length} {entries.length === 1 ? 'Event' : 'Events'}
             {ticketCount > 0 && ` · ${ticketCount} ${ticketCount === 1 ? 'Ticket' : 'Tickets'}`}
           </span>
@@ -149,12 +148,12 @@ export default function HistoryTimeline({ history = [], tickets = [], assetId = 
           description=""
         />
       ) : (
-        <div className="relative pl-6 space-y-6 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-raised">
+        <div className="relative pl-8 space-y-4 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-raised">
           {entries.map((entry) => {
             if (entry.kind === 'ticket') {
               return (
                 <div key={entry.key} className="relative group">
-                  <span className="absolute -left-[23px] top-0.5 w-5 h-5 rounded-full flex items-center justify-center border-2 border-border shadow bg-accent">
+                  <span className="absolute -left-8 top-0.5 w-5 h-5 rounded-full flex items-center justify-center border-2 border-border shadow bg-accent">
                     <TicketIcon className="w-3 h-3 text-on-accent stroke-[2.5]" />
                   </span>
                   <TicketEntry ticket={entry.item} relation={entry.relation} linkable={canOpenTickets} />
@@ -169,13 +168,13 @@ export default function HistoryTimeline({ history = [], tickets = [], assetId = 
             return (
               <div key={entry.key} className="relative group">
                 {/* Timeline Dot with Icon */}
-                <span className={`absolute -left-[23px] top-0.5 w-5 h-5 rounded-full flex items-center justify-center border-2 border-border shadow ${dotColor}`}>
+                <span className={`absolute -left-8 top-0.5 w-5 h-5 rounded-full flex items-center justify-center border-2 border-border shadow ${dotColor}`}>
                   <Icon className="w-3 h-3 text-on-accent stroke-[2.5]" />
                 </span>
 
-                <div className="bg-base/60 p-4 rounded-xl border border-border/60 space-y-1.5 group-hover:border-border transition-colors">
+                <div className="space-y-1.5 pb-3 border-b border-border/60 group-last:border-0 group-last:pb-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Pill tone={tone}>
                         {title}
                       </Pill>
@@ -185,14 +184,12 @@ export default function HistoryTimeline({ history = [], tickets = [], assetId = 
                         </span>
                       )}
                     </div>
-                    <span className="text-xs font-mono text-secondary" title={event.eventAt}>
+                    <span className="text-xs text-secondary" title={event.eventAt}>
                       {formattedTime}
                     </span>
                   </div>
 
-                  <p className="text-sm text-primary font-medium pt-1">
-                    {event.note || `Performed ${event.eventType} operation`}
-                  </p>
+                  {event.note && <p className="text-sm text-primary whitespace-pre-wrap">{event.note}</p>}
 
                   <p className="text-xs text-secondary">
                     Performed by <span className="text-secondary font-medium">{event.performedBy || 'System'}</span>

@@ -55,6 +55,8 @@ test('the dashboard shows totals, filters employees and leads to a report that d
 
   await page.getByRole('button', { name: /^Missing/ }).click();
   await expect(page).toHaveURL(/view=reports&report=missing/);
+  const since = new URLSearchParams(requests.find(url => url.includes('overview?since=')).split('?')[1]).get('since');
+  await expect(page.getByLabel('From', { exact: true })).toHaveValue(since);
   await expect(page.getByRole('cell', { name: 'TV-LAP-0009' })).toBeVisible();
   for (const [name, extension] of [['Excel', 'xlsx'], ['PDF', 'pdf']]) {
     const download = page.waitForEvent('download');

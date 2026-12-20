@@ -25,15 +25,13 @@ export default function BulkItemsView({ createOpen, onCreateOpen, onCreateClose,
   const stock = useStock({ initialLoad: true });
   const { items, loading, loaded, error, fetchItems, createItem, assignStock } = stock;
 
-  const [detailsId, setDetailsId] = useState(null);
+  const [openedId, setDetailsId] = useState(null);
 
   // Deep link (e.g. from global search): ?view=bulk&item=<id> opens that
   // item's details; closing them drops the parameter.
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedItemId = searchParams.get('item');
-  useEffect(() => {
-    if (linkedItemId && /^\d+$/.test(linkedItemId)) setDetailsId(Number(linkedItemId));
-  }, [linkedItemId]);
+  const detailsId = linkedItemId && /^\d+$/.test(linkedItemId) ? Number(linkedItemId) : openedId;
   const closeDetails = () => {
     setDetailsId(null);
     if (searchParams.has('item')) {
@@ -50,21 +48,31 @@ export default function BulkItemsView({ createOpen, onCreateOpen, onCreateClose,
     fetchItems();
   }, [fetchItems]);
 
-  const visibleItems = useMemo(() => filterStockItems(items, search), [items, search]);
+  const [availability, setAvailability] = useState('all');
+  const visibleItems = useMemo(() => filterStockItems(items, search, availability), [items, search, availability]);
   const noItemsYet = loaded && !loading && !error && items.length === 0;
 
   return (
     <div className="space-y-4">
-      <div className="relative">
-        <Search className="w-4.5 h-4.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-secondary" aria-hidden="true" />
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
-          aria-label="Search bulk items by name"
-          placeholder="Search bulk items by name…"
-          className={`${controlClass()} pl-10! pr-4! h-11 bg-surface!`}
-        />
+      <div className="flex flex-col sm:flex-row gap-2 p-3 bg-surface border border-border rounded-2xl shadow-xs">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4.5 h-4.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-secondary" aria-hidden="true" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            aria-label="Search bulk items by name"
+            placeholder="Search bulk items by name…"
+            className={`${controlClass()} pl-10! pr-4! h-11`}
+          />
+        </div>
+        <select aria-label="Stock availability" className={`${controlClass()} sm:w-auto! h-11`}
+          value={availability} onChange={event => setAvailability(event.target.value)}>
+          <option value="all">All stock levels</option>
+          <option value="available">In stock</option>
+          <option value="low">Low stock</option>
+          <option value="out">Out of stock</option>
+        </select>
       </div>
 
       {loaded && !error && <p role="status" className="text-xs text-secondary tabular-nums">{visibleItems.length} of {items.length} bulk item types</p>}
@@ -81,7 +89,7 @@ export default function BulkItemsView({ createOpen, onCreateOpen, onCreateClose,
         <EmptyState
           icon={Package}
           title="No bulk items yet"
-          description="Items without serial numbers, like bags or cables, kept as a count. Giving one to a person lowers what is in stock; a return puts it back."
+          description="Items without serial numbers, like bags or cables, kept as a count. Assigning an item reduces the available quantity. Returning it increases the quantity."
         >
           {canCreate && (
             <Button onClick={onCreateOpen}>
@@ -93,14 +101,13 @@ export default function BulkItemsView({ createOpen, onCreateOpen, onCreateClose,
       ) : !error && visibleItems.length === 0 ? (
         <EmptyState
           title="No bulk items match"
-          description={`Nothing named like "${search}".`}
-          actionText="Clear search"
-          onAction={() => onSearchChange('')}
+          description="Try another name or stock level."
+          actionText="Clear filters"
+          onAction={() => { onSearchChange(''); setAvailability('all'); }}
         />
       ) : !error && (
         <BulkItemsList
           items={visibleItems}
-          totalCount={items.length}
           canAssign={canAssign}
           onOpen={(item) => setDetailsId(item.id)}
           onAssign={setAssignItem}

@@ -1,21 +1,20 @@
 import { useCallback } from 'react';
 import { onboardingApi } from '../api/onboardingApi';
 import { getQueryData, setQueryData } from '../utils/queryCache';
-import { useLazyQuery, errorMessageOf } from './useQuery';
+import useQuery, { useLazyQuery, errorMessageOf } from './useQuery';
 import toast from 'react-hot-toast';
 
 const EMPTY = [];
 export const ONBOARDING_KEY = 'onboarding';
-const HR_METRICS_KEY = 'onboarding/hr-metrics';
+export const useHrMetrics = (enabled = true) =>
+  useQuery(enabled ? 'onboarding/hr-metrics' : null, onboardingApi.getHrMetrics);
 const fetchAll = () => onboardingApi.getAll();
 
 // `initialLoad`: the page loads the list on mount, so a revisit renders its
 // cached rows at once.
 export const useOnboarding = ({ initialLoad = false } = {}) => {
   const list = useLazyQuery(initialLoad ? ONBOARDING_KEY : null);
-  const metrics = useLazyQuery(null);
   const { run: runList, reload: reloadList } = list;
-  const { run: runMetrics } = metrics;
 
   const fetchRequests = useCallback(async () => {
     const hadRows = getQueryData(ONBOARDING_KEY) !== undefined;
@@ -36,14 +35,6 @@ export const useOnboarding = ({ initialLoad = false } = {}) => {
       // Keep the current list; the next full load will catch up.
     }
   }, [reloadList]);
-
-  const fetchHrMetrics = useCallback(async () => {
-    try {
-      await runMetrics(HR_METRICS_KEY, () => onboardingApi.getHrMetrics());
-    } catch (err) {
-      console.error('Failed to load HR metrics', err);
-    }
-  }, [runMetrics]);
 
   const createRequest = async (data) => {
     try {
@@ -110,13 +101,11 @@ export const useOnboarding = ({ initialLoad = false } = {}) => {
 
   return {
     requests: Array.isArray(list.data) ? list.data : EMPTY,
-    hrMetrics: metrics.data ?? null,
     loading: list.loading,
     refreshing: list.refreshing,
     error: errorMessageOf(list.error, 'Failed to fetch onboarding requests', { withNetworkMessage: false }),
     fetchRequests,
     refreshRequests,
-    fetchHrMetrics,
     createRequest,
     updateRequestDetails,
     updateStatus,

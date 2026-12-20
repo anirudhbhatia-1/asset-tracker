@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { viewFromParams, withViewParam, sortLabel, countActiveFilters, initialViewMode } from './inventoryView';
+import { sortAssets, viewFromParams, withViewParam, sortLabel, countActiveFilters, initialViewMode } from './inventoryView';
 
 describe('viewFromParams / withViewParam', () => {
   it('reads the bulk view from ?view=bulk only', () => {
@@ -52,4 +52,11 @@ describe('initialViewMode', () => {
     expect(initialViewMode({ stored: 'list', userChosen: false, isPhone: true })).toBe('grid');
     expect(initialViewMode({ stored: null, userChosen: false, isPhone: false })).toBe('list');
   });
+});
+
+it('sorts numbered asset IDs naturally without moving blanks first or mutating the cache', () => {
+  const rows = [{ assetTag: 'TV-10' }, {}, { assetTag: 'TV-2' }];
+  expect(sortAssets(rows, 'assetTag', 'asc')).toEqual([rows[2], rows[0], rows[1]]);
+  expect(sortAssets(rows, 'assetTag', 'desc')).toEqual([rows[0], rows[2], rows[1]]);
+  expect(rows[0].assetTag).toBe('TV-10');
 });

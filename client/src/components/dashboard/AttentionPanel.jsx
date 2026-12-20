@@ -112,19 +112,19 @@ export default function AttentionPanel({ className = '', compact = false }) {
     return (
       <section aria-label="Needs attention" aria-busy="true" className={`space-y-3 ${className}`}>
         <Skeleton className="h-5 w-40 bg-raised rounded" />
-        <div hidden={collapsed} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+        <div hidden={collapsed} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3">
           {[0, 1, 2].map((i) => <Skeleton key={i} className={`h-32 bg-raised/70 rounded-xl ${i > 0 ? 'hidden md:block' : ''} ${i > 1 ? 'md:hidden xl:block' : ''}`} />)}
         </div>
       </section>
     );
   }
 
-  if (error && items.length === 0) {
+  if (error) {
     return (
       <div role="status" className={`flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface px-4 py-2.5 text-sm text-secondary ${className}`}>
         <span className="flex items-center gap-2 min-w-0">
           <AlertTriangle className="w-4 h-4 text-warning shrink-0" aria-hidden="true" />
-          <span className="truncate">{error}</span>
+          <span className="wrap-anywhere">{error}</span>
         </span>
         <Button variant="ghost" size="sm" onClick={refresh}>
           <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
@@ -138,7 +138,7 @@ export default function AttentionPanel({ className = '', compact = false }) {
     return (
       <div role="status" className={`flex items-center gap-2 rounded-xl border border-success/25 bg-success/5 px-4 py-2.5 text-sm text-primary ${className}`}>
         <CheckCircle2 className="w-4 h-4 text-success shrink-0" aria-hidden="true" />
-        <span>You’re all caught up. Nothing needs your attention right now.</span>
+        <span>You’re all caught up.</span>
       </div>
     );
   }
@@ -151,16 +151,16 @@ export default function AttentionPanel({ className = '', compact = false }) {
           onClick={toggle}
           aria-expanded={!collapsed}
           aria-controls={bodyId}
-          className="inline-flex items-center gap-2 min-h-11 sm:min-h-0 -ml-1 px-1 rounded-lg text-primary hover:text-accent cursor-pointer"
+          className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 min-h-11 px-3 py-2 rounded-xl border border-border bg-surface text-primary hover:border-accent/40 transition-colors cursor-pointer"
         >
           <ChevronDown className={`w-4 h-4 text-secondary transition-transform ${collapsed ? '-rotate-90' : ''}`} aria-hidden="true" />
-          <span className="uppercase tracking-wider">Needs attention</span>
+          <span className="tracking-tight">Needs attention</span>
           {/* Keeps the accessible name from running the words together ("Needs attention2 items"). */}
           <span className="sr-only">: </span>
-          <span className="font-normal normal-case tracking-normal text-secondary">{attentionSummary(items)}</span>
+          <span className={`ml-auto rounded-full px-2.5 py-1 text-xs font-medium ${items.some(i => i.severity === 'high') ? 'bg-danger/10 text-danger' : 'bg-raised text-secondary'}`}>{attentionSummary(items)}</span>
         </button>
       </h2>
-      <ul id={bodyId} hidden={collapsed} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+      <ul id={bodyId} hidden={collapsed} className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-3">
         {items.map((item) => <AttentionItem key={item.key} item={item} />)}
       </ul>
     </section>

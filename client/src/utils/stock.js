@@ -132,9 +132,14 @@ export const deleteBlockedReason = (item) => (
 );
 
 /** Case-insensitive name filter for the bulk items list. */
-export const filterStockItems = (items, query) => {
+export const filterStockItems = (items, query, availability = 'all') => {
   const list = Array.isArray(items) ? items : [];
   const q = (query || '').trim().toLowerCase();
-  if (!q) return list;
-  return list.filter((item) => (item.name || '').toLowerCase().includes(q));
+  return list.filter(item => {
+    if (q && !(item.name || '').toLowerCase().includes(q)) return false;
+    if (availability === 'out') return item.inStock === 0;
+    if (availability === 'low') return item.inStock > 0 && item.isLowStock;
+    if (availability === 'available') return item.inStock > 0;
+    return true;
+  });
 };

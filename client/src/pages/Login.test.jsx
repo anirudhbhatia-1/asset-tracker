@@ -10,6 +10,10 @@ vi.mock('@react-oauth/google', () => ({
   GoogleLogin: () => <div>google-login-control</div>,
 }));
 
+vi.mock('../context/ThemeContext', () => ({
+  useTheme: () => ({ theme: 'light', toggleTheme: vi.fn() }),
+}));
+
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({ login: vi.fn(), loginWithToken: vi.fn() }),
 }));

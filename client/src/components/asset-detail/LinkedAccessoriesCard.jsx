@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Package, ExternalLink } from 'lucide-react';
 import Card, { CardHeader } from '../ui/Card';
 
-export default function LinkedAccessoriesCard({ childAssets: items, parentAsset }) {
+export default function LinkedAccessoriesCard({ childAssets: items, parentAsset, backTo }) {
   // parentAsset = the parent this asset belongs to (if this IS a sub-asset)
   if (parentAsset && parentAsset.id) {
     return (
@@ -14,10 +14,10 @@ export default function LinkedAccessoriesCard({ childAssets: items, parentAsset 
         <div className="min-w-0 flex-1">
           <p className="text-xs font-semibold text-secondary uppercase tracking-wider">Belongs to Parent Asset</p>
           <Link
-            to={`/inventory/${parentAsset.id}`}
-            className="text-sm font-semibold text-accent hover:underline inline-flex items-center gap-1 mt-1"
+            state={{ from: backTo }} to={`/inventory/${parentAsset.id}`}
+            className="text-sm wrap-anywhere font-semibold text-accent hover:underline inline-flex items-center gap-1 mt-1"
           >
-            <span>{parentAsset.name}</span>
+            <span>{parentAsset.name || 'Open parent asset'}</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </Link>
           <p className="text-xs text-secondary mt-1">
@@ -43,7 +43,7 @@ export default function LinkedAccessoriesCard({ childAssets: items, parentAsset 
         {items.map((sub) => (
           <Link
             key={sub.id}
-            to={`/inventory/${sub.id}`}
+            state={{ from: backTo }} to={`/inventory/${sub.id}`}
             className="flex items-center gap-4 px-6 py-3.5 hover:bg-raised/30 transition-colors group"
           >
             <div className="w-8 h-8 rounded-lg bg-base border border-border flex items-center justify-center text-secondary group-hover:text-accent group-hover:border-accent/40 transition-colors shrink-0">
@@ -53,7 +53,7 @@ export default function LinkedAccessoriesCard({ childAssets: items, parentAsset 
               <div className="text-sm font-semibold text-primary group-hover:text-accent transition-colors truncate">
                 {sub.name}
               </div>
-              <div className="text-xs text-secondary font-mono mt-0.5">
+              <div className="text-xs wrap-anywhere text-secondary font-mono mt-0.5">
                 SN: {sub.serialNumber} {sub.model ? `· ${sub.model}` : ''}
               </div>
             </div>

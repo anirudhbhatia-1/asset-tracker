@@ -8,7 +8,7 @@ import { ITEM_RESULTS } from '../../utils/assetAudits';
 import { formatDateTime } from '../../utils/formatters';
 
 /** Every time an audit checked this asset, and what it found. */
-export default function AuditFindingsCard({ assetId }) {
+export default function AuditFindingsCard({ assetId, revision }) {
   const [loaded, setLoaded] = useState({});
   useEffect(() => {
     const controller = new AbortController();
@@ -16,14 +16,14 @@ export default function AuditFindingsCard({ assetId }) {
       .then((findings) => { if (!controller.signal.aborted) setLoaded({ assetId, findings }); })
       .catch(() => { if (!controller.signal.aborted) setLoaded({ assetId, failed: true }); });
     return () => controller.abort();
-  }, [assetId]);
+  }, [assetId, revision]);
   const { findings, failed } = loaded.assetId === assetId ? loaded : {};
 
   return (
     <Card>
-      <CardHeader icon={ClipboardCheck} level={3} title="Audit History" />
+      <CardHeader icon={ClipboardCheck} title="Audit History" />
       <CardBody>
-        {failed ? <p className="text-sm text-secondary">Could not load the audit history. Refresh the page to try again.</p>
+        {failed ? <p className="text-sm text-secondary">Could not load the audit history. Use Refresh to retry.</p>
           : !findings ? <p role="status" className="text-sm text-secondary">Loading…</p>
             : !findings.length ? <p className="text-sm text-secondary">No audit has checked this asset yet.</p> : (
               <ol className="divide-y divide-border/60">

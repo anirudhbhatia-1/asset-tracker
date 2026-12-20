@@ -398,3 +398,23 @@ test('role changes require confirmation before sending a request', async ({page}
   await expect.poll(()=>writes).toBe(1);
   expect(sent).toEqual({ method: 'PATCH', path: '/api/employees/9/role', body: { roleId: 2 } });
 });
+
+test('login keeps credentials when switching theme or opening help on a small screen', async ({page}) => {
+  await page.setViewportSize({width:320, height:568});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.route('https://accounts.google.com/**', route => route.abort());
+  await page.goto('/login');
+  const email = page.getByLabel('Email', {exact:true});
+  const password = page.getByLabel('Password', {exact:true});
+  await email.fill('tester@example.test');
+  await password.fill('test-only');
+  await page.getByRole('button', {name:'Switch to dark mode'}).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await page.getByText('Need help signing in?').click();
+  await expect(page.getByText(/Ask your IT administrator/)).toBeVisible();
+  await expect(email).toHaveValue('tester@example.test');
+  await expect(password).toHaveValue('test-only');
+  await expect(password).toHaveAttribute('type', 'password');
+  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});

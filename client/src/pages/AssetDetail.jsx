@@ -17,13 +17,17 @@ import { getChildAssets, getAssetTickets } from '../api/assetsApi';
 
 export default function AssetDetail() {
   const { id } = useParams();
+  return <AssetRecord key={id} id={id} />;
+}
+
+function AssetRecord({ id }) {
   const location = useLocation();
   // "Back to Hardware Inventory" returns to the inventory with the filters
   // the user had (passed as state.from by a link, or the page they came
   // from); otherwise the plain inventory.
   const [inventoryBackTo] = useState(() => {
     const from = location.state?.from;
-    if (typeof from === 'string' && from.startsWith('/inventory') && !/^\/inventory\/./.test(from)) return from;
+    if (typeof from === 'string' && /^\/inventory(?:\?|$)/.test(from)) return from;
     const referrer = getReferrer(location);
     return referrer?.pathname === '/inventory' ? `/inventory${referrer.search}` : '/inventory';
   });
@@ -51,45 +55,36 @@ export default function AssetDetail() {
   // Other people's tickets about this device: only for those who work tickets.
   const canViewAssetTickets = hasPermission('assets:read') && hasPermission('tickets:resolve');
 
-  const [childAssets, setChildAssets] = useState([]);
-  const [assetTickets, setAssetTickets] = useState([]);
-
-  // Keyed on the asset object so Refresh and assign/return/retire (which
-  // cascade to accessories) reload the linked accessories too.
+  const [linked, setLinked] = useState({});
   useEffect(() => {
-    if (!asset?.id) {
-      setChildAssets([]);
-      return undefined;
-    }
+    if (!asset?.id) return;
     let cancelled = false;
-    getChildAssets(asset.id)
-      .then(res => { if (!cancelled) setChildAssets(res.data?.data || []); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [asset]);
-
-  // Linked tickets are a nice-to-have on this page: a failed request just
-  // leaves the timeline showing audit history alone. Keyed on the asset
-  // object (not just its id) so Refresh and lifecycle actions reload them too.
-  useEffect(() => {
-    if (!asset?.id || !canViewAssetTickets) {
-      setAssetTickets([]);
-      return undefined;
-    }
-    let cancelled = false;
-    getAssetTickets(asset.id)
-      .then(res => { if (!cancelled) setAssetTickets(res.data?.data || []); })
-      .catch(() => { if (!cancelled) setAssetTickets([]); });
+    const requests = [getChildAssets(asset.id)];
+    if (canViewAssetTickets) requests.push(getAssetTickets(asset.id));
+    Promise.allSettled(requests).then(([children, tickets]) => {
+      if (cancelled) return;
+      setLinked({
+        children: children.value?.data?.data || [],
+        tickets: tickets?.value?.data?.data || [],
+        failed: [children.status === 'rejected' && 'accessories', tickets?.status === 'rejected' && 'tickets'].filter(Boolean),
+      });
+    });
     return () => { cancelled = true; };
   }, [asset, canViewAssetTickets]);
 
+  const back = (
+    <Link to={inventoryBackTo} className="inline-flex items-center gap-2 min-h-11 text-sm font-medium text-secondary hover:text-accent transition-colors">
+      <ArrowLeft className="size-4" />Back to Inventory
+    </Link>
+  );
+
   if (loading) {
     return (
-      <div className="space-y-6 max-w-7xl mx-auto animate-pulse">
+      <div className="space-y-3 max-w-7xl mx-auto animate-pulse">
         <div className="h-4 w-32 bg-surface rounded" />
         {/* Same columns as the loaded page so nothing jumps when data arrives. */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
+        <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+          <div className="xl:col-span-2 min-w-0 space-y-4">
             <div className="h-72 bg-surface rounded-xl border border-border/60" />
             <div className="h-40 bg-surface rounded-xl border border-border/60" />
           </div>
@@ -106,37 +101,21 @@ export default function AssetDetail() {
       <div className="max-w-4xl mx-auto py-12">
         <EmptyState
           icon={PackageX}
-          title="Asset Record Not Found"
+          title="Couldn’t load this asset"
           description={error || `We couldn't find any hardware device matching ID #${id}. It may have been deleted.`}
-          actionText="Return to Inventory"
-          onAction={() => window.location.assign('/inventory')}
+          actionText="Try again"
+          onAction={refresh}
         />
+        {back}
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto">
+    <div className="space-y-3 max-w-7xl mx-auto">
       {/* Top Breadcrumb & Actions */}
       <div className="flex items-center justify-between gap-4">
-        {!isReadOnly ? (
-          <Link
-            to={inventoryBackTo}
-            className="inline-flex items-center gap-2 min-h-[40px] text-xs font-semibold text-secondary hover:text-accent transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Hardware Inventory</span>
-          </Link>
-        ) : (
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2 min-h-[40px] text-xs font-semibold text-secondary hover:text-accent transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Dashboard</span>
-          </Link>
-        )}
-
+        {back}
         <Button
           variant="secondary"
           size="sm"
@@ -150,30 +129,29 @@ export default function AssetDetail() {
       </div>
 
       {/* Main Grid Layout: Specs/Lifecycle on Left (2 cols), Timeline on Right (1 col) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        <div className="lg:col-span-2 space-y-6">
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-start">
+        <div className="xl:col-span-2 min-w-0 space-y-4">
           {/* 1. Technical & Financial Specs Profile */}
           <SpecsProfile asset={asset} onUpdateAssetData={updateAssetData} readOnly={isReadOnly} />
 
           {/* 2. Assignee Profile Card (Only shown when in-use) */}
-          <AssigneeCard asset={asset} readOnly={isReadOnly} />
+          <AssigneeCard asset={asset} />
 
-          {/* Linked Accessories / Parent Asset Card */}
+          {linked.failed?.length > 0 && (
+            <p role="alert" className="text-sm text-warning">Couldn’t load {linked.failed.join(' and ')}. Use Refresh to retry.</p>
+          )}
           {asset?.parentId && (
-            <LinkedAccessoriesCard parentAsset={{ id: asset.parentId, name: asset.parentAssetName }} />
+            <LinkedAccessoriesCard backTo={inventoryBackTo} parentAsset={{ id: asset.parentId, name: asset.parentAssetName }} />
           )}
-          {childAssets.length > 0 && (
-            <LinkedAccessoriesCard childAssets={childAssets} />
+          {linked.children?.length > 0 && (
+            <LinkedAccessoriesCard backTo={inventoryBackTo} childAssets={linked.children} />
           )}
-
-          {/* Who has had it, and what audits found */}
-          <HoldersCard asset={asset} />
-          {hasPermission('asset_audits:read') && <AuditFindingsCard assetId={asset.id} />}
 
           {/* 3. Lifecycle & Operational Controls */}
           {(canAssignAsset || canDeleteAsset) && (
             <LifecycleActions
               asset={asset}
+              backTo={inventoryBackTo}
               canAssign={canAssignAsset}
               canDelete={canDeleteAsset}
               onAssign={canAssignAsset ? assignToEmployee : undefined}
@@ -182,16 +160,19 @@ export default function AssetDetail() {
               onDelete={canDeleteAsset ? deleteAsset : undefined}
             />
           )}
+          {/* Who has had it, and what audits found */}
+          <HoldersCard asset={asset} />
+          {hasPermission('asset_audits:read') && <AuditFindingsCard assetId={asset.id} revision={asset} />}
         </div>
 
         {/* 4. Chronological Audit Timeline */}
-        <div className="lg:sticky lg:top-24">
+        <div className="min-w-0 wrap-anywhere">
           <HistoryTimeline
             history={asset.history || []}
-            tickets={assetTickets}
+            tickets={canViewAssetTickets ? linked.tickets : []}
             assetId={asset.id}
             canOpenTickets={canReadTickets}
-            loading={loading}
+            loading={canViewAssetTickets && !linked.tickets}
           />
         </div>
       </div>

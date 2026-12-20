@@ -37,6 +37,9 @@ describe('finding a checklist item by code', () => {
     { id: 3, kind: 'stock' },
     { id: 4, assetTag: 'TV-LAP-0004', serialNumber: 'TYPO', currentSerial: 'FIXED' },
   ];
+  it('leaves ambiguous serials for the auditor to resolve', () => {
+    expect(findAuditItem([...items, { id: 7, serialNumber: 'pf5' }], 'PF5')).toBeNull();
+  });
   it('matches the Asset ID first, then the serial, in any case', () => {
     expect(findAuditItem(items, ' tv-lap-0001 ').id).toBe(1);
     expect(findAuditItem(items, 'pf5').id).toBe(1);

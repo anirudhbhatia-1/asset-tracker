@@ -12,6 +12,7 @@ import { BULK_SELECTION_LIMIT, assignBlocker, returnableCount } from '../../util
  */
 export default function BulkActionBar({
   selectedAssets,
+  otherPages = 0,
   permissions,
   exporting = false,
   onAssign,
@@ -50,6 +51,7 @@ export default function BulkActionBar({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
           <p className="pl-1.5 text-sm font-semibold text-primary whitespace-nowrap" aria-live="polite">
             {count} selected
+            {otherPages > 0 && <span className="block text-xs font-normal text-secondary">{otherPages} on other pages</span>}
           </p>
           <Button variant="ghost" size="sm" onClick={onClear}>
             <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -58,6 +60,10 @@ export default function BulkActionBar({
 
           {/* Actions scroll sideways on narrow screens rather than wrapping. */}
           <div className="basis-full sm:basis-0 sm:flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto pb-1 sm:justify-end-safe">
+            <Button variant="secondary" size="sm" onClick={onPrint} disabled={overLimit} aria-describedby={describedBy(overLimit)}>
+              <QrCode className="w-4 h-4" aria-hidden="true" />
+              QR labels
+            </Button>
             {permissions.assign && (
               <Button
                 size="sm"
@@ -93,10 +99,6 @@ export default function BulkActionBar({
                 Export
               </Button>
             )}
-            <Button variant="secondary" size="sm" onClick={onPrint} disabled={overLimit} aria-describedby={describedBy(overLimit)}>
-              <QrCode className="w-4 h-4" aria-hidden="true" />
-              QR labels
-            </Button>
           </div>
         </div>
 

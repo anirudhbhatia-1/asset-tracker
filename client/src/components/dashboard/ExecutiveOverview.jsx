@@ -1,218 +1,144 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
-import { Archive, Ticket, UserPlus, Briefcase, ArrowRight, RefreshCw, AlertCircle } from 'lucide-react';
-import { getAssets } from '../../api/assetsApi';
+import { Archive, Ticket, UserPlus, Briefcase, ArrowUpRight } from 'lucide-react';
 import { ticketsApi } from '../../api/ticketsApi';
-import { onboardingApi } from '../../api/onboardingApi';
 import { useAuth } from '../../context/AuthContext';
-import { ticketsLink } from '../../utils/ticketQueue';
-import Button from '../ui/Button';
-import Card, { CardBody, CardHeader } from '../ui/Card';
+import { QUEUES, ticketsLink } from '../../utils/ticketQueue';
+import { queueLabel } from '../../utils/ticketMeta';
+import { ticketsQueryKey } from '../../hooks/useTickets';
+import { useHrMetrics } from '../../hooks/useOnboarding';
+import { assetsQueryKey, fetchAssetsList } from '../../hooks/useAssets';
+import useQuery from '../../hooks/useQuery';
+import Card, { CardBody } from '../ui/Card';
+import { LoadError } from './DashboardTools';
 
-const QUEUES = [
-  { key: 'it', label: 'IT' },
-  { key: 'hardware', label: 'Admin' },
-  { key: 'hr', label: 'HR' },
-];
-
-const toList = (res) => res?.data?.data || (Array.isArray(res?.data) ? res.data : []);
-const errorMessage = (err) => err?.response?.data?.message || err?.message || 'Could not load';
-
-// Each widget loads independently so one failing API never blanks the page.
-function useWidgetData(loader, enabled) {
-  const [state, setState] = useState({ data: null, loading: enabled, error: null });
-
-  const load = useCallback(async () => {
-    if (!enabled) return;
-    setState((prev) => ({ ...prev, loading: true, error: null }));
-    try {
-      setState({ data: await loader(), loading: false, error: null });
-    } catch (err) {
-      setState({ data: null, loading: false, error: errorMessage(err) });
-    }
-  }, [loader, enabled]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  return { ...state, reload: load };
-}
-
-const loadCompanyAssets = async () => {
-  // Client-owned assets are excluded, matching the company totals on the IT dashboard.
-  const assets = toList(await getAssets({ assetType: 'company' }));
-  return {
-    total: assets.length,
-    inUse: assets.filter((a) => a.status === 'in-use').length,
-    available: assets.filter((a) => a.status === 'available').length,
-  };
-};
-
-const loadClientAssets = async () => toList(await getAssets({ assetType: 'client' })).length;
-
-const loadOpenTickets = async () => {
-  const tickets = await ticketsApi.getAll({ scope: 'all' });
-  const open = (Array.isArray(tickets) ? tickets : []).filter((t) => t.status === 'open' || t.status === 'in_progress');
-  const byQueue = Object.fromEntries(QUEUES.map((q) => [q.key, 0]));
-  open.forEach((t) => {
-    if (byQueue[t.current_admin_type] !== undefined) byQueue[t.current_admin_type] += 1;
-  });
-  return { total: open.length, byQueue };
-};
-
-const loadOnboarding = () => onboardingApi.getHrMetrics();
-
-function Widget({ title, icon: Icon, to, linkLabel, loading, error, onRetry, children, footnote }) {
+function Widget({ title, icon: Icon, to, query, children }) {
   return (
-    <Card>
-      <CardHeader
-        icon={Icon}
-        title={title}
-        actions={(
-          <Link to={to} className="text-xs text-accent hover:underline flex items-center gap-1 shrink-0">
-            {linkLabel} <ArrowRight className="w-3 h-3" />
-          </Link>
-        )}
-      />
-      <CardBody>
-        {loading ? (
-          <div className="grid grid-cols-3 divide-x divide-border animate-pulse">
-            {[0, 1, 2].map((i) => <div key={i} className="h-12 rounded-lg bg-raised" />)}
-          </div>
-        ) : error ? (
-          <div className="flex items-center justify-between gap-3 text-xs text-danger">
-            <span className="flex items-center gap-1.5 min-w-0">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{error}</span>
-            </span>
-            <Button variant="ghost" size="sm" onClick={onRetry}>Retry</Button>
-          </div>
-        ) : (
-          children
-        )}
+    <Card className="min-w-0">
+      <h2>
+        <Link to={to} className="group flex gap-2.5 items-center px-5 pt-5 pb-1 text-sm font-semibold hover:text-accent focus-visible:-outline-offset-4">
+          <Icon className="size-[18px] text-accent" aria-hidden="true" />
+          {title}
+          <ArrowUpRight aria-hidden="true" className="size-4 ml-auto text-secondary group-hover:text-accent transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+        </Link>
+      </h2>
+      <CardBody className="flex flex-col justify-center">
+        {query.loading ? (
+          <div aria-busy="true" aria-label={`Loading ${title}`} className="h-32 animate-pulse rounded-xl bg-raised" />
+        ) : query.error ? (
+          <LoadError subject={title.toLowerCase()} retry={query.refetch} />
+        ) : children}
       </CardBody>
-      {footnote && <p className="px-4 pb-3 text-xs text-secondary">{footnote}</p>}
     </Card>
   );
 }
 
-function Stat({ label, value, to, tone = 'text-primary' }) {
+function Fleet({ client = false }) {
+  const filters = { assetType: client ? 'client' : 'company' };
+  const query = useQuery(assetsQueryKey(filters), () => fetchAssetsList(filters));
+  const rows = query.data || [];
+  const total = rows.length;
+  const inUse = rows.filter(asset => asset.status === 'in-use').length;
+  const finalStatus = client ? 'returned' : 'retired';
+  const inactive = rows.filter(asset => asset.status === finalStatus).length;
+  const available = rows.filter(asset => asset.status === 'available').length;
+  const to = client ? '/inventory?ownership=client' : '/inventory';
+  const statusUrl = status => to + (client ? '&' : '?') + 'status=' + status;
+  const segments = [
+    { name: 'In use', value: inUse, color: 'bg-accent', to: statusUrl('in-use') },
+    { name: 'Available', value: available, color: 'bg-success', to: statusUrl('available') },
+    total === inUse + available + inactive
+      ? { name: client ? 'Returned' : 'Retired', value: inactive, color: 'bg-secondary/50', to: statusUrl(finalStatus) }
+      : { name: 'Other', value: total - inUse - available, color: 'bg-secondary/50' },
+  ];
   return (
-    <Link to={to} className="block min-w-0 rounded-xl hover:bg-accent/5 transition-colors px-1.5 sm:px-3 py-2">
-      <div className={`text-2xl sm:text-3xl font-bold tracking-tight tabular-nums ${tone}`}>{value ?? 0}</div>
-      <div className="text-xs font-medium text-secondary wrap-anywhere mt-1">{label}</div>
-    </Link>
+    <Widget title={client ? 'Client-owned assets' : 'Company assets'} icon={client ? Briefcase : Archive} to={to} query={query}>
+      <div className="px-1">
+        <div className="flex items-baseline gap-3">
+          <span className="text-4xl tracking-tight font-bold tabular-nums">{total.toLocaleString()}</span>
+          <span className="text-sm text-secondary">{total ? `${Math.round(inUse * 100 / total)}% in use` : 'No assets recorded'}</span>
+        </div>
+        <div aria-hidden="true" className="flex h-3 mt-4 mb-2 rounded-full bg-raised overflow-hidden">
+          {segments.map(part => (
+            <span key={part.name} className={`${part.color} transition-[width] duration-300`}
+              style={{ width: total ? `${part.value * 100 / total}%` : '0%' }} />
+          ))}
+        </div>
+      </div>
+      <div className="grid grid-cols-3 gap-1">
+        {segments.map(part => {
+          const Tag = part.to ? Link : 'div';
+          return (
+            <Tag key={part.name} {...(part.to ? { to: part.to } : {})}
+              className={`flex flex-col p-1 rounded-lg min-w-0 ${part.to ? 'hover:bg-raised hover:text-accent' : ''}`}>
+              <span className="flex items-center gap-1 text-xs text-secondary">
+                <span className={`hidden min-[375px]:block size-2 rounded-full shrink-0 ${part.color}`} />{part.name}
+              </span>
+              <span className="font-semibold text-lg tabular-nums wrap-anywhere">{part.value.toLocaleString()}</span>
+            </Tag>
+          );
+        })}
+      </div>
+    </Widget>
+  );
+}
+
+const scope = { scope: 'all' };
+function OpenTickets() {
+  const query = useQuery(ticketsQueryKey(scope), () => ticketsApi.getAll(scope));
+  const active = (query.data || []).filter(t => ['open', 'in_progress'].includes(t.status));
+  const queues = QUEUES.map(key => ({
+    key, label: queueLabel(key, { short: true }), count: active.filter(ticket => ticket.current_admin_type === key).length,
+  }));
+  const other = active.length - queues.reduce((sum, queue) => sum + queue.count, 0);
+  if (other) queues.push({ key: '', label: 'Other', count: other });
+  const to = ticketsLink({ status: 'active', view: 'all' });
+  return (
+    <Widget title="Open tickets" icon={Ticket} to={to} query={query}>
+      <p className="text-sm text-secondary px-1 mb-2">
+        {active.length ? `${active.length} open or in progress` : 'No open tickets'}
+      </p>
+      {queues.map(({ key, label, count }) => (
+        <Link key={key} to={ticketsLink({ status: 'active', view: 'all', queue: key })}
+          className="grid grid-cols-[4rem_1fr_auto] items-center gap-3 px-1 min-h-11 text-sm rounded-lg hover:bg-raised hover:text-accent">
+          {label}
+          <span className="rounded-full bg-raised h-2 overflow-hidden">
+            <span className="block h-full bg-accent rounded-full transition-[width] duration-300"
+              style={{ width: `${100 * count / (active.length || 1)}%` }} />
+          </span>
+          <strong className="tabular-nums min-w-6 text-right">{count}</strong>
+        </Link>
+      ))}
+    </Widget>
+  );
+}
+
+function Onboarding() {
+  const query = useHrMetrics();
+  return (
+    <Widget title="Onboarding" icon={UserPlus} to="/onboarding" query={query}>
+      <div className="divide-y divide-border text-sm px-1">
+        {[
+          ['Pending requests', query.data?.pending_onboardings],
+          ['Arranged this month', query.data?.arranged_this_month],
+          ['Company assets allocated', query.data?.assets_allocated],
+        ].map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between gap-3 py-3 text-secondary">
+            {label}<strong className="text-lg text-primary tabular-nums">{value ?? '—'}</strong>
+          </div>
+        ))}
+      </div>
+    </Widget>
   );
 }
 
 export default function ExecutiveOverview() {
   const { hasPermission } = useAuth();
-  const canAssets = hasPermission('assets:read');
-  const canTickets = hasPermission('tickets:read');
-  const canOnboarding = hasPermission('onboarding:read');
-
-  const company = useWidgetData(loadCompanyAssets, canAssets);
-  const client = useWidgetData(loadClientAssets, canAssets);
-  const tickets = useWidgetData(loadOpenTickets, canTickets);
-  const onboarding = useWidgetData(loadOnboarding, canOnboarding);
-
-  const anyLoading = company.loading || client.loading || tickets.loading || onboarding.loading;
-  const refreshAll = () => {
-    company.reload();
-    client.reload();
-    tickets.reload();
-    onboarding.reload();
-  };
-
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold tracking-tight">Team overview</h2>
-        <Button variant="secondary" size="sm" disabled={anyLoading} onClick={refreshAll}>
-          <RefreshCw className={`w-3.5 h-3.5 ${anyLoading ? 'animate-spin text-accent' : ''}`} aria-hidden="true" />
-          <span>Refresh Data</span>
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {canAssets && (
-          <Widget
-            title="Company Assets"
-            icon={Archive}
-            to="/inventory"
-            linkLabel="Inventory"
-            loading={company.loading}
-            error={company.error}
-            onRetry={company.reload}
-          >
-            <div className="grid grid-cols-3 divide-x divide-border">
-              <Stat label="Total" value={company.data?.total} to="/inventory" />
-              <Stat label="In Use" value={company.data?.inUse} to="/inventory?status=in-use" tone="text-info-blue" />
-              <Stat label="Available" value={company.data?.available} to="/inventory?status=available" tone="text-success" />
-            </div>
-          </Widget>
-        )}
-
-        {canTickets && (
-          <Widget
-            title={`Open Tickets${tickets.data ? ` (${tickets.data.total})` : ''}`}
-            icon={Ticket}
-            to={ticketsLink({ status: 'active' })}
-            linkLabel="Tickets"
-            loading={tickets.loading}
-            error={tickets.error}
-            onRetry={tickets.reload}
-            footnote="Open and in-progress tickets by team."
-          >
-            <div className="grid grid-cols-3 divide-x divide-border">
-              {QUEUES.map((q) => (
-                <Stat
-                  key={q.key}
-                  label={q.label}
-                  value={tickets.data?.byQueue[q.key]}
-                  to={ticketsLink({ status: 'active', view: 'all', queue: q.key })}
-                  tone={tickets.data?.byQueue[q.key] ? 'text-warning' : 'text-primary'}
-                />
-              ))}
-            </div>
-          </Widget>
-        )}
-
-        {canOnboarding && (
-          <Widget
-            title="Onboarding"
-            icon={UserPlus}
-            to="/onboarding"
-            linkLabel="Onboarding"
-            loading={onboarding.loading}
-            error={onboarding.error}
-            onRetry={onboarding.reload}
-          >
-            <div className="grid grid-cols-2 divide-x divide-border">
-              <Stat label="Pending" value={Number(onboarding.data?.pending_onboardings) || 0} to="/onboarding" tone="text-warning" />
-              <Stat label="Arranged this month" value={Number(onboarding.data?.arranged_this_month) || 0} to="/onboarding" tone="text-success" />
-            </div>
-          </Widget>
-        )}
-
-        {canAssets && (
-          <Widget
-            title="Client-Owned Assets"
-            icon={Briefcase}
-            to="/inventory?ownership=client"
-            linkLabel="Client assets"
-            loading={client.loading}
-            error={client.error}
-            onRetry={client.reload}
-            footnote="Tracked separately from company assets."
-          >
-            <div className="grid grid-cols-2 divide-x divide-border">
-              <Stat label="Recorded" value={client.data} to="/inventory?ownership=client" />
-            </div>
-          </Widget>
-        )}
-      </div>
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] xl:grid-cols-2 gap-4">
+      {hasPermission('assets:read') && <><Fleet /><Fleet client /></>}
+      {hasPermission('tickets:read') && <OpenTickets />}
+      {hasPermission('onboarding:read') && <Onboarding />}
     </div>
   );
 }

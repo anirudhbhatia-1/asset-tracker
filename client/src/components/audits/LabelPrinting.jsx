@@ -41,6 +41,7 @@ export default function LabelPrinting({ canConfirm, batch, setBatch }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [status, setStatus] = useState('all');
   const [query, setQuery] = useState('');
   const [includePrinted, setIncludePrinted] = useState(() => [...batch.values()].some(row => row.printedAt));
   const selected = new Set(batch.keys());
@@ -86,12 +87,20 @@ export default function LabelPrinting({ canConfirm, batch, setBatch }) {
 
   const people = useMemo(() => groupPeople(rows || []), [rows]);
   const matches = createPeopleMatcher(query);
-  const visible = people.filter(p => matches(p.name, p.email, p.department));
+  const visible = people.filter(p => {
+    if (!matches(p.name, p.email, p.department)) return false;
+    if (status === 'ready') return readyItems(p).length > 0;
+    if (status === 'selected') return p.items.some(item => selected.has(item.id));
+    if (status === 'printed') return p.items.every(item => item.printedAt);
+    if (status === 'partial') return p.items.some(item => item.printedAt) && p.items.some(item => !item.printedAt);
+    return true;
+  });
   const ready = visible.flatMap(p => readyItems(p, includePrinted));
   const allReady = ready.every(item => selected.has(item.id));
   const labels = (rows || []).filter(item => selected.has(item.id));
   const chosenPeople = new Set(labels.map(item => item.employeeId)).size;
-  const hidden = labels.filter(item => !visible.some(p => p.id === item.employeeId)).length;
+  const visibleIds = new Set(visible.map(person => person.id));
+  const hidden = labels.filter(item => !visibleIds.has(item.employeeId)).length;
 
   const toggleIncludePrinted = include => {
     setIncludePrinted(include);
@@ -137,16 +146,24 @@ export default function LabelPrinting({ canConfirm, batch, setBatch }) {
   return (
     <section onFocusCapture={revealFocus} aria-label="Print QR labels by employee" className="space-y-4">
       {removed > 0 && <p role="status" className="text-sm text-secondary">{removed} {removed === 1 ? 'selection' : 'selections'} removed because the asset or its print history changed.</p>}
-      <p className="text-sm text-secondary">
-        Tick employees to print the labels for their latest audit. Verified assets are chosen for you; use “Choose assets” to add or leave out single ones.
-        Missing assets can’t be printed.
-      </p>
+      <div className="rounded-2xl border border-border bg-surface shadow-sm p-4 space-y-1">
+        <h2 className="font-semibold tracking-tight">Print across employees</h2>
+        <p className="text-sm text-secondary">Combine labels from the latest audits to save paper. Use “Choose assets” for individual labels or reprints.</p>
+        <p className="text-xs font-medium text-accent tabular-nums pt-1">{people.reduce((n, p) => n + readyItems(p).length, 0)} verified labels left to print</p>
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-48">
           <Search aria-hidden="true" className="size-4 absolute left-3 top-1/2 -translate-y-1/2 text-secondary" />
           <input type="search" className={`${controlClass()} pl-9! bg-surface! h-11`} aria-label="Find employees for labels"
             placeholder="Name, email or department" value={query} onChange={e => setQuery(e.target.value)} />
         </div>
+        <select aria-label="Label status" value={status} onChange={e => setStatus(e.target.value)} className={`${controlClass()} sm:w-auto! bg-surface! h-11`}>
+          <option value="all">All employees</option>
+          <option value="ready">Verified and unprinted</option>
+          <option value="partial">Partly printed</option>
+          <option value="printed">Fully printed</option>
+          <option value="selected">Selected employees</option>
+        </select>
         <label className="flex items-center gap-2 text-sm cursor-pointer">
           <input type="checkbox" className="size-4 accent-accent" checked={includePrinted} onChange={e => toggleIncludePrinted(e.target.checked)} />
           Include already printed
@@ -157,7 +174,8 @@ export default function LabelPrinting({ canConfirm, batch, setBatch }) {
         </div>
       </div>
 
-      {!visible.length ? <p className="text-sm text-secondary">No employees match this search.</p> : (
+      {!visible.length ? <div role="status" className="text-sm text-secondary flex flex-wrap items-center gap-2">No employees match these filters.
+        <Button size="sm" variant="secondary" onClick={() => { setQuery(''); setStatus('all'); }}>Clear filters</Button></div> : (
         <ul aria-label="Employees with audited assets" className="divide-y divide-border rounded-2xl bg-surface border border-border shadow-sm overflow-hidden">
           {visible.map(person => {
             const state = personState(person, selected, includePrinted);
@@ -199,6 +217,7 @@ export default function LabelPrinting({ canConfirm, batch, setBatch }) {
                           <span className="block text-primary">{item.name}</span>
                           <span className="flex flex-wrap items-center gap-1.5 text-xs text-secondary">
                             <span className="font-mono">{item.assetTag}</span>
+                            {item.serialNumber && <span className="font-mono">{item.serialNumber}</span>}
                             {item.result !== 'verified' && <Pill tone={ITEM_RESULTS[item.result].tone}>{ITEM_RESULTS[item.result].label}</Pill>}
                             {item.printedAt && `Printed ${formatDate(item.printedAt)}`}
                           </span>
@@ -216,7 +235,7 @@ export default function LabelPrinting({ canConfirm, batch, setBatch }) {
       <div ref={footer} className={`${labels.length ? 'sticky' : ''} z-10 bottom-[calc(4rem+env(safe-area-inset-bottom)+0.5rem)] md:bottom-4 flex flex-wrap items-center gap-3 rounded-2xl border border-border bg-surface shadow-lg p-3 sm:px-5`}>
         <p role="status" className="mr-auto text-sm text-primary">
           <strong>{chosenPeople}</strong> employee{chosenPeople === 1 ? '' : 's'} · <strong>{labels.length}</strong> QR label{labels.length === 1 ? '' : 's'}
-          {hidden > 0 && <span className="text-secondary"> ({hidden} not shown by this search)</span>}
+          {hidden > 0 && <span className="text-secondary"> ({hidden} {status === 'all' ? 'not shown by this search' : 'hidden by filters'})</span>}
         </p>
         {labels.length > MAX_LABELS && <p role="alert" className="text-sm text-warning">Print up to {MAX_LABELS} labels at a time.</p>}
         <Button aria-label="Print Selected QR Labels" disabled={!labels.length || labels.length > MAX_LABELS} onClick={() => setPreview(labels)}>
