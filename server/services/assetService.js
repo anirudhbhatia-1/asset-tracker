@@ -10,6 +10,7 @@ const mapAsset = (row) => {
   if (!row) return null;
   return {
     id: row.id,
+    revision: row.revision,
     // Permanent internal ID (TV-LAP-0001), assigned by the database.
     assetTag: row.asset_tag || null,
     labelSettings: mapLabelSettings(row),
@@ -45,6 +46,7 @@ const mapAsset = (row) => {
     updatedAt: row.updated_at,
     parentId: row.parent_id || null,
     parentAssetName: row.parent_asset_name || null,
+    parentStatus: row.parent_status || null,
     parentSerialNumber: row.parent_serial_number || null,
     brand:           row.brand || null,
     vendor:          row.vendor || null,
@@ -129,7 +131,9 @@ const getAssets = async (filters = {}) => {
     const likeQuery = `%${escapeLike(String(filters.q))}%`;
     params.push(likeQuery);
     const pos = params.length;
-    conditions.push(`(a.name ILIKE $${pos} OR a.model ILIKE $${pos} OR a.serial_number ILIKE $${pos} OR a.asset_tag ILIKE $${pos})`);
+    conditions.push(`(a.name ILIKE $${pos} OR a.model ILIKE $${pos} OR a.serial_number ILIKE $${pos} OR a.asset_tag ILIKE $${pos}
+      OR a.brand ILIKE $${pos} OR a.client_name ILIKE $${pos} OR e.name ILIKE $${pos}
+      OR e.email ILIKE $${pos} OR c.name ILIKE $${pos})`);
   }
 
   if (filters.warranty && filters.warranty !== 'all') {
@@ -153,7 +157,7 @@ const getAssets = async (filters = {}) => {
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
 
   const sql = `
-    SELECT a.*,
+    SELECT a.*, a.xmin::text AS revision,
            c.name AS category_name, c.badge_char AS category_badge_char, c.color AS category_color, ${LABEL_COLUMNS},
            e.name AS assignee_name, e.email AS assignee_email, e.department AS assignee_department, e.avatar_url AS assignee_avatar_url
     FROM assets a
@@ -169,10 +173,10 @@ const getAssets = async (filters = {}) => {
 
 const getAssetById = async (id, client = pool) => {
   const result = await client.query(`
-    SELECT a.*,
+    SELECT a.*, a.xmin::text AS revision,
            c.name AS category_name, c.badge_char AS category_badge_char, c.color AS category_color, ${LABEL_COLUMNS},
            e.name AS assignee_name, e.email AS assignee_email, e.department AS assignee_department, e.avatar_url AS assignee_avatar_url,
-           parent.name AS parent_asset_name, parent.serial_number AS parent_serial_number
+           parent.name AS parent_asset_name, parent.status AS parent_status, parent.serial_number AS parent_serial_number
     FROM assets a
     LEFT JOIN categories c ON a.category_id = c.id
     LEFT JOIN employees e ON a.assigned_to = e.id
@@ -196,10 +200,10 @@ const getAssetById = async (id, client = pool) => {
 // options.withHistory — also load the full history (the scanner doesn't show it).
 const getAssetBySerial = async (serialNumber, { withHistory = false } = {}) => {
   const result = await pool.query(`
-    SELECT a.*,
+    SELECT a.*, a.xmin::text AS revision,
            c.name AS category_name, c.badge_char AS category_badge_char, c.color AS category_color, ${LABEL_COLUMNS},
            e.name AS assignee_name, e.email AS assignee_email, e.department AS assignee_department, e.avatar_url AS assignee_avatar_url,
-           parent.name AS parent_asset_name, parent.serial_number AS parent_serial_number,
+           parent.name AS parent_asset_name, parent.status AS parent_status, parent.serial_number AS parent_serial_number,
            la.result AS last_audit_result, la.checked_at AS last_audit_at, la.checked_by_name AS last_audit_by
     FROM assets a
     LEFT JOIN categories c ON a.category_id = c.id
@@ -233,6 +237,19 @@ const getAssetBySerial = async (serialNumber, { withHistory = false } = {}) => {
   return asset;
 };
 
+const validateDates = ({ purchaseDate, warrantyExpiryDate, receivedOn, returnDate }) => {
+  if (purchaseDate && warrantyExpiryDate && warrantyExpiryDate < purchaseDate) {
+    throw Object.assign(new Error('Warranty expiry cannot be before purchase.'), {
+      statusCode: 400, details: { field: 'warrantyExpiryDate' },
+    });
+  }
+  if (receivedOn && returnDate && returnDate < receivedOn) {
+    throw Object.assign(new Error('Return date cannot be before receipt.'), {
+      statusCode: 400, details: { field: 'receivedOn' },
+    });
+  }
+};
+
 const createAsset = async (data, actorUser = null) => {
   const {
     name, categoryId, model, serialNumber, status = 'available', assetType = 'company',
@@ -244,14 +261,25 @@ const createAsset = async (data, actorUser = null) => {
     color, hardwareType, clientName, returnDate, receivedOn,
   } = data;
 
-  [serialNumber, ...(Array.isArray(subAssets) ? subAssets.map((sub) => sub.serialNumber) : [])].forEach(assertRealSerial);
-
-  const existing = await pool.query('SELECT id FROM assets WHERE LOWER(serial_number) = LOWER($1)', [serialNumber]);
-  if (existing.rows.length > 0) {
-    const err = new Error('Serial number already exists');
-    err.statusCode = 409;
-    throw err;
-  }
+  const serials = [serialNumber, ...(subAssets || []).map(sub => sub.serialNumber)].map(code => String(code ?? '').trim());
+  const seen = new Set();
+  const { rows: duplicates } = await pool.query(
+    'SELECT serial_number FROM assets WHERE LOWER(serial_number) = ANY(SELECT LOWER(s) FROM unnest($1::text[]) s)', [serials]);
+  const taken = new Set(duplicates.map(row => row.serial_number.toLowerCase()));
+  serials.forEach((serial, index) => {
+    assertRealSerial(serial);
+    const key = serial.toLowerCase();
+    if (!key || seen.has(key) || taken.has(key)) {
+      const message = !key ? 'Serial number is required' : seen.has(key)
+        ? 'Each device needs a different serial number' : 'Serial number already exists';
+      throw Object.assign(new Error(message), {
+        statusCode: taken.has(key) ? 409 : 400,
+        details: { field: index ? `accessory-${index - 1}` : 'serialNumber' },
+      });
+    }
+    seen.add(key);
+  });
+  validateDates(data);
 
   if (!['available', 'in-use', 'retired', 'returned'].includes(status)) {
     const err = new Error('Invalid status value');
@@ -279,17 +307,28 @@ const createAsset = async (data, actorUser = null) => {
       err.statusCode = 400;
       throw err;
     }
-    const emp = await pool.query('SELECT id FROM employees WHERE id = $1 AND deleted_at IS NULL', [assignedTo]);
-    if (emp.rows.length === 0) {
-      const err = new Error('Assigned employee not found');
-      err.statusCode = 404;
-      throw err;
-    }
     finalAssignedTo = assignedTo;
     finalAssignedDate = assignedDate || todayISO();
   }
 
   const newAssetId = await withTransaction(async (client) => {
+    if (parentId) {
+      // Lifecycle actions cascade one level. Serialize new links with a
+      // handover and invalidate any selection made before this kit changed.
+      const parent = await lockAsset(client, parentId);
+      if (parent.parent_id || subAssets?.length) {
+        throw Object.assign(new Error('An accessory cannot have its own accessories.'), { statusCode: 400 });
+      }
+      if (!['available', 'in-use'].includes(parent.status) || parent.status !== status ||
+          (status === 'in-use' && Number(parent.assigned_to) !== Number(finalAssignedTo))) {
+        throw Object.assign(new Error('The accessory must match the active parent’s status and holder.'), { statusCode: 409 });
+      }
+      await client.query('UPDATE assets SET updated_at = NOW() WHERE id = $1', [parentId]);
+    }
+    if (finalAssignedTo) {
+      const emp = await client.query('SELECT id FROM employees WHERE id = $1 AND deleted_at IS NULL FOR SHARE', [finalAssignedTo]);
+      if (!emp.rowCount) throw Object.assign(new Error('Assigned employee not found'), { statusCode: 404 });
+    }
     const result = await client.query(`
       INSERT INTO assets (
         name, category_id, model, serial_number, status, asset_type,
@@ -305,7 +344,7 @@ const createAsset = async (data, actorUser = null) => {
               $28,$29,$30,$31,$32,NOW(),NOW())
       RETURNING id
     `, [
-      name, categoryId || null, model || null, serialNumber, status, assetType,
+      name, categoryId || null, model || null, serials[0], status, assetType,
       location || null, address || null, costCents == null ? null : Number(costCents), purchaseDate || null,
       notes || null, warrantyExpiryDate || null, finalAssignedTo, finalAssignedDate,
       parentId || null,
@@ -325,20 +364,22 @@ const createAsset = async (data, actorUser = null) => {
 
     if (Array.isArray(subAssets) && subAssets.length > 0) {
       for (const sub of subAssets) {
-        if (!sub.serialNumber) continue;
+        const owner = sub.assetType || assetType;
         const subResult = await client.query(`
           INSERT INTO assets (name, category_id, model, serial_number, status, location, address,
-                              cost_cents, purchase_date, notes, warranty_expiry_date, parent_id, asset_type, created_at, updated_at)
-          VALUES ($1, $2, $3, $4, 'available', $5, $6, 0, NULL, NULL, NULL, $7, 'company', NOW(), NOW())
+                              cost_cents, purchase_date, notes, warranty_expiry_date, parent_id, asset_type, client_name,
+                              assigned_to, assigned_date, created_at, updated_at)
+          VALUES ($1, $2, $3, $4, $9, $5, $6, NULL, NULL, NULL, NULL, $7, $8, $10, $11, $12, NOW(), NOW())
           RETURNING id
         `, [
           sub.name || `Accessory for ${name}`,
           sub.categoryId ? Number(sub.categoryId) : null,
           sub.model || null,
-          sub.serialNumber,
+          sub.serialNumber.trim(),
           location || null,
           address || null,
-          id,
+          id, owner, finalAssignedTo ? 'in-use' : 'available',
+          owner === 'client' ? clientName || null : null, finalAssignedTo, finalAssignedDate,
         ]);
         await historyService.logEvent(
           subResult.rows[0].id,
@@ -349,135 +390,74 @@ const createAsset = async (data, actorUser = null) => {
           null,
           client
         );
+        if (finalAssignedTo) {
+          await historyService.logEvent(subResult.rows[0].id, 'assigned', actorUser, finalAssignedTo,
+            `Cascaded from parent asset #${id}`, null, client);
+        }
       }
     }
-    
+
     return id;
   });
 
   return getAssetById(newAssetId);
 };
 
+// Only these metadata columns can be patched. All values are bound as
+// parameters. A missing key leaves the stored value alone, null clears it.
+const metadataColumns = {
+  name: 'name', categoryId: 'category_id', model: 'model', serialNumber: 'serial_number',
+  assetType: 'asset_type', location: 'location', address: 'address', costCents: 'cost_cents',
+  purchaseDate: 'purchase_date', notes: 'notes', warrantyExpiryDate: 'warranty_expiry_date',
+  brand: 'brand', vendor: 'vendor', processor: 'processor', ram: 'ram', storage: 'storage',
+  screenSize: 'screen_size', graphicsCard: 'graphics_card', os: 'os', msOffice: 'ms_office',
+  antiVirus: 'anti_virus', warrantyPlan: 'warranty_plan', warrantyUpgrade: 'warranty_upgrade',
+  color: 'color', hardwareType: 'hardware_type', clientName: 'client_name',
+  returnDate: 'return_date', receivedOn: 'received_on',
+};
+
 const updateAsset = async (id, data, actorUser = null) => {
-  const current = await getAssetById(id);
-
-  if (current.status === 'retired') {
-    const err = new Error('Retired assets cannot be updated or modified');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  const {
-    name, categoryId, model, serialNumber, assetType, location, address, costCents, purchaseDate, notes, warrantyExpiryDate,
-    brand, vendor, processor, ram, storage, screenSize, graphicsCard,
-    os, msOffice, antiVirus, warrantyPlan, warrantyUpgrade,
-    color, hardwareType, clientName, returnDate, receivedOn
-  } = data;
-
-  if (current.assetType === 'client' && assetType !== undefined && assetType !== 'client') {
-    // Switching it to company-owned would let it be retired or deleted.
-    const err = new Error('A client-owned asset cannot be changed to company-owned');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  if (serialNumber && serialNumber !== current.serialNumber) {
-    assertRealSerial(serialNumber);
-    const existing = await pool.query('SELECT id FROM assets WHERE LOWER(serial_number) = LOWER($1) AND id != $2', [serialNumber, id]);
-    if (existing.rows.length > 0) {
-      const err = new Error('Serial number already exists');
-      err.statusCode = 409;
-      throw err;
-    }
-  }
-
+  const { assetType, serialNumber, location } = data;
   await withTransaction(async (client) => {
-    // Re-read under a row lock so concurrent edits of different fields don't
-    // overwrite each other with stale values.
-    const { rows: [lockedRow] } = await client.query('SELECT * FROM assets WHERE id = $1 FOR UPDATE', [id]);
-    const fresh = mapAsset(lockedRow);
-    await client.query(`
-      UPDATE assets
-      SET name = $1,
-          category_id = $2,
-          model = $3,
-          serial_number = $4,
-          asset_type = $5,
-          location = $6,
-          address = $7,
-          cost_cents = $8,
-          purchase_date = $9,
-          notes = $10,
-          warranty_expiry_date = $11,
-          brand = $12,
-          vendor = $13,
-          processor = $14,
-          ram = $15,
-          storage = $16,
-          screen_size = $17,
-          graphics_card = $18,
-          os = $19,
-          ms_office = $20,
-          anti_virus = $21,
-          warranty_plan = $22,
-          warranty_upgrade = $23,
-          color = $24,
-          hardware_type = $25,
-          client_name = $26,
-          return_date = $27,
-          received_on = $28,
-          updated_at = NOW()
-      WHERE id = $29
-    `, [
-      name !== undefined ? name : fresh.name,
-      categoryId !== undefined ? (categoryId ? Number(categoryId) : null) : fresh.categoryId,
-      model !== undefined ? model : fresh.model,
-      serialNumber !== undefined ? serialNumber : fresh.serialNumber,
-      assetType !== undefined ? assetType : fresh.assetType,
-      location !== undefined ? location : fresh.location,
-      address !== undefined ? address : fresh.address,
-      costCents !== undefined ? (costCents === null ? null : Number(costCents)) : fresh.costCents,
-      purchaseDate !== undefined ? purchaseDate : fresh.purchaseDate,
-      notes !== undefined ? notes : fresh.notes,
-      warrantyExpiryDate !== undefined ? warrantyExpiryDate : fresh.warrantyExpiryDate,
-      brand !== undefined ? brand : fresh.brand,
-      vendor !== undefined ? vendor : fresh.vendor,
-      processor !== undefined ? processor : fresh.processor,
-      ram !== undefined ? ram : fresh.ram,
-      storage !== undefined ? storage : fresh.storage,
-      screenSize !== undefined ? screenSize : fresh.screenSize,
-      graphicsCard !== undefined ? graphicsCard : fresh.graphicsCard,
-      os !== undefined ? os : fresh.os,
-      msOffice !== undefined ? msOffice : fresh.msOffice,
-      antiVirus !== undefined ? antiVirus : fresh.antiVirus,
-      warrantyPlan !== undefined ? warrantyPlan : fresh.warrantyPlan,
-      warrantyUpgrade !== undefined ? warrantyUpgrade : fresh.warrantyUpgrade,
-      color !== undefined ? color : fresh.color,
-      hardwareType !== undefined ? hardwareType : fresh.hardwareType,
-      clientName !== undefined ? clientName : fresh.clientName,
-      returnDate !== undefined ? returnDate : fresh.returnDate,
-      receivedOn !== undefined ? receivedOn : fresh.receivedOn,
-      id
-    ]);
+    const fresh = mapAsset(await lockAsset(client, id, data.revision));
+    if (fresh.status === 'retired') {
+      throw Object.assign(new Error('Retired assets cannot be updated or modified'), { statusCode: 400 });
+    }
+    if (fresh.assetType === 'client' && assetType !== undefined && assetType !== 'client') {
+      throw Object.assign(new Error('A client-owned asset cannot be changed to company-owned'), { statusCode: 400 });
+    }
+    if (serialNumber && serialNumber !== fresh.serialNumber) assertRealSerial(serialNumber);
+    if (['purchaseDate', 'warrantyExpiryDate', 'receivedOn', 'returnDate'].some(key => data[key] !== undefined)) {
+      validateDates({ ...fresh, ...data });
+    }
+    const patch = { ...data };
+    if (location !== undefined && location !== fresh.location && data.address === undefined) patch.address = null;
+    const changed = Object.keys(metadataColumns).filter(key => patch[key] !== undefined && patch[key] !== fresh[key]);
+    if (!changed.length) return;
+    const assignments = changed.map((key, index) => `${metadataColumns[key]} = $${index + 2}`);
+    await client.query(`UPDATE assets SET ${assignments.join(', ')}, updated_at = NOW() WHERE id = $1`,
+      [id, ...changed.map(key => patch[key])]);
 
-    await historyService.logEvent(id, 'updated', actorUser, current.assignedTo, data.note || 'Asset metadata updated', null, client);
+    const fields = changed.map(key => key === 'costCents' ? 'purchase cost' : key.replace(/[A-Z]/g, letter => ' ' + letter.toLowerCase()));
+    const summary = `Updated ${fields.join(', ')}`;
+    await historyService.logEvent(id, 'updated', actorUser, fresh.assignedTo,
+      data.note ? `${summary}. ${data.note}` : summary, null, client);
   });
 
   return getAssetById(id);
 };
 
-const deleteAsset = async (id, confirm, actorUser = null) => {
+const deleteAsset = async (id, confirm, actorUser = null, revision) => {
   if (confirm !== true && confirm !== 'true') {
     const err = new Error('Destructive actions require confirm: true in request body');
     err.statusCode = 400;
     throw err;
   }
 
-  const current = await getAssetById(id);
-
   await withTransaction(async (client) => {
     // Someone is using it: return it first so the hand-back is on record.
-    const locked = await lockAsset(client, id);
+    const locked = await lockAsset(client, id, revision);
+    const current = mapAsset(locked);
     if (locked.asset_type === 'client') throw clientAssetError(locked.name, 'deleted');
     if (locked.status === 'in-use') {
       const err = new Error('Return this asset before deleting it');
@@ -514,15 +494,22 @@ const clientAssetError = (name, action) => Object.assign(
   { statusCode: 409, reason: 'CLIENT_ASSET_LOCKED' }
 );
 
-const lockAsset = async (client, id) => {
+// Use PostgreSQL's row version for optimistic concurrency. Compare only
+// for equality and only after locking the asset for this operation.
+const lockAsset = async (client, id, revision) => {
   const { rows } = await client.query(
-    'SELECT id, name, status, assigned_to, asset_type FROM assets WHERE id = $1 FOR UPDATE',
+    'SELECT *, xmin::text AS revision FROM assets WHERE id = $1 FOR UPDATE',
     [id]
   );
   if (rows.length === 0) {
     const err = new Error('Asset not found');
     err.statusCode = 404;
     throw err;
+  }
+  if (revision !== undefined && revision !== rows[0].revision) {
+    throw Object.assign(new Error('This asset changed. Refresh the record and review it before trying again.'), {
+      statusCode: 409, reason: 'ASSET_CHANGED',
+    });
   }
   return rows[0];
 };
@@ -531,10 +518,23 @@ const lockAsset = async (client, id) => {
 // before any of them is changed. Every single and bulk assign/return/retire
 // takes its locks this way, so two of them running at once can never wait on
 // each other in a loop (which Postgres would abort as a deadlock).
-const lockAssetsWithAccessories = (client, ids) => client.query(
-  'SELECT id FROM assets WHERE id = ANY($1::int[]) OR parent_id = ANY($1::int[]) ORDER BY id FOR UPDATE',
-  [ids.map(Number)]
-);
+const checkSelection = (ids, rows, revisions) => {
+  if (!revisions) return;
+  const versions = new Map(rows.map(row => [row.id, row.revision]));
+  if (ids.some(id => versions.get(id) !== revisions[id])) {
+    throw Object.assign(new Error('The selection changed. Refresh inventory and review the selected assets.'), {
+      statusCode: 409, reason: 'ASSET_CHANGED',
+    });
+  }
+};
+
+const lockAssetsWithAccessories = async (client, ids, revisions) => {
+  const { rows } = await client.query(
+    'SELECT id, xmin::text AS revision FROM assets WHERE id = ANY($1::int[]) OR parent_id = ANY($1::int[]) ORDER BY id FOR UPDATE',
+    [ids.map(Number)]
+  );
+  checkSelection(ids, rows, revisions);
+};
 
 /**
  * Assigns an asset (and its accessories) to an employee.
@@ -551,7 +551,7 @@ const assignAsset = async (id, employeeId, assignedDate, note, actorUser = null,
 
   await inTransaction(outerClient, async (client) => {
     await lockAssetsWithAccessories(client, [id]);
-    const current = await lockAsset(client, id);
+    const current = await lockAsset(client, id, options.revision);
 
     if (current.status === 'retired') {
       const err = new Error('Cannot assign a retired asset');
@@ -571,7 +571,7 @@ const assignAsset = async (id, employeeId, assignedDate, note, actorUser = null,
       throw err;
     }
 
-    const emp = await client.query('SELECT id, name FROM employees WHERE id = $1 AND deleted_at IS NULL', [employeeId]);
+    const emp = await client.query('SELECT id, name FROM employees WHERE id = $1 AND deleted_at IS NULL FOR SHARE', [employeeId]);
     if (emp.rows.length === 0) {
       const err = new Error('Assigned employee not found or is deleted');
       err.statusCode = 404;
@@ -612,6 +612,17 @@ const assignAsset = async (id, employeeId, assignedDate, note, actorUser = null,
 
     await historyService.logEvent(id, 'assigned', actorUser, employeeId, note || `Assigned to ${emp.rows[0].name}`, null, client);
 
+    if (previousHolder) {
+      const { rows: returning } = await client.query(
+        "SELECT id, name, asset_type FROM assets WHERE parent_id = $1 AND status = 'in-use' AND assigned_to = $2",
+        [id, previousHolder]
+      );
+      for (const sub of returning) {
+        if (sub.asset_type === 'client') throw clientAssetError(sub.name, 'reassigned');
+        await historyService.logEvent(sub.id, 'returned', actorUser, previousHolder, `Reassigned with parent #${id}`, null, client);
+      }
+    }
+
     // Accessories follow, but only those in stock or held by the same
     // previous holder — never ones someone else is using.
     const { rows: moved } = await client.query(
@@ -634,7 +645,7 @@ const returnAsset = async (id, note, actorUser = null, options = {}) => {
   const { client: outerClient = null } = options;
   await inTransaction(outerClient, async (client) => {
     await lockAssetsWithAccessories(client, [id]);
-    const current = await lockAsset(client, id);
+    const current = await lockAsset(client, id, options.revision);
 
     if (current.status === 'retired') {
       const err = new Error('Cannot return a retired asset');
@@ -653,12 +664,12 @@ const returnAsset = async (id, note, actorUser = null, options = {}) => {
 
     await client.query(`
       UPDATE assets
-      SET status = $2,
+      SET status = $2, return_date = $3,
           assigned_to = NULL,
           assigned_date = NULL,
           updated_at = NOW()
       WHERE id = $1
-    `, [id, isClientAsset ? 'returned' : 'available']);
+    `, [id, isClientAsset ? 'returned' : 'available', todayISO()]);
 
     await historyService.logEvent(id, 'returned', actorUser, previousAssignee,
       note || (isClientAsset ? 'Returned to client' : 'Returned to stock'), null, client);
@@ -667,10 +678,10 @@ const returnAsset = async (id, note, actorUser = null, options = {}) => {
     const { rows: released } = await client.query(
       `UPDATE assets
        SET status = CASE WHEN asset_type = 'client' THEN 'returned' ELSE 'available' END,
-           assigned_to = NULL, assigned_date = NULL, updated_at = NOW()
+           return_date = $3, assigned_to = NULL, assigned_date = NULL, updated_at = NOW()
        WHERE parent_id = $1 AND status = 'in-use' AND assigned_to = $2
        RETURNING id`,
-      [id, previousAssignee]
+      [id, previousAssignee, todayISO()]
     );
     for (const sub of released) {
       await historyService.logEvent(sub.id, 'returned', actorUser, previousAssignee, `Cascaded from parent asset #${id}`, null, client);
@@ -691,7 +702,7 @@ const retireAsset = async (id, note, confirm, actorUser = null, options = {}) =>
 
   await inTransaction(outerClient, async (client) => {
     await lockAssetsWithAccessories(client, [id]);
-    const current = await lockAsset(client, id);
+    const current = await lockAsset(client, id, options.revision);
     if (current.asset_type === 'client') throw clientAssetError(current.name, 'retired');
     if (current.status === 'retired') {
       const err = new Error('Asset is already retired');
@@ -716,10 +727,10 @@ const retireAsset = async (id, note, confirm, actorUser = null, options = {}) =>
     const { rows: released } = await client.query(
       `UPDATE assets
        SET status = CASE WHEN asset_type = 'client' THEN 'returned' ELSE 'available' END,
-           assigned_to = NULL, assigned_date = NULL, updated_at = NOW()
+           return_date = $3, assigned_to = NULL, assigned_date = NULL, updated_at = NOW()
        WHERE parent_id = $1 AND status = 'in-use' AND assigned_to = $2
        RETURNING id`,
-      [id, previousAssignee]
+      [id, previousAssignee, todayISO()]
     );
     for (const sub of released) {
       await historyService.logEvent(sub.id, 'returned', actorUser, previousAssignee,
@@ -739,13 +750,6 @@ const bulkAssignAssets = async (employeeId, assetIds, note, actorUser, options =
     err.statusCode = 400;
     throw err;
   }
-  // Verify employee exists
-  const empCheck = await pool.query('SELECT id, name FROM employees WHERE id = $1 AND deleted_at IS NULL', [employeeId]);
-  if (empCheck.rows.length === 0) {
-    const err = new Error('Employee not found');
-    err.statusCode = 404;
-    throw err;
-  }
   const today = todayISO();
   const assignedNote = note || `Bulk assignment of ${assetIds.length} asset(s)`;
   // Lock in a fixed order so two overlapping bulk assignments can't deadlock.
@@ -754,7 +758,9 @@ const bulkAssignAssets = async (employeeId, assetIds, note, actorUser, options =
   // (e.g. a laptop and its charger both selected) are assigned, not "busy".
   const cascaded = new Set();
   await withTransaction(async (client) => {
-    await lockAssetsWithAccessories(client, orderedIds);
+    await lockAssetsWithAccessories(client, orderedIds, options.revisions);
+    const emp = await client.query('SELECT id FROM employees WHERE id = $1 AND deleted_at IS NULL FOR SHARE', [employeeId]);
+    if (!emp.rowCount) throw Object.assign(new Error('Employee not found'), { statusCode: 404 });
     if (companyOnly) {
       // Checked for every selected asset up front (an accessory selected with
       // its parent is otherwise skipped below and never checked).
@@ -819,12 +825,12 @@ const bulkAssignAssets = async (employeeId, assetIds, note, actorUser, options =
  * ones go back to their client, accessories follow as in returnAsset).
  * Anything not in use is skipped rather than failing the batch.
  */
-const bulkReturnAssets = async (assetIds, note, actorUser) => {
+const bulkReturnAssets = async (assetIds, note, actorUser, revisions) => {
   const orderedIds = [...new Set(assetIds.map(Number))].sort((a, b) => a - b);
   const returnedIds = new Set();
   const skipped = [];
   await withTransaction(async (client) => {
-    await lockAssetsWithAccessories(client, orderedIds);
+    await lockAssetsWithAccessories(client, orderedIds, revisions);
     for (const assetId of orderedIds) {
       // Already brought back as an accessory of another asset in this batch.
       if (returnedIds.has(assetId)) continue;
@@ -859,7 +865,7 @@ const bulkReturnAssets = async (assetIds, note, actorUser) => {
  * transaction, with an 'updated' history entry per asset. All or nothing:
  * unknown or retired assets fail the whole batch.
  */
-const bulkUpdateAssets = async (assetIds, changes, actorUser) => {
+const bulkUpdateAssets = async (assetIds, changes, actorUser, revisions) => {
   const hasLocation = Object.prototype.hasOwnProperty.call(changes, 'location');
   const hasCategory = Object.prototype.hasOwnProperty.call(changes, 'categoryId');
   if (!hasLocation && !hasCategory) {
@@ -878,12 +884,13 @@ const bulkUpdateAssets = async (assetIds, changes, actorUser) => {
   const orderedIds = [...new Set(assetIds.map(Number))].sort((a, b) => a - b);
   await withTransaction(async (client) => {
     const { rows } = await client.query(`
-      SELECT a.id, a.name, a.status, a.location, a.category_id, a.assigned_to, c.name AS category_name
+      SELECT a.id, a.xmin::text AS revision, a.name, a.status, a.location, a.category_id, a.assigned_to, c.name AS category_name
       FROM assets a LEFT JOIN categories c ON c.id = a.category_id
       WHERE a.id = ANY($1::int[])
       ORDER BY a.id
       FOR UPDATE OF a
     `, [orderedIds]);
+    checkSelection(orderedIds, rows, revisions);
     const found = new Map(rows.map((row) => [row.id, row]));
     const missing = orderedIds.find((id) => !found.has(id));
     if (missing) throw Object.assign(new Error(`Asset #${missing} not found`), { statusCode: 404 });
@@ -894,7 +901,8 @@ const bulkUpdateAssets = async (assetIds, changes, actorUser) => {
 
     await client.query(`
       UPDATE assets
-      SET location = CASE WHEN $2::boolean THEN $3::text ELSE location END,
+      SET address = CASE WHEN $2::boolean AND location IS DISTINCT FROM $3::text THEN NULL ELSE address END,
+          location = CASE WHEN $2::boolean THEN $3::text ELSE location END,
           category_id = CASE WHEN $4::boolean THEN $5::int ELSE category_id END,
           updated_at = NOW()
       WHERE id = ANY($1::int[])

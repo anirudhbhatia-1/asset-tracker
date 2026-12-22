@@ -39,12 +39,25 @@ test.describe('Assignment flow', () => {
   test('assigns an asset to an employee and returns it to stock', async ({ page }) => {
     await page.goto(`/inventory/${assetId}`);
 
+    await page.route('**/api/employees', route => route.fulfill({ status: 503, json: {} }));
     await page.getByRole('button', { name: 'Assign to Employee' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Retry' })).toBeVisible();
+    await page.unroute('**/api/employees');
+    await dialog.getByRole('button', { name: 'Retry' }).click();
     await page.getByPlaceholder('Filter employees by name, email, or department…').fill(ASSIGNEE_EMAIL);
+    await page.getByRole('button', { name: new RegExp(ASSIGNEE_EMAIL) }).click();
+    await page.getByLabel('Select Employee').fill('no-match-1234');
+    await expect(dialog.getByRole('button', { name: 'Assign Hardware' })).toBeDisabled();
+    await page.getByLabel('Select Employee').fill(ASSIGNEE_EMAIL);
     await page.getByRole('button', { name: new RegExp(ASSIGNEE_EMAIL) }).click();
     await page.getByRole('button', { name: 'Assign Hardware' }).click();
     await expect(page.getByText('Asset assigned successfully')).toBeVisible();
 
+    await page.getByRole('button', { name: 'Reassign Asset' }).click();
+    await expect(dialog.getByRole('button', { name: new RegExp(ASSIGNEE_EMAIL) })).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: 'Reassign Hardware' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
     await page.getByRole('button', { name: 'Return to Stock' }).click();
     await page.getByRole('button', { name: 'Confirm Return' }).click();
     await expect(page.getByText('Asset returned to stock')).toBeVisible();

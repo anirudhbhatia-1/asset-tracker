@@ -181,3 +181,31 @@ test('client assets keep ownership and cannot be reassigned after return', async
   await expect(page.getByText(/can’t be assigned again/)).toBeVisible();
   await expect(page.getByRole('button',{name:/Assign to Employee|Reassign Asset|Retire Asset|Delete permanently/})).toHaveCount(0);
 });
+
+test('quick edits compare conflicting notes and preserve unrelated changes', async ({ page }) => {
+  await openInventory(page);
+  let record = { ...sample, revision: '1' };
+  const writes = [];
+  await page.route('**/api/assets/26', route => {
+    if (route.request().method() === 'PATCH') {
+      const data = route.request().postDataJSON();
+      writes.push(data);
+      if (data.revision !== record.revision) return route.fulfill({ status: 409, json: { reason: 'ASSET_CHANGED' } });
+      record = { ...record, ...data, revision: '3' };
+    }
+    return route.fulfill({ json: { data: record } });
+  });
+  await page.goto('/inventory/26');
+  await page.getByRole('button', { name: 'Edit details' }).click();
+  await page.getByLabel('Operational and audit notes').fill('Reviewed offline');
+  record = { ...record, notes: 'Checked by Alex', location: 'Delhi', revision: '2' };
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  const review = page.getByRole('dialog', { name: 'This asset changed' });
+  await expect(review).toContainText('Checked by Alex');
+  await expect(review).toContainText('Reviewed offline');
+  await review.getByRole('button', { name: 'Apply my changes' }).click();
+  await expect(review).toBeHidden();
+  await expect(page.locator('dd').filter({ hasText: 'Reviewed offline' })).toBeVisible();
+  expect(writes).toEqual(['1', '2'].map(revision => ({ revision, notes: 'Reviewed offline' })));
+  expect(record.location).toBe('Delhi');
+});

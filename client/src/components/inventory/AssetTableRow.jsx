@@ -69,7 +69,7 @@ const AssetTableRow = memo(function AssetTableRow({ asset, selectable = false, s
                 </Pill>
               )}
             </Link>
-            <span className="text-xs text-secondary block wrap-anywhere">{[asset.categoryName, asset.model].filter(Boolean).join(' · ')}</span>
+            <span className="text-xs text-secondary block wrap-anywhere">{[asset.categoryName, asset.model, asset.assetType === 'client' && asset.clientName].filter(Boolean).join(' · ')}</span>
             <span className="block md:hidden text-xs font-mono wrap-anywhere mt-1 text-secondary select-all">
               {[asset.assetTag, asset.serialNumber].filter(Boolean).join(' · ')}
             </span>

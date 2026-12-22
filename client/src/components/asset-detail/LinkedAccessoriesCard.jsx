@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Package, ExternalLink } from 'lucide-react';
+import StatusPill from '../ui/StatusPill';
 import Card, { CardHeader } from '../ui/Card';
 
 export default function LinkedAccessoriesCard({ childAssets: items, parentAsset, backTo }) {
@@ -21,7 +22,9 @@ export default function LinkedAccessoriesCard({ childAssets: items, parentAsset,
             <ExternalLink className="w-3.5 h-3.5" />
           </Link>
           <p className="text-xs text-secondary mt-1">
-            This accessory is automatically assigned and returned together with its parent asset. Lifecycle actions are managed on the parent asset profile.
+            {['retired', 'returned'].includes(parentAsset.status)
+              ? 'The parent device is no longer in service. Manage this accessory here.'
+              : 'Manage assignments and returns from the parent device.'}
           </p>
         </div>
       </div>
@@ -44,17 +47,22 @@ export default function LinkedAccessoriesCard({ childAssets: items, parentAsset,
           <Link
             key={sub.id}
             state={{ from: backTo }} to={`/inventory/${sub.id}`}
-            className="flex items-center gap-4 px-6 py-3.5 hover:bg-raised/30 transition-colors group"
+            className="flex items-center gap-3 px-4 sm:px-6 py-3.5 hover:bg-raised/30 transition-colors group"
           >
             <div className="w-8 h-8 rounded-lg bg-base border border-border flex items-center justify-center text-secondary group-hover:text-accent group-hover:border-accent/40 transition-colors shrink-0">
               <Package className="w-4 h-4" />
             </div>
             <div className="flex-1 min-w-0">
-              <div className="text-sm font-semibold text-primary group-hover:text-accent transition-colors truncate">
+              <div className="text-sm font-semibold text-primary group-hover:text-accent transition-colors wrap-anywhere">
                 {sub.name}
               </div>
               <div className="text-xs wrap-anywhere text-secondary font-mono mt-0.5">
-                SN: {sub.serialNumber} {sub.model ? `· ${sub.model}` : ''}
+                {[sub.assetTag, sub.serialNumber, sub.model].filter(Boolean).join(' · ')}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-secondary wrap-anywhere">
+                <StatusPill status={sub.status} />
+                <span>{sub.assetType === 'client' ? sub.clientName || 'Client' : 'Company'}</span>
+                {sub.assigneeName && <span>{sub.assigneeName}</span>}
               </div>
             </div>
             <ExternalLink className="w-4 h-4 text-secondary opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />

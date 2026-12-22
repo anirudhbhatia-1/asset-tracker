@@ -8,40 +8,40 @@ import { getEmployees } from '../../api/employeesApi';
 import { Search, Calendar, UserPlus, FileText } from 'lucide-react';
 import { todayLocalISO } from '../../utils/dates';
 
-export default function AssignmentModal({ isOpen, onClose, onAssign, asset }) {
+export default function AssignmentModal({ isOpen, ...props }) {
+  if (!isOpen) return null;
+  return <AssignmentForm key={props.asset.id} {...props} />;
+}
+
+function AssignmentForm({ onClose, onAssign, asset }) {
   const [employees, setEmployees] = useState([]);
-  const [loadingEmployees, setLoadingEmployees] = useState(false);
+  const [loadingEmployees, setLoadingEmployees] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState(asset?.assignedTo || '');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [assignedDate, setAssignedDate] = useState(todayLocalISO);
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return;
-    setSelectedEmployeeId(asset?.assignedTo || '');
-    setAssignedDate(todayLocalISO());
-    setNote('');
-    setSearchTerm('');
-
-    const fetchEmps = async () => {
-      setLoadingEmployees(true);
-      try {
-        const res = await getEmployees();
-        setEmployees(res.data?.data || (Array.isArray(res.data) ? res.data : []));
-      } catch {
-        // Leave the list empty; the modal shows its empty state.
-      } finally {
-        setLoadingEmployees(false);
-      }
-    };
-    fetchEmps();
-  }, [isOpen, asset]);
+    let active = true;
+    getEmployees().then(res => {
+      const list = res.data?.data ?? res.data;
+      if (active && Array.isArray(list)) setEmployees(list);
+      else if (active) setFailed(true);
+    }).catch(() => {
+      if (active) setFailed(true);
+    }).finally(() => {
+      if (active) setLoadingEmployees(false);
+    });
+    return () => { active = false; };
+  }, [attempt]);
 
   const filteredEmployees = useMemo(() => {
     const safeEmployees = Array.isArray(employees) ? employees : [];
     if (!searchTerm.trim()) return safeEmployees;
-    const q = searchTerm.toLowerCase();
+    const q = searchTerm.trim().toLowerCase();
     return safeEmployees.filter(
       (e) => (e.name && e.name.toLowerCase().includes(q)) || (e.email && e.email.toLowerCase().includes(q)) || (e.department && e.department.toLowerCase().includes(q))
     );
@@ -49,7 +49,7 @@ export default function AssignmentModal({ isOpen, onClose, onAssign, asset }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!selectedEmployeeId) return;
+    if (submitting || !selectedEmployeeId) return;
 
     setSubmitting(true);
     try {
@@ -66,8 +66,8 @@ export default function AssignmentModal({ isOpen, onClose, onAssign, asset }) {
 
   return (
     <Modal
-      isOpen={isOpen}
-      onClose={onClose}
+      isOpen
+      onClose={() => !submitting && onClose()}
       title={isReassign ? `Reassign Asset: ${asset?.name}` : `Assign Asset: ${asset?.name}`}
       maxWidth="max-w-lg"
       footer={(
@@ -100,7 +100,8 @@ export default function AssignmentModal({ isOpen, onClose, onAssign, asset }) {
               id="assign-employee-search"
               type="text"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              disabled={submitting}
+              onChange={(e) => { setSearchTerm(e.target.value); setSelectedEmployeeId(''); }}
               placeholder="Filter employees by name, email, or department…"
               className={`${controlClass()} pl-9 pr-4`}
             />
@@ -109,6 +110,15 @@ export default function AssignmentModal({ isOpen, onClose, onAssign, asset }) {
           <div className="max-h-52 overflow-y-auto rounded-xl border border-border bg-base/60 divide-y divide-border/60 scrollbar-thin">
             {loadingEmployees ? (
               <div className="p-4 text-center text-xs text-secondary animate-pulse">Loading employee directory…</div>
+            ) : failed ? (
+              <div role="alert" className="p-3 flex items-center gap-3 text-sm">
+                Couldn’t load the employee directory.
+                <Button variant="secondary" onClick={() => {
+                  setLoadingEmployees(true);
+                  setFailed(false);
+                  setAttempt(n => n + 1);
+                }}>Retry</Button>
+              </div>
             ) : filteredEmployees.length === 0 ? (
               <div className="p-6 text-center text-xs text-secondary">No matching employees found.</div>
             ) : (
@@ -120,8 +130,10 @@ export default function AssignmentModal({ isOpen, onClose, onAssign, asset }) {
                   <button
                     key={emp.id}
                     type="button"
+                    disabled={isCurrent || submitting}
+                    aria-pressed={isSelected}
                     onClick={() => setSelectedEmployeeId(emp.id)}
-                    className={`w-full text-left p-3 flex items-center justify-between transition-colors cursor-pointer ${
+                    className={`w-full text-left p-3 flex items-center justify-between transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-70 ${
                       isSelected ? 'bg-accent/20 border-l-4 border-accent' : 'hover:bg-surface'
                     }`}
                   >
@@ -164,6 +176,7 @@ export default function AssignmentModal({ isOpen, onClose, onAssign, asset }) {
         >
           <Input
             type="date"
+            disabled={submitting}
             value={assignedDate}
             onChange={(e) => setAssignedDate(e.target.value)}
             required
@@ -181,6 +194,8 @@ export default function AssignmentModal({ isOpen, onClose, onAssign, asset }) {
           )}
         >
           <Textarea
+            disabled={submitting}
+            maxLength={500}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder="E.g., Issued with laptop charger, external keyboard, and carry case."

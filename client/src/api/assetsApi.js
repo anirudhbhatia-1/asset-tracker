@@ -12,10 +12,10 @@ export const createAsset = (payload) => api.post('/assets', payload);
 // The API exposes partial asset updates as PATCH. Keeping this wrapper aligned
 // prevents both the edit page and inline detail editor from receiving a 404.
 export const updateAsset = (id, payload) => api.patch(`/assets/${id}`, payload);
-export const deleteAssetApi = (id) => api.delete(`/assets/${id}`, { data: { confirm: true } });
+export const deleteAssetApi = (id, revision) => api.delete(`/assets/${id}`, { data: { confirm: true, revision } });
 export const assignAssetApi = (id, payload) => api.post(`/assets/${id}/assign`, payload);
-export const returnAssetApi = (id, note) => api.post(`/assets/${id}/return`, { note });
-export const retireAssetApi = (id, note) => api.post(`/assets/${id}/retire`, { note, confirm: true });
+export const returnAssetApi = (id, note, revision) => api.post(`/assets/${id}/return`, { note, revision });
+export const retireAssetApi = (id, note, revision) => api.post(`/assets/${id}/retire`, { note, confirm: true, revision });
 export const bulkAssignAssets = (employeeId, assetIds, note) =>
   api.post(`/employees/${employeeId}/assign-assets`, { assetIds, note });
 export const scanSerial = (serial) => api.get(`/serial/scan/${encodeURIComponent(serial)}`);
@@ -44,14 +44,14 @@ export const getImportTemplate = () =>
 // Inventory bulk actions (at most BULK_ACTION_LIMIT ids per call).
 // Assign is all-or-nothing (409 with a message if any asset isn't available).
 export const BULK_ACTION_LIMIT = 200;
-export const bulkAssignSelectedAssets = (assetIds, employeeId, note) =>
-  api.post('/assets/bulk/assign', { assetIds, employeeId, ...(note ? { note } : {}) });
+export const bulkAssignSelectedAssets = (assetIds, employeeId, note, revisions) =>
+  api.post('/assets/bulk/assign', { assetIds, revisions, employeeId, ...(note ? { note } : {}) });
 // Answers { returned, skipped: [{ id, name, reason }] }.
-export const bulkReturnAssets = (assetIds, note) =>
-  api.post('/assets/bulk/return', { assetIds, ...(note ? { note } : {}) });
+export const bulkReturnAssets = (assetIds, note, revisions) =>
+  api.post('/assets/bulk/return', { assetIds, revisions, ...(note ? { note } : {}) });
 // changes: { location?, categoryId? }. Answers { updated }.
-export const bulkUpdateAssets = (assetIds, changes) =>
-  api.post('/assets/bulk/update', { assetIds, changes });
+export const bulkUpdateAssets = (assetIds, changes, revisions) =>
+  api.post('/assets/bulk/update', { assetIds, revisions, changes });
 
 // Uploads (Excel and CSV imports) may take up to 5 minutes. Keep the API's
 // server.requestTimeout and nginx's proxy_read_timeout above this.

@@ -21,64 +21,68 @@ export default function useAsset(id) {
   // the asset now in the URL.
   const requestIdRef = useRef(0);
 
-  const fetchAssetData = useCallback(async () => {
+  const fetchAssetData = useCallback(() => {
     if (!id) return;
     const requestId = ++requestIdRef.current;
     const isRefresh = loadedIdRef.current === id;
-    if (isRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-      setError(null);
-    }
-    try {
-      const res = await getAsset(id);
+    return getAsset(id).then(res => {
       if (requestId !== requestIdRef.current) return;
       const record = res.data?.data ?? res.data;
       if (!record?.id) throw new Error('The asset record is missing.');
       setAsset(record);
       setError(null);
       loadedIdRef.current = id;
-    } catch (err) {
+    }).catch(err => {
       if (requestId !== requestIdRef.current) return;
       const message = err.response?.data?.message || err.message || 'Failed to load asset details';
       if (isRefresh && ![403, 404].includes(err.response?.status)) toast.error(message);
       else setError(message);
-    } finally {
+    }).finally(() => {
       if (requestId === requestIdRef.current) {
         setLoading(false);
         setRefreshing(false);
       }
-    }
+    });
   }, [id]);
 
   useEffect(() => {
     fetchAssetData();
+    return () => { requestIdRef.current += 1; };
   }, [fetchAssetData]);
+
+  const refresh = useCallback(() => {
+    if (loadedIdRef.current === id) setRefreshing(true);
+    else {
+      setLoading(true);
+      setError(null);
+    }
+    return fetchAssetData();
+  }, [fetchAssetData, id]);
 
   // A refresh started before a successful change must not undo it.
   const commit = updated => {
     requestIdRef.current += 1;
     setRefreshing(false);
+    setError(null);
     setAsset(updated);
   };
 
   const updateAssetData = async (data) => {
     try {
-      const res = await updateAssetApi(id, data);
+      const res = await updateAssetApi(id, { revision: asset.revision, ...data });
       const updated = res.data?.data || res.data;
       commit(updated);
       toast.success('Asset details updated');
       return updated;
     } catch (err) {
-      toast.error(err.response?.data?.message || err.message || 'Failed to update asset');
+      if (err.response?.data?.reason !== 'ASSET_CHANGED') toast.error(err.response?.data?.message || err.message || 'Failed to update asset');
       throw err;
     }
   };
 
   const assignToEmployee = async (employeeId, assignedDate, note) => {
     try {
-      const res = await assignAssetApi(id, { employeeId, assignedDate, note });
+      const res = await assignAssetApi(id, { employeeId, assignedDate, note, revision: asset.revision });
       const updated = res.data?.data || res.data;
       commit(updated);
       toast.success('Asset assigned successfully');
@@ -91,7 +95,7 @@ export default function useAsset(id) {
 
   const returnToStock = async (note) => {
     try {
-      const res = await returnAssetApi(id, note);
+      const res = await returnAssetApi(id, note, asset.revision);
       const updated = res.data?.data || res.data;
       commit(updated);
       toast.success((updated?.assetType ?? asset?.assetType) === 'client' ? 'Returned to client' : 'Asset returned to stock');
@@ -104,7 +108,7 @@ export default function useAsset(id) {
 
   const retireAsset = async (note) => {
     try {
-      const res = await retireAssetApi(id, note);
+      const res = await retireAssetApi(id, note, asset.revision);
       const updated = res.data?.data || res.data;
       commit(updated);
       toast.success('Asset decommissioned and retired');
@@ -117,7 +121,7 @@ export default function useAsset(id) {
 
   const deleteAsset = async () => {
     try {
-      await deleteAssetApi(id);
+      await deleteAssetApi(id, asset.revision);
       toast.success('Asset permanently deleted');
       return true;
     } catch (err) {
@@ -131,7 +135,7 @@ export default function useAsset(id) {
     loading,
     refreshing,
     error,
-    refresh: fetchAssetData,
+    refresh,
     updateAssetData,
     assignToEmployee,
     returnToStock,

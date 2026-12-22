@@ -3,6 +3,7 @@ import { Save } from 'lucide-react';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import Field, { Select } from '../ui/Field';
+import { useAuth } from '../../context/AuthContext';
 import useLocations from '../../hooks/useLocations';
 
 const KEEP = '';
@@ -17,7 +18,9 @@ export default function BulkEditModal({ isOpen, onClose, count = 0, categories =
 }
 
 function EditForm({ onClose, categories, onSave }) {
-  const { locations, loading: locationsLoading } = useLocations();
+  const { hasPermission } = useAuth();
+  const canLocations = hasPermission('locations:read');
+  const { locations, loading: locationsLoading, error, refresh } = useLocations(canLocations);
   const [location, setLocation] = useState(KEEP);
   const [categoryId, setCategoryId] = useState(KEEP);
   const [submitting, setSubmitting] = useState(false);
@@ -43,18 +46,19 @@ function EditForm({ onClose, categories, onSave }) {
   return (
     <form onSubmit={handleSubmit} className="space-y-5">
       <p className="text-sm text-secondary">Pick what to change. Fields left on “Keep current” stay as they are on each asset.</p>
-      <Field id="bulk-edit-location" label="Location">
+      {canLocations && <Field id="bulk-edit-location" label="Location" hint={location ? 'Moving offices clears the previous address.' : undefined}>
         <Select value={location} onChange={(e) => setLocation(e.target.value)} disabled={locationsLoading && locations.length === 0}>
           <option value={KEEP}>Keep current</option>
           {locations.map((loc) => <option key={loc.id} value={loc.name}>{loc.name}</option>)}
         </Select>
-      </Field>
-      <Field id="bulk-edit-category" label="Category">
+      </Field>}
+      {canLocations && error && <Button variant="secondary" onClick={refresh}>Retry loading locations</Button>}
+      {hasPermission('categories:read') && <Field id="bulk-edit-category" label="Category">
         <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
           <option value={KEEP}>Keep current</option>
           {categories.map((cat) => <option key={cat.id} value={String(cat.id)}>{cat.name}</option>)}
         </Select>
-      </Field>
+      </Field>}
       <div className="pt-3 border-t border-border flex items-center justify-end gap-3">
         <Button variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
         <Button type="submit" loading={submitting} disabled={!hasChanges}>

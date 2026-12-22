@@ -132,7 +132,7 @@ function AssetRecord({ id }) {
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 items-start">
         <div className="xl:col-span-2 min-w-0 space-y-4">
           {/* 1. Technical & Financial Specs Profile */}
-          <SpecsProfile asset={asset} onUpdateAssetData={updateAssetData} readOnly={isReadOnly} />
+          <SpecsProfile refresh={refresh} backTo={inventoryBackTo} asset={asset} onUpdateAssetData={updateAssetData} readOnly={isReadOnly} />
 
           {/* 2. Assignee Profile Card (Only shown when in-use) */}
           <AssigneeCard asset={asset} />
@@ -141,7 +141,7 @@ function AssetRecord({ id }) {
             <p role="alert" className="text-sm text-warning">Couldn’t load {linked.failed.join(' and ')}. Use Refresh to retry.</p>
           )}
           {asset?.parentId && (
-            <LinkedAccessoriesCard backTo={inventoryBackTo} parentAsset={{ id: asset.parentId, name: asset.parentAssetName }} />
+            <LinkedAccessoriesCard backTo={inventoryBackTo} parentAsset={{ id: asset.parentId, name: asset.parentAssetName, status: asset.parentStatus }} />
           )}
           {linked.children?.length > 0 && (
             <LinkedAccessoriesCard backTo={inventoryBackTo} childAssets={linked.children} />
@@ -171,6 +171,7 @@ function AssetRecord({ id }) {
             history={asset.history || []}
             tickets={canViewAssetTickets ? linked.tickets : []}
             assetId={asset.id}
+            returnedToClient={asset.status === 'returned'}
             canOpenTickets={canReadTickets}
             loading={canViewAssetTickets && !linked.tickets}
           />

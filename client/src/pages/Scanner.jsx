@@ -110,7 +110,7 @@ export default function Scanner() {
   const handleAssign = useCallback(async (employeeId, assignedDate, note) => {
     setActionBusy(true);
     try {
-      const res = await assignAssetApi(scanResult.id, { employeeId, assignedDate, note });
+      const res = await assignAssetApi(scanResult.id, { employeeId, assignedDate, note, revision: scanResult.revision });
       const updated = res.data?.data || res.data;
       if (updated?.id) showAsset(updated);
       toast.success('Asset assigned successfully');
@@ -127,7 +127,7 @@ export default function Scanner() {
   const handleReturnConfirm = useCallback(async () => {
     setActionBusy(true);
     try {
-      const res = await returnAssetApi(scanResult.id);
+      const res = await returnAssetApi(scanResult.id, undefined, scanResult.revision);
       const updated = res.data?.data || res.data;
       if (updated?.id) showAsset(updated);
       toast.success(isClientAsset ? 'Asset returned to client' : 'Asset returned to stock');

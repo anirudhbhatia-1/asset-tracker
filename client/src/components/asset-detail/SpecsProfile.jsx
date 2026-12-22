@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { parseLocationAddresses } from '../../utils/locationAddresses';
 import { Copy, Edit2, QrCode, ChevronDown } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Badge from '../ui/Badge';
@@ -10,6 +12,9 @@ import Field, { Input, Select, Textarea } from '../ui/Field';
 import { formatDate } from '../../utils/formatters';
 import useLocations from '../../hooks/useLocations';
 import { useAuth } from '../../context/AuthContext';
+import AssetEditConflict from './AssetEditConflict';
+import { getAsset } from '../../api/assetsApi';
+import { samePrintDetails } from '../../utils/labelSelection';
 import QrLabelsModal from '../inventory/QrLabelsModal';
 
 const currency = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' });
@@ -51,7 +56,9 @@ function EditDetails({ asset, save, close }) {
     assetType: asset.assetType || 'company', location: asset.location || '', address: asset.address || '',
     notes: asset.notes || '', warrantyExpiryDate: asset.warrantyExpiryDate?.slice(0, 10) || '',
   }));
+  const addresses = location => parseLocationAddresses(locations.find(loc => loc.name === location));
   const [draft, setDraft] = useState(initial);
+  const [conflict, setConflict] = useState(null);
   const [saving, setSaving] = useState(false);
   const changes = {};
   for (const [key, value] of Object.entries(draft)) {
@@ -59,14 +66,14 @@ function EditDetails({ asset, save, close }) {
   }
   const dirty = Object.keys(changes).length > 0;
   const field = key => ({ value: draft[key], onChange: e => setDraft({ ...draft, [key]: e.target.value }) });
-  async function submit(event) {
-    event.preventDefault();
+  async function submit(revision) {
     if (saving || !dirty) return;
     setSaving(true);
     try {
-      await save(changes);
+      await save({ ...changes, revision });
       close();
-    } catch {
+    } catch (err) {
+      setConflict(err.response?.data?.reason === 'ASSET_CHANGED' ? { revision } : null);
       // useAsset reports the server message. Keep the draft for another attempt.
       setSaving(false);
     }
@@ -77,7 +84,9 @@ function EditDetails({ asset, save, close }) {
         <Button variant="ghost" onClick={cancel} disabled={saving}>Cancel</Button>
         <Button type="submit" form="edit-asset-details" loading={saving} disabled={!dirty}>Save changes</Button>
       </>}>
-      <form id="edit-asset-details" onSubmit={submit}>
+      {conflict && <AssetEditConflict id={asset.id} key={conflict.revision} changes={changes} busy={saving}
+        close={() => setConflict(null)} apply={submit} />}
+      <form id="edit-asset-details" onSubmit={event => { event.preventDefault(); submit(asset.revision); }}>
         <fieldset disabled={saving} className="space-y-4 min-w-0">
           <legend className="text-sm font-semibold wrap-anywhere mb-3">{asset.name}</legend>
           {initial.assetType === 'company' && (
@@ -91,7 +100,7 @@ function EditDetails({ asset, save, close }) {
           {canList && <Field id="edit-location-select" label="Office location">
             <Select value={draft.location} disabled={loading || Boolean(error)} onChange={event => {
               const location = event.target.value;
-              setDraft({ ...draft, location, address: locations.find(l => l.name === location)?.address || '' });
+              setDraft({ ...draft, location, address: addresses(location).length === 1 ? addresses(location)[0] : '' });
             }}>
               <option value="">No location</option>
               {initial.location && !locations.some(l => l.name === initial.location) && <option>{initial.location}</option>}
@@ -99,8 +108,9 @@ function EditDetails({ asset, save, close }) {
             </Select>
           </Field>}
           {canList && error && <button type="button" onClick={refresh} className="text-xs text-accent underline">Retry loading locations</button>}
-          <Field id="edit-address-input" label="Address or room"><Input {...field('address')} /></Field>
-          <Field id="edit-warranty-input" label="Warranty expiry"><Input type="date" {...field('warrantyExpiryDate')} /></Field>
+          <Field id="edit-address-input" label="Address or room"><Input list="office-addresses" {...field('address')} /></Field>
+          <datalist id="office-addresses">{addresses(draft.location).map(address => <option key={address} value={address} />)}</datalist>
+          <Field id="edit-warranty-input" label="Warranty expiry"><Input type="date" min={asset.purchaseDate || undefined} {...field('warrantyExpiryDate')} /></Field>
           <Field id="edit-notes-input" label="Operational and audit notes"><Textarea rows={4} {...field('notes')} /></Field>
         </fieldset>
       </form>
@@ -108,7 +118,7 @@ function EditDetails({ asset, save, close }) {
   );
 }
 
-export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
+export default function SpecsProfile({ asset, onUpdateAssetData, readOnly, backTo, refresh }) {
   const [editing, setEditing] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const client = asset.assetType === 'client';
@@ -140,6 +150,12 @@ export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
         {!readOnly && asset.status !== 'retired' && <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>
           <Edit2 className="size-4" />Edit details
         </Button>}
+        {!readOnly && asset.status !== 'retired' && (
+          <Link to={`/inventory/${asset.id}/edit`} state={{ from: backTo }}
+            className="inline-flex min-h-11 sm:min-h-8 items-center px-2 text-sm font-medium text-accent hover:underline">
+            Edit all fields
+          </Link>
+        )}
       </div>
       <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-border text-sm [&_dt]:text-xs [&_dt]:mb-1 [&_dt]:text-secondary [&_dd]:font-medium">
         <div><dt>Office location</dt><dd>{[asset.location, asset.address].filter(Boolean).join(' · ') || 'Not recorded'}</dd></div>
@@ -148,7 +164,7 @@ export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
         <div><dt>Purchase cost</dt><dd>{cost == null || cost === '' || !Number.isFinite(Number(cost)) ? 'Not recorded' : currency.format(cost / 100)}</dd></div>
         <div><dt>Purchase date</dt><dd>{asset.purchaseDate ? formatDate(asset.purchaseDate) : 'Not recorded'}</dd></div>
         {client && asset.receivedOn && <div><dt>Received</dt><dd>{formatDate(asset.receivedOn)}</dd></div>}
-        {client && asset.returnDate && <div><dt>Return date</dt><dd>{formatDate(asset.returnDate)}</dd></div>}
+        {asset.returnDate && <div><dt>Last return date</dt><dd>{formatDate(asset.returnDate)}</dd></div>}
         {asset.notes && <div className="sm:col-span-2"><dt>Operational and audit notes</dt><dd className="whitespace-pre-wrap">{asset.notes}</dd></div>}
       </dl>
       {fields.length > 0 && <details className="border-t border-border pt-3 group">
@@ -160,7 +176,16 @@ export default function SpecsProfile({ asset, onUpdateAssetData, readOnly }) {
         </dl>
       </details>}
       {editing && !readOnly && asset.status !== 'retired' && <EditDetails asset={asset} save={onUpdateAssetData} close={() => setEditing(false)} />}
-      <QrLabelsModal isOpen={qrOpen} onClose={() => setQrOpen(false)} assets={[asset]} />
+      <QrLabelsModal isOpen={qrOpen} onClose={() => setQrOpen(false)} assets={[asset]}
+        validateLabels={async ([preview], signal) => {
+          const fresh = (await getAsset(asset.id)).data.data;
+          if (signal.aborted) return false;
+          if (samePrintDetails(fresh, preview) && fresh.serialNumber === preview.serialNumber) return true;
+          setQrOpen(false);
+          refresh();
+          toast.error('The label changed. Review the updated asset before printing.');
+          return false;
+        }} />
     </section>
   );
 }

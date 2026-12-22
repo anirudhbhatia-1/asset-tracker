@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
+import AssetEditConflict from '../asset-detail/AssetEditConflict';
 import SerialCapture from './SerialCapture';
 import EmployeePicker, { Identity } from '../hr/EmployeePicker';
 import useCategories from '../../hooks/useCategories';
@@ -34,7 +35,7 @@ const iconLabel = (Icon, text, iconClass = 'text-accent') => (
 
 const LABEL_CLASS = 'block text-sm font-medium text-primary';
 
-export default function AddAssetForm({ initialData, isEdit = false, onSaveSuccess, dirtyRef, setWorking, backTo }) {
+export default function AddAssetForm({ initialData, isEdit = false, onSaveSuccess, dirtyRef, setWorking, backTo, backState }) {
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const canAssign = !isEdit && hasPermission('assets:assign') && hasPermission('employees:read');
@@ -78,8 +79,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
   const [color, setColor] = useState(initialData?.color || '');
   const [clientName, setClientName] = useState(initialData?.clientName || '');
   const [receivedOn, setReceivedOn] = useState(toDateInputValue(initialData?.receivedOn));
-  // No input edits this yet; the stored value is round-tripped on save.
-  const [returnDate] = useState(toDateInputValue(initialData?.returnDate));
+  const [conflict, setConflict] = useState(null);
 
   // Optional Immediate Allocation (Only for new registrations)
   const [assignImmediately, setAssignImmediately] = useState(false);
@@ -130,7 +130,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
     if (dirtyRef) dirtyRef.current = isDirty;
   }, [dirtyRef, isDirty]);
 
-  const handleCancel = () => navigate(backTo);
+  const handleCancel = () => navigate(backTo, { state: backState, replace: isEdit });
 
   const handleAutoGenSerial = async () => {
     setGeneratingSerial(true);
@@ -149,8 +149,8 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
   const validateForm = () => {
     const newErrors = {};
     if (!name.trim()) newErrors.name = 'Asset name is required.';
-    if (!categoryId) newErrors.categoryId = 'Please select a category.';
-    if (!location) newErrors.location = 'Please select an office location.';
+    if (!categoryId && (!isEdit || initialData.categoryId)) newErrors.categoryId = 'Please select a category.';
+    if (!location && (!isEdit || initialData.location)) newErrors.location = 'Please select an office location.';
     if (!serialNumber.trim()) newErrors.serialNumber = 'Serial number is required.';
     const serial = serialNumber.trim().toUpperCase();
     const isTag = value => /^(TV|CLI)-[A-Z]{2,4}-\d{4,}$/i.test(value);
@@ -167,6 +167,9 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
       else if (code.length > 100) newErrors[key] = 'Use 100 characters or fewer.';
       seen.add(code);
     });
+    if (purchaseDate && warrantyExpiryDate && warrantyExpiryDate < purchaseDate) {
+      newErrors.warrantyExpiryDate = 'Warranty expiry cannot be before purchase.';
+    }
     if (canAssign && assignImmediately && !selectedEmployee) {
       newErrors.selectedEmployeeId = 'Please select an employee for immediate assignment.';
     }
@@ -181,6 +184,8 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
     ['categoryId', 'categoryId', 'Category'],
     ['location', 'location', 'Office location'],
     ['serialNumber', 'serialNumber', 'Serial number'],
+    ['warrantyExpiryDate', 'warrantyExpiryDate', 'Warranty expiry'],
+    ['receivedOn', 'receivedOn', 'Received on'],
     ['selectedEmployeeId', 'employeeSearch', 'Employee'],
     ...subAssets.map((_, i) => [`accessory-${i}`, `accessory-${i}`, `Accessory ${i + 1} serial number`]),
   ];
@@ -189,21 +194,49 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
     const match = FIELD_IDS.find(([key]) => fieldErrors[key]);
     const el = match && document.getElementById(match[1]);
     if (!el) return;
+    const section = el.closest('details');
+    if (section) section.open = true;
     el.focus({ preventScroll: true });
     el.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   };
 
+  const showError = err => {
+    const message = err.response?.data?.message || err.message || 'Failed to save asset';
+    const response = err.response?.data;
+    const key = response?.details?.field || (err.response?.status === 409 && /serial/i.test(message) ? 'serialNumber' : null);
+    if (key && FIELD_IDS.some(([field]) => field === key)) {
+      setErrors({ [key]: message });
+      requestAnimationFrame(() => focusFirstInvalid({ [key]: message }));
+    } else toast.error(message);
+  };
+
+  const saveChanges = async (changes, revision) => {
+    setSubmitting(true);
+    setWorking(true);
+    try {
+      await onSaveSuccess({ ...changes, revision });
+    } catch (err) {
+      if (err.response?.data?.reason === 'ASSET_CHANGED') {
+        setConflict({ changes, revision });
+      } else {
+        setConflict(null);
+        showError(err);
+      }
+    } finally {
+      setSubmitting(false);
+      setWorking(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (submitting || generatingSerial) return;
+    if (submitting || generatingSerial || conflict) return;
     const validationErrors = validateForm();
     if (Object.keys(validationErrors).length > 0) {
       focusFirstInvalid(validationErrors);
       return;
     }
 
-    setSubmitting(true);
-    setWorking(true);
     try {
       // Parse cost to cents safely (0 is a valid cost)
       let costCents = null;
@@ -220,7 +253,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
 
       const assetPayload = {
         name: name.trim(),
-        categoryId: Number(categoryId),
+        categoryId: categoryId ? Number(categoryId) : null,
         assetType,
         model: model.trim() || null,
         location: text(location),
@@ -230,7 +263,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
         costCents: costCents ?? blank,
         serialNumber: serialNumber.trim(),
         notes: notes.trim() || null,
-        subAssets: subAssets.map(sub => ({ ...sub, serialNumber: sub.serialNumber.trim(), model: sub.model.trim() })),
+        subAssets: isEdit ? undefined : subAssets.map(sub => ({ ...sub, assetType: sub.assetType || assetType, serialNumber: sub.serialNumber.trim(), model: sub.model.trim() })),
 
         brand: text(brand),
         vendor: isClient ? undefined : text(vendor),
@@ -248,12 +281,28 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
         color: isHeadphone ? text(color) : undefined,
         clientName: isClient ? text(clientName) : undefined,
         receivedOn: isClient ? date(receivedOn) : undefined,
-        returnDate: date(returnDate),
+
       };
 
       if (isEdit && initialData?.id) {
-        if (onSaveSuccess) await onSaveSuccess(assetPayload);
+        // Omit untouched and hidden fields, including any legacy dates that
+        // cannot be represented in a date input.
+        const changes = Object.fromEntries(Object.entries(assetPayload).filter(([key, value]) => {
+          if (value === undefined) return false;
+          const original = initialData[key];
+          if (['receivedOn', 'purchaseDate', 'warrantyExpiryDate'].includes(key)) {
+            return (value || '') !== toDateInputValue(original);
+          }
+          return value !== (typeof original === 'string' ? original.trim() || null : original ?? null);
+        }));
+        if (!Object.keys(changes).length) {
+          toast('No changes to save');
+          return;
+        }
+        await saveChanges(changes, initialData.revision);
       } else {
+        setSubmitting(true);
+        setWorking(true);
         const createRes = await createAsset(assetPayload);
         const newAssetId = createRes.data?.data?.id || createRes.data.id;
 
@@ -263,6 +312,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
         if (canAssign && assignImmediately && selectedEmployee) {
           try {
             await assignAssetApi(newAssetId, {
+              revision: createRes.data?.data?.revision,
               employeeId: Number(selectedEmployeeId),
               assignedDate: assignedDate || todayLocalISO(),
               note: assignNote.trim() || 'Assigned immediately upon asset registration.',
@@ -284,11 +334,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
         navigate(`/inventory/${newAssetId}`, { state: { from: backTo } });
       }
     } catch (err) {
-      const message = err.response?.data?.message || err.message || 'Failed to save asset';
-      if (err.response?.status === 409 && !subAssets.length) {
-        setErrors({ serialNumber: message });
-        requestAnimationFrame(() => focusFirstInvalid({ serialNumber: message }));
-      } else toast.error(message);
+      showError(err);
     } finally {
       setSubmitting(false);
       setWorking(false);
@@ -299,13 +345,13 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
   const safeEmployees = Array.isArray(employees) ? employees : [];
 
   const selectedCategory = safeCategories.find(c => c.id === Number(categoryId));
-  const catName = selectedCategory?.name?.toLowerCase() || '';
+  const catName = (selectedCategory?.name || (isEdit && initialData.categoryName) || '').toLowerCase();
   const isLaptop = /laptop|desktop|workstation/.test(catName) && !catName.includes('stand');
   const isHeadphone = /headphone|headset|audio/.test(catName);
   const isKbMouse = catName.includes('keyboard') || catName.includes('mouse');
   const isClient = assetType === 'client';
 
-  if (!canReadCategories || !canReadLocations) {
+  if (!isEdit && (!canReadCategories || !canReadLocations)) {
     return <p role="alert" className="rounded-2xl border border-border bg-surface p-5 text-sm text-primary">
       To register a device, ask an administrator for access to {[!canReadCategories && 'categories', !canReadLocations && 'office locations'].filter(Boolean).join(' and ')}.
     </p>;
@@ -314,6 +360,8 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
   const selectedEmployee = safeEmployees.find(person => String(person.id) === String(selectedEmployeeId));
   const issues = FIELD_IDS.filter(([key]) => errors[key]);
   const errorCount = issues.length;
+  const categoryRequired = !isEdit || Boolean(initialData?.categoryId);
+  const locationRequired = !isEdit || Boolean(initialData?.location);
   const completed = [name.trim(), categoryId, location, serialNumber.trim()].filter(Boolean).length;
   return (
     <>
@@ -326,8 +374,8 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-semibold text-primary flex items-center gap-2"><Tag className="size-4 text-accent" />Asset details</h2>
             <div className="flex items-center gap-2 text-xs text-secondary">
-              <span>{completed}/4 required</span>
-              <span className="hidden sm:flex gap-1" aria-hidden="true">
+              <span>{isEdit ? isDirty ? 'Unsaved changes' : 'Saved' : `${completed}/4 required`}</span>
+              <span className={isEdit ? 'hidden' : 'hidden sm:flex gap-1'} aria-hidden="true">
                 {[1, 2, 3, 4].map(n => <span key={n} className={`h-1.5 w-6 rounded-full transition-colors ${n <= completed ? 'bg-accent' : 'bg-border'}`} />)}
               </span>
             </div>
@@ -353,16 +401,17 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
             </Field>
 
             {/* Category Dropdown */}
-            <Field id="categoryId" label={requiredLabel('Category')} error={errors.categoryId}>
+            <Field hint={!canReadCategories ? 'Category access is required to change this.' : undefined} id="categoryId" label={categoryRequired ? requiredLabel('Category') : 'Category'} error={errors.categoryId}>
               <Select
-                aria-required="true" value={categoryId}
+                aria-required={categoryRequired} value={categoryId}
                 onChange={(e) => {
                   setCategoryId(e.target.value);
                   if (errors.categoryId) setErrors((prev) => ({ ...prev, categoryId: null }));
                 }}
-                disabled={categoriesLoading}
+                disabled={!canReadCategories || categoriesLoading}
               >
                 <option value="">{categoriesLoading ? 'Loading categories…' : 'Choose category'}</option>
+                {categoryId && !selectedCategory && <option value={categoryId}>{initialData?.categoryName || 'Current category'}</option>}
                 {safeCategories.map((cat) => (
                   <option key={cat.id} value={cat.id}>
                     {cat.badgeChar ? `[${cat.badgeChar}] ` : ''}
@@ -372,10 +421,10 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
               </Select>
             </Field>
 
-            {(categoryError || locationError || (!categoriesLoading && !safeCategories.length) || (!locationsLoading && !locations.length)) && (
+            {(categoryError || locationError || (canReadCategories && !categoriesLoading && !safeCategories.length) || (canReadLocations && !locationsLoading && !locations.length)) && (
               <div role="alert" className="sm:col-span-2 text-sm text-warning space-y-2">
-                {(categoryError || !safeCategories.length) && !categoriesLoading && <p>{categoryError || 'No categories available.'} <button type="button" className="underline" onClick={retryCategories}>Reload categories</button></p>}
-                {(locationError || !locations.length) && !locationsLoading && <p>{locationError || 'No office locations available.'} <button type="button" className="underline" onClick={retryLocations}>Reload locations</button></p>}
+                {canReadCategories && (categoryError || !safeCategories.length) && !categoriesLoading && <p>{categoryError || 'No categories available.'} <button type="button" className="underline" onClick={retryCategories}>Reload categories</button></p>}
+                {canReadLocations && (locationError || !locations.length) && !locationsLoading && <p>{locationError || 'No office locations available.'} <button type="button" className="underline" onClick={retryLocations}>Reload locations</button></p>}
               </div>
             )}
             {/* Asset Ownership Type Toggle */}
@@ -414,9 +463,9 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
             </div>
 
             {/* Office location */}
-            <Field id="location" label={iconLabel(MapPin, requiredLabel('Office location'))} error={errors.location}>
+            <Field hint={!canReadLocations ? 'Location access is required to change this.' : undefined} id="location" label={iconLabel(MapPin, locationRequired ? requiredLabel('Office location') : 'Office location')} error={errors.location}>
               <Select
-                aria-required="true" disabled={locationsLoading} value={location}
+                aria-required={locationRequired} disabled={!canReadLocations || locationsLoading} value={location}
                 onChange={(e) => {
                   setLocation(e.target.value);
                   // An address belongs to its location, so the old one no longer applies.
@@ -434,13 +483,16 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
               </Select>
             </Field>
 
+              {isEdit && isClient && !lockedClientOwnership && (
+                <p className="sm:col-span-2 text-sm text-warning">Once saved, client ownership cannot be changed back.</p>
+              )}
               {isClient && (
                 <>
                   <Field id="clientName" label="Client Name">
                     <Input type="text" value={clientName} onChange={e => setClientName(e.target.value)} placeholder="e.g. Infosys, TCS" />
                   </Field>
-                  <Field id="receivedOn" label="Received On">
-                    <Input type="date" value={receivedOn} onChange={e => setReceivedOn(e.target.value)} />
+                  <Field error={errors.receivedOn} id="receivedOn" label="Received On">
+                    <Input type="date" value={receivedOn} onChange={e => { setReceivedOn(e.target.value); setErrors(prev => ({ ...prev, receivedOn: null })); }} />
                   </Field>
                 </>
               )}
@@ -498,7 +550,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
                   <QrCode className="w-4 h-4 text-accent" />
                   <span className="text-xs sm:text-sm">Scan</span>
                 </Button>
-                <Button
+                {hasPermission('assets:create') && <Button
                   type="button"
                   variant="secondary"
                   size="md"
@@ -509,8 +561,9 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
                 >
                   <Wand2 className="w-4 h-4 text-accent" />
                   <span className="text-xs sm:text-sm">Generate</span>
-                </Button>
+                </Button>}
               </div>
+              {isEdit && serialNumber.trim() !== initialData.serialNumber && <p className="mt-2 text-sm text-warning">Changing the serial makes existing QR labels obsolete. Print a new label after saving.</p>}
               {showBulkItemHint && (
                 <p className="text-xs text-secondary mt-1.5">
                   Tracking quantities?{' '}
@@ -559,17 +612,17 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
               <Input
                 type="date"
                 value={purchaseDate}
-                onChange={(e) => setPurchaseDate(e.target.value)}
+                onChange={(e) => { setPurchaseDate(e.target.value); setErrors(prev => ({ ...prev, warrantyExpiryDate: null })); }}
                 className="cursor-pointer"
               />
             </Field>
 
             {/* Warranty Expiry */}
-            <Field id="warrantyExpiryDate" label={iconLabel(Calendar, 'Warranty Expiry')}>
+            <Field error={errors.warrantyExpiryDate} id="warrantyExpiryDate" label={iconLabel(Calendar, 'Warranty Expiry')}>
               <Input
                 type="date"
                 value={warrantyExpiryDate}
-                onChange={(e) => setWarrantyExpiryDate(e.target.value)}
+                onChange={(e) => { setWarrantyExpiryDate(e.target.value); setErrors(prev => ({ ...prev, warrantyExpiryDate: null })); }}
                 className="cursor-pointer"
               />
             </Field>
@@ -748,6 +801,20 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
             </div>
             {subAssets.map((sub, i) => (
               <div key={i} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.6fr] gap-3 p-3 bg-base/60 rounded-xl border border-border/60 relative">
+                <div className="col-span-full flex flex-wrap gap-2 items-center justify-between">
+                  <strong className="text-sm">Accessory {i + 1}</strong>
+                  <label className="flex items-center gap-2 text-xs text-secondary">Ownership
+                    <select aria-label={`Accessory ${i + 1} ownership`} className="rounded-lg border border-border bg-surface p-2 text-primary"
+                      value={sub.assetType || ''} onChange={event => updateSubAsset(i, 'assetType', event.target.value)}>
+                      <option value="">Same as device ({assetType})</option>
+                      <option value="company">Company</option>
+                      <option value="client">Client</option>
+                    </select>
+                  </label>
+                </div>
+                <Input type="text" className="col-span-full" aria-label={`Accessory ${i + 1} name`} maxLength={150}
+                  value={sub.name || ''} onChange={event => updateSubAsset(i, 'name', event.target.value)}
+                  placeholder="Accessory name (optional)" />
                 <Select
                   aria-label={`Accessory ${i+1} category`} value={sub.categoryId}
                   onChange={e => updateSubAsset(i, 'categoryId', e.target.value)}
@@ -820,7 +887,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
             type="submit"
             variant="primary"
             size="lg"
-            disabled={generatingSerial || categoriesLoading || locationsLoading} loading={submitting}
+            disabled={conflict || generatingSerial || categoriesLoading || locationsLoading || (isEdit && !isDirty)} loading={submitting}
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>{isEdit ? 'Save Changes' : 'Register Asset'}</span>
@@ -828,6 +895,8 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
         </div>
       </div>
     </form>
+    {conflict && <AssetEditConflict key={conflict.revision} id={initialData.id} changes={conflict.changes}
+      close={() => setConflict(null)} busy={submitting} apply={revision => saveChanges(conflict.changes, revision)} />}
     {scanTarget !== null && <SerialCapture
       title={scanTarget === 'asset' ? 'Scan serial number' : `Scan accessory ${scanTarget + 1}`}
       onAccept={acceptSerial} onClose={() => setScanTarget(null)} />}

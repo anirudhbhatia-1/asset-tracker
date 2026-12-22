@@ -17,9 +17,9 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
  * cached asset lists (see utils/queryCache).
  */
 export default function useBulkAssetActions() {
-  const assign = useCallback(async (assetIds, employeeId, note, employeeName) => {
+  const assign = useCallback(async (assetIds, employeeId, note, employeeName, revisions) => {
     try {
-      const res = await bulkAssignSelectedAssets(assetIds, employeeId, note);
+      const res = await bulkAssignSelectedAssets(assetIds, employeeId, note, revisions);
       const assigned = res.data?.data?.assigned ?? assetIds.length;
       toast.success(`Assigned ${plural(assigned, 'asset')}${employeeName ? ` to ${employeeName}` : ''}`);
       return res.data?.data;
@@ -29,9 +29,9 @@ export default function useBulkAssetActions() {
     }
   }, []);
 
-  const returnAssets = useCallback(async (assetIds, note) => {
+  const returnAssets = useCallback(async (assetIds, note, revisions) => {
     try {
-      const res = await bulkReturnAssets(assetIds, note);
+      const res = await bulkReturnAssets(assetIds, note, revisions);
       const data = res.data?.data || {};
       const skipped = Array.isArray(data.skipped) ? data.skipped : [];
       const text = returnSummary({ returned: data.returned ?? 0, skipped });
@@ -44,9 +44,9 @@ export default function useBulkAssetActions() {
     }
   }, []);
 
-  const update = useCallback(async (assetIds, changes) => {
+  const update = useCallback(async (assetIds, changes, revisions) => {
     try {
-      const res = await bulkUpdateAssets(assetIds, changes);
+      const res = await bulkUpdateAssets(assetIds, changes, revisions);
       const updated = res.data?.data?.updated ?? assetIds.length;
       toast.success(`Updated ${plural(updated, 'asset')}`);
       return res.data?.data;

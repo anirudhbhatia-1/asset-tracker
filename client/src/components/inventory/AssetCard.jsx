@@ -29,7 +29,7 @@ export default function AssetCard({ asset, selectable = false, selected = false,
                 </Pill>
               )}
             </h3>
-            <p className="text-xs text-secondary wrap-anywhere">{[asset.categoryName, asset.model].filter(Boolean).join(' · ')}</p>
+            <p className="text-xs text-secondary wrap-anywhere">{[asset.categoryName, asset.model, asset.assetType === 'client' && asset.clientName].filter(Boolean).join(' · ')}</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">

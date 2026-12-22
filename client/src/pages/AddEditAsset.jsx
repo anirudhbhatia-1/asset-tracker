@@ -17,13 +17,20 @@ import toast from 'react-hot-toast';
 
 export default function AddEditAsset() {
   const { id } = useParams();
+  return <AssetEditor key={id || 'new'} id={id} />;
+}
+
+function AssetEditor({ id }) {
   const isEdit = Boolean(id);
   const location = useLocation();
   const [inventoryQuery] = useState(() => {
+    const origin = location.state?.from;
+    if (typeof origin === 'string' && /^\/inventory(?:\?|$)/.test(origin)) return origin.slice('/inventory'.length);
     const from = getReferrer(location);
     return from?.pathname === '/inventory' ? from.search : '';
   });
   const backTo = isEdit ? `/inventory/${id}` : `/inventory${inventoryQuery}`;
+  const backState = isEdit ? { from: `/inventory${inventoryQuery}` } : undefined;
   const clientView = new URLSearchParams(inventoryQuery).get('ownership') === 'client';
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
@@ -50,14 +57,14 @@ export default function AddEditAsset() {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [working]);
-  const { asset, loading, error } = useAsset(isEdit ? id : null);
+  const { asset, loading, error, refresh } = useAsset(isEdit ? id : null);
 
   // Errors propagate to AddAssetForm, which shows the failure toast.
   const handleSaveEdit = async (updatedPayload) => {
     const res = await updateAssetApi(id, updatedPayload);
     dirty.current = false;
     toast.success('Asset details updated successfully');
-    navigate(`/inventory/${id}`);
+    navigate(backTo, { state: backState, replace: true });
     return res.data?.data || res.data;
   };
 
@@ -71,14 +78,22 @@ export default function AddEditAsset() {
     );
   }
 
+  if (isEdit && asset?.status === 'retired' && !error) {
+    return <div className="space-y-3 text-sm">
+      <p role="alert">This asset is retired and cannot be edited.</p>
+      <Link className="text-accent underline" to={backTo} state={backState}>View asset</Link>
+    </div>;
+  }
+
   if (isEdit && (error || !asset)) {
     return (
       <div className="max-w-4xl mx-auto py-12 text-center">
         <div className="bg-surface border border-border rounded-xl p-8">
-          <h3 className="text-lg font-bold text-primary">Asset Not Found</h3>
-          <p className="text-sm text-secondary mt-1">We couldn't load the asset to edit.</p>
+          <h3 className="text-lg font-bold text-primary">Couldn’t load asset</h3>
+          <p className="text-sm text-secondary mt-1">{error || 'The asset is unavailable.'}</p>
+          <Button className="mr-3" variant="secondary" onClick={refresh}>Retry</Button>
           <Link
-            to="/inventory"
+            to={`/inventory${inventoryQuery}`}
             className="inline-block mt-4 px-4 py-2 rounded-lg bg-accent text-on-accent text-sm font-semibold"
           >
             Back to Inventory
@@ -100,7 +115,7 @@ export default function AddEditAsset() {
         leading={
           <Link
             aria-label="Go back"
-            to={backTo}
+            to={backTo} state={backState}
             className="shrink-0 p-2 rounded-xl bg-surface border border-border text-secondary hover:text-primary hover:bg-raised/60 transition-colors shadow-sm cursor-pointer"
             title="Go back"
           >
@@ -133,6 +148,7 @@ export default function AddEditAsset() {
         )}
         <Activity mode={canBulkUpload && mode === 'bulk' ? 'hidden' : 'visible'}>
           <AddAssetForm
+            backState={backState}
             dirtyRef={dirty}
             setWorking={setWorking}
             backTo={backTo}

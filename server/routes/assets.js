@@ -63,6 +63,12 @@ router.get('/', requirePermission('assets:read'), async (req, res, next) => {
     if (repeated.length > 0) {
       return res.status(400).json({ error: true, message: `Filter given more than once: ${repeated.join(', ')}`, code: 400 });
     }
+    for (const key of ['categoryId', 'category_id', 'parentId']) {
+      const value = req.query[key];
+      if (value !== undefined && !(key !== 'parentId' && value === 'all') && !isPositiveId(value)) {
+        return res.status(400).json({ error: true, message: `Invalid ${key}`, code: 400 });
+      }
+    }
     const assets = await assetService.getAssets(req.query);
     res.status(200).json({
       data: assets,
@@ -110,7 +116,7 @@ router.get('/available', (req, res, next) => {
 // Bulk actions take 1–200 distinct positive integer asset ids.
 const BULK_MAX = 200;
 const EXPORT_IDS_MAX = 1000;
-const isPositiveId = (value) => (Number.isSafeInteger(value) && value > 0)
+const isPositiveId = (value) => (Number.isSafeInteger(value) && value > 0 && value <= 2147483647)
   || (typeof value === 'string' && /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647);
 const assetIdsField = body('assetIds').custom((value) => {
   if (!Array.isArray(value) || value.length < 1 || value.length > BULK_MAX) {
@@ -124,6 +130,9 @@ const assetIdsField = body('assetIds').custom((value) => {
   }
   return true;
 });
+const revisionsField = body('revisions').optional().isObject().bail().custom((versions, { req }) =>
+  Array.isArray(req.body.assetIds) && req.body.assetIds.every(id =>
+    typeof versions[id] === 'string' && /^\d{1,10}$/.test(versions[id])));
 const assetIdsOf = (req) => req.body.assetIds.map(Number);
 
 // GET /api/assets/export — download assets as .xlsx: everything, or only
@@ -255,14 +264,14 @@ router.post('/import-csv', requirePermission('assets:import'), csvUpload.single(
 // one employee. All or nothing.
 router.post('/bulk/assign', [
   requirePermission('assets:assign'),
-  assetIdsField,
+  assetIdsField, revisionsField,
   body('employeeId').notEmpty().withMessage('employeeId is required').isInt({ min: 1, max: 2147483647 }),
   body('note').optional({ nullable: true }).isString().trim().isLength({ max: 500 }),
   validateRequest,
 ], async (req, res, next) => {
   try {
     const result = await assetService.bulkAssignAssets(
-      Number(req.body.employeeId), assetIdsOf(req), req.body.note || null, req.user, { companyOnly: true }
+      Number(req.body.employeeId), assetIdsOf(req), req.body.note || null, req.user, { companyOnly: true, revisions: req.body.revisions }
     );
     res.status(200).json({ data: { assigned: result.assigned }, message: `${result.assigned} asset(s) assigned` });
   } catch (err) {
@@ -274,12 +283,12 @@ router.post('/bulk/assign', [
 // rest are reported as skipped.
 router.post('/bulk/return', [
   requirePermission('assets:assign'),
-  assetIdsField,
+  assetIdsField, revisionsField,
   body('note').optional({ nullable: true }).isString().trim().isLength({ max: 500 }),
   validateRequest,
 ], async (req, res, next) => {
   try {
-    const result = await assetService.bulkReturnAssets(assetIdsOf(req), req.body.note || null, req.user);
+    const result = await assetService.bulkReturnAssets(assetIdsOf(req), req.body.note || null, req.user, req.body.revisions);
     const skippedText = result.skipped.length ? `, ${result.skipped.length} skipped` : '';
     res.status(200).json({ data: result, message: `${result.returned} asset(s) returned${skippedText}` });
   } catch (err) {
@@ -290,7 +299,7 @@ router.post('/bulk/return', [
 // POST /api/assets/bulk/update — set location and/or category on several assets.
 router.post('/bulk/update', [
   requirePermission('assets:update'),
-  assetIdsField,
+  assetIdsField, revisionsField,
   body('changes').custom((changes) => {
     if (!changes || typeof changes !== 'object' || Array.isArray(changes)) throw new Error('must be an object');
     const keys = Object.keys(changes);
@@ -309,7 +318,7 @@ router.post('/bulk/update', [
   validateRequest,
 ], async (req, res, next) => {
   try {
-    const result = await assetService.bulkUpdateAssets(assetIdsOf(req), req.body.changes, req.user);
+    const result = await assetService.bulkUpdateAssets(assetIdsOf(req), req.body.changes, req.user, req.body.revisions);
     res.status(200).json({ data: result, message: `${result.updated} asset(s) updated` });
   } catch (err) {
     next(err);
@@ -319,7 +328,7 @@ router.post('/bulk/update', [
 // GET /api/assets/:id — get single asset with history
 router.get('/:id', [
   requirePermission('assets:read'),
-  param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
+  param('id').custom(isPositiveId).withMessage('ID must be a positive integer'),
   validateRequest,
 ], async (req, res, next) => {
   try {
@@ -338,7 +347,7 @@ router.get('/:id/tickets', [
   requirePermission('assets:read'),
   // Lists other people's tickets about the device: for those who work tickets.
   requirePermission('tickets:resolve'),
-  param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
+  param('id').custom(isPositiveId).withMessage('ID must be a positive integer'),
   validateRequest,
 ], async (req, res, next) => {
   try {
@@ -352,7 +361,7 @@ router.get('/:id/tickets', [
 // GET /api/assets/:id/history — get full history for one asset
 router.get('/:id/history', [
   requirePermission('assets:read'),
-  param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
+  param('id').custom(isPositiveId).withMessage('ID must be a positive integer'),
   validateRequest,
 ], async (req, res, next) => {
   try {
@@ -367,48 +376,49 @@ router.get('/:id/history', [
   }
 });
 
+const revisionField = () => body('revision').optional().isString().bail().matches(/^\d{1,10}$/);
+const dateField = key => body(key).optional({ nullable: true }).isString().bail()
+  .matches(/^(?!0000)\d{4}-\d{2}-\d{2}$/).bail().isISO8601({ strict: true }).withMessage('Enter a valid calendar date');
+const metadataFields = () => [
+  ...['model', 'address', 'location', 'notes', 'brand', 'vendor', 'processor', 'ram', 'storage',
+    'screenSize', 'graphicsCard', 'os', 'msOffice', 'antiVirus', 'warrantyPlan', 'warrantyUpgrade',
+    'color', 'hardwareType', 'clientName'].map(key => body(key).optional({ nullable: true }).isString().bail().trim()),
+  ...['purchaseDate', 'warrantyExpiryDate', 'receivedOn', 'returnDate'].map(dateField),
+  body('costCents').optional({ nullable: true }).not().isArray().bail().isInt({ min: 0, max: 2147483647 }).toInt(),
+  body('assetType').optional().isString().bail().isIn(['company', 'client']),
+];
+
 // POST /api/assets — create new asset
 router.post('/', [
   requirePermission('assets:create'),
   body('name').isString().bail().trim().notEmpty().withMessage('Asset name is required').isLength({ max: 150 }),
   body('serialNumber').isString().bail().trim().notEmpty().withMessage('Serial number is required').isLength({ max: 100 }),
-  body('categoryId').notEmpty().withMessage('Category ID is required').isInt({ min: 1 }),
-  body('status').optional().isIn(['available', 'in-use', 'retired', 'returned']).withMessage('Invalid status'),
-  body('purchaseDate').optional({ nullable: true, checkFalsy: true }).isISO8601().withMessage('Must be valid ISO date'),
-  body('costCents').optional({ nullable: true }).isInt({ min: 0, max: 2147483647 }),
-  body('location').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('notes').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('warrantyExpiryDate').optional({ nullable: true, checkFalsy: true }).isISO8601({ strict: true }).withMessage('Must be valid ISO date'),
-  body('brand').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('vendor').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('processor').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('ram').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('storage').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('screenSize').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('graphicsCard').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('os').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('msOffice').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('antiVirus').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('warrantyPlan').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('warrantyUpgrade').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('color').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('hardwareType').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('clientName').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('receivedOn').optional({ nullable: true, checkFalsy: true }).isISO8601({ strict: true }),
-  body('returnDate').optional({ nullable: true, checkFalsy: true }).isISO8601({ strict: true }),
-  body('assetType').optional().isIn(['company', 'client']).withMessage('assetType must be company or client'),
-  body('assignedTo').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }),
-  body('parentId').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }),
+  body('categoryId').custom(isPositiveId).withMessage('Choose a category'),
+  body('status').optional().isString().bail().isIn(['available', 'in-use', 'retired', 'returned']),
+  ...metadataFields(),
+  dateField('assignedDate'),
+  body('assignedTo').optional({ nullable: true }).custom(isPositiveId),
+  body('parentId').optional({ nullable: true }).custom(isPositiveId),
   // Accessories registered with the asset (charger, bag…).
   body('subAssets').optional({ nullable: true }).isArray({ max: 20 }).withMessage('subAssets must be a list of at most 20 items'),
   body('subAssets.*').isObject().withMessage('Each accessory must be an object'),
-  body('subAssets.*.serialNumber').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 100 }),
+  body('subAssets.*.assetType').optional().isString().bail().isIn(['company', 'client']),
+  body('subAssets.*.serialNumber').isString().bail().trim().notEmpty().withMessage('Accessory serial number is required').isLength({ max: 100 }),
   body('subAssets.*.name').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 150 }),
   body('subAssets.*.model').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 150 }),
-  body('subAssets.*.categoryId').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }),
+  body('subAssets.*.categoryId').optional({ nullable: true }).custom(v => v === '' || isPositiveId(v)),
   validateRequest,
 ], async (req, res, next) => {
   try {
+    const { status, assignedTo, assignedDate } = req.body;
+    const permission = status === 'retired' ? 'assets:delete'
+      : ['in-use', 'returned'].includes(status) ? 'assets:assign' : null;
+    if (permission && !hasPermission(req.user, permission)) {
+      return res.status(403).json({ error: true, message: 'You cannot register an asset with that status.', code: 403 });
+    }
+    if (status !== 'in-use' && (assignedTo != null || assignedDate != null)) {
+      return res.status(400).json({ error: true, message: 'Assignment details require in-use status.', code: 400 });
+    }
     const asset = await assetService.createAsset(req.body, req.user);
     res.status(201).json({
       data: asset,
@@ -425,20 +435,17 @@ router.post('/', [
 // PATCH /api/assets/:id — update asset metadata
 router.patch('/:id', [
   requirePermission('assets:update'),
-  param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
+  revisionField(),
+  param('id').custom(isPositiveId).withMessage('ID must be a positive integer'),
   body('name').optional().isString().bail().trim().notEmpty().withMessage('Asset name cannot be empty').isLength({ max: 150 }),
   body('serialNumber').optional().isString().bail().trim().notEmpty().withMessage('Serial number cannot be empty').isLength({ max: 100 }),
-  body('categoryId').optional({ nullable: true }).isInt({ min: 1 }),
+  body('categoryId').optional({ nullable: true }).custom(isPositiveId).toInt(),
   // Status only changes through assign/return/retire so history stays right.
   body('status').not().exists().withMessage('Change status with the assign, return or retire actions'),
-  body('assetType').optional().isIn(['company', 'client']).withMessage('assetType must be company or client'),
-  body('purchaseDate').optional({ nullable: true, checkFalsy: true }).isISO8601({ strict: true }),
-  body('warrantyExpiryDate').optional({ nullable: true, checkFalsy: true }).isISO8601({ strict: true }),
-  body('receivedOn').optional({ nullable: true, checkFalsy: true }).isISO8601({ strict: true }),
-  body('returnDate').optional({ nullable: true, checkFalsy: true }).isISO8601({ strict: true }),
-  body('costCents').optional({ nullable: true }).isInt({ min: 0, max: 2147483647 }),
-  body('location').optional({ nullable: true, checkFalsy: true }).isString().trim(),
-  body('notes').optional({ nullable: true, checkFalsy: true }).isString().trim(),
+  ...metadataFields(),
+  body('note').optional().isString().bail().trim().isLength({ max: 500 }),
+  ...['assignedTo', 'assignedDate', 'parentId', 'subAssets', 'assetTag'].map(key =>
+    body(key).not().exists().withMessage('This field cannot be changed in a metadata edit')),
   validateRequest,
 ], async (req, res, next) => {
   try {
@@ -458,12 +465,13 @@ router.patch('/:id', [
 // DELETE /api/assets/:id — delete asset (requires confirm: true)
 router.delete('/:id', [
   requirePermission('assets:delete'),
-  param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
+  revisionField(),
+  param('id').custom(isPositiveId).withMessage('ID must be a positive integer'),
   body('confirm').equals('true').withMessage('Destructive action requires confirm: true'),
   validateRequest,
 ], async (req, res, next) => {
   try {
-    const result = await assetService.deleteAsset(Number(req.params.id), true, req.user);
+    const result = await assetService.deleteAsset(Number(req.params.id), true, req.user, req.body.revision);
     res.status(200).json({
       data: result,
       message: 'Asset permanently deleted',
@@ -476,9 +484,10 @@ router.delete('/:id', [
 // POST /api/assets/:id/assign — assign asset to employee
 router.post('/:id/assign', [
   requirePermission('assets:assign'),
-  param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
-  body('employeeId').notEmpty().withMessage('employeeId is required').isInt({ min: 1 }),
-  body('assignedDate').optional().isISO8601().withMessage('Must be valid ISO date'),
+  revisionField(),
+  param('id').custom(isPositiveId).withMessage('ID must be a positive integer'),
+  body('employeeId').custom(isPositiveId),
+  dateField('assignedDate'),
   body('note').optional().isString().trim().isLength({ max: 500 }),
   validateRequest,
 ], async (req, res, next) => {
@@ -490,7 +499,7 @@ router.post('/:id/assign', [
       req.body.note,
       req.user,
       // The asset page's Assign/Reassign action may move it from its holder.
-      { reassign: true }
+      { reassign: true, revision: req.body.revision }
     );
     res.status(200).json({
       data: assigned,
@@ -504,7 +513,8 @@ router.post('/:id/assign', [
 // POST /api/assets/:id/return — return asset to stock
 router.post('/:id/return', [
   requirePermission('assets:assign'),
-  param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
+  revisionField(),
+  param('id').custom(isPositiveId).withMessage('ID must be a positive integer'),
   body('note').optional().isString().trim().isLength({ max: 500 }),
   validateRequest,
 ], async (req, res, next) => {
@@ -512,11 +522,12 @@ router.post('/:id/return', [
     const returned = await assetService.returnAsset(
       Number(req.params.id),
       req.body.note,
-      req.user
+      req.user,
+      { revision: req.body.revision }
     );
     res.status(200).json({
       data: returned,
-      message: 'Asset returned to stock successfully',
+      message: returned.status === 'returned' ? 'Asset returned to client' : 'Asset returned to stock successfully',
     });
   } catch (err) {
     next(err);
@@ -526,7 +537,8 @@ router.post('/:id/return', [
 // POST /api/assets/:id/retire — retire asset
 router.post('/:id/retire', [
   requirePermission('assets:delete'),
-  param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
+  revisionField(),
+  param('id').custom(isPositiveId).withMessage('ID must be a positive integer'),
   body('note').optional().isString().trim().isLength({ max: 500 }),
   body('confirm').equals('true').withMessage('Destructive action requires confirm: true'),
   validateRequest,
@@ -536,7 +548,8 @@ router.post('/:id/retire', [
       Number(req.params.id),
       req.body.note,
       true,
-      req.user
+      req.user,
+      { revision: req.body.revision }
     );
     res.status(200).json({
       data: retired,

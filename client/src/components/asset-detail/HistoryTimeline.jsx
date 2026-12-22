@@ -59,7 +59,7 @@ function TicketEntry({ ticket, relation, linkable }) {
   );
 }
 
-export default function HistoryTimeline({ history = [], tickets = [], assetId = null, canOpenTickets = false, loading = false }) {
+export default function HistoryTimeline({ history = [], tickets = [], assetId = null, returnedToClient = false, canOpenTickets = false, loading = false }) {
   const getEventMeta = (type) => {
     const norm = (type || '').toLowerCase();
     switch (norm) {
@@ -109,6 +109,7 @@ export default function HistoryTimeline({ history = [], tickets = [], assetId = 
   };
 
   const entries = useMemo(() => buildAssetTimeline(history, tickets, assetId), [history, tickets, assetId]);
+  const clientReturn = returnedToClient && entries.find(entry => entry.kind === 'history' && entry.item.eventType === 'returned');
   const ticketCount = entries.length - (Array.isArray(history) ? history.length : 0);
 
   if (loading) {
@@ -176,11 +177,11 @@ export default function HistoryTimeline({ history = [], tickets = [], assetId = 
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <Pill tone={tone}>
-                        {title}
+                        {entry === clientReturn ? 'Returned to Client' : title}
                       </Pill>
                       {event.employeeName && (
                         <span className="text-xs text-secondary font-medium">
-                          → {event.employeeName}
+                          {event.eventType === 'returned' ? 'From' : '→'} {event.employeeName}
                         </span>
                       )}
                     </div>

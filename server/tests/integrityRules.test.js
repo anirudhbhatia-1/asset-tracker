@@ -175,3 +175,101 @@ describe('bad ids', () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe('inventory registration and lifecycle', () => {
+  it('checks lifecycle permissions even during registration', async () => {
+    const { auth } = await loginAs(['assets:create']);
+    const data = { name: 'Permission check', serialNumber: `CHECK-${unique()}`, categoryId: 1 };
+    for (const extra of [{ status: 'retired' }, { status: 'returned', assetType: 'client' },
+      { status: 'in-use', assignedTo: director.id }]) {
+      await request(app).post('/api/assets').set(auth).send({ ...data, ...extra }).expect(403);
+    }
+    const res = await request(app).post('/api/assets').set(auth).send(data).expect(201);
+    created.assets.push(res.body.data.id);
+    expect(res.body.data.status).toBe('available');
+  });
+
+  it('validates registration as a whole and identifies the conflicting accessory', async () => {
+    const { auth } = await loginAs(['assets:create', 'assets:update']);
+    const existing = await newAsset();
+    const data = { name: 'Registration', serialNumber: `CHECK-${unique()}`, categoryId: 1 };
+    const post = extra => request(app).post('/api/assets').set(auth).send({ ...data, ...extra });
+    for (const extra of [{ purchaseDate: '2026-02-29' }, { categoryId: [1] }, { model: {} },
+      { purchaseDate: '2025-12-01', warrantyExpiryDate: '2025-11-30' }, { subAssets: [{ serialNumber: ' ' }] },
+      { subAssets: [{ serialNumber: data.serialNumber.toLowerCase() }] }]) {
+      await post(extra).expect(400);
+    }
+    const duplicate = await post({ subAssets: [{ serialNumber: existing.serialNumber.toLowerCase() }] }).expect(409);
+    expect(duplicate.body.details.field).toBe('accessory-0');
+    expect(await assetService.serialExists(data.serialNumber)).toBe(false);
+    const patch = extra => request(app).patch(`/api/assets/${existing.id}`).set(auth).send(extra);
+    await patch({ assignedTo: director.id }).expect(400);
+    await patch({ processor: [] }).expect(400);
+    await patch({ purchaseDate: '2025-01-01' }).expect(200);
+    await patch({ warrantyExpiryDate: '2024-12-31' }).expect(400);
+  });
+
+  it('keeps kits one level deep and invalidates handovers after a new accessory is linked', async () => {
+    const parent = await newAsset();
+    const child = await newAsset({ parentId: parent.id });
+    const holder = await newEmployee();
+    await expect(newAsset({ parentId: 2147483647 })).rejects.toMatchObject({ statusCode: 404 });
+    await expect(newAsset({ parentId: child.id })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(newAsset({ parentId: parent.id, subAssets: [{ serialNumber: unique() }] }))
+      .rejects.toMatchObject({ statusCode: 400 });
+    await expect(assetService.assignAsset(parent.id, holder.id, null, null, director, { revision: parent.revision }))
+      .rejects.toMatchObject({ statusCode: 409, reason: 'ASSET_CHANGED' });
+    expect((await assetService.getAssetById(child.id)).status).toBe('available');
+    await assetService.assignAsset(parent.id, holder.id);
+    await expect(newAsset({ parentId: parent.id })).rejects.toMatchObject({ statusCode: 409 });
+    await expect(newAsset({ parentId: parent.id, status: 'in-use', assignedTo: director.id }))
+      .rejects.toMatchObject({ statusCode: 409 });
+    await expect(newAsset({ parentId: parent.id, status: 'in-use', assignedTo: holder.id }))
+      .resolves.toMatchObject({ assignedTo: holder.id });
+  });
+
+  it('keeps the selected holder and metadata safe across competing writes', async () => {
+    const { auth } = await loginAs(['assets:create', 'assets:update', 'assets:assign', 'assets:delete']);
+    const asset = await newAsset({ location: 'Office A', address: 'Floor 4', costCents: 0 });
+    const url = `/api/assets/${asset.id}`;
+    const patch = notes => request(app).patch(url).set(auth).send({ revision: asset.revision, notes });
+    const attempts = await Promise.all([patch('First'), patch('Second')]);
+    expect(attempts.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(attempts.find(r => r.status === 409).body.reason).toBe('ASSET_CHANGED');
+    const updated = attempts.find(r => r.status === 200).body.data;
+    expect(updated.history[0].note).toContain('notes');
+    expect(updated.costCents).toBe(0);
+    const stale = { revision: asset.revision, confirm: true };
+    await request(app).delete(url).set(auth).send(stale).expect(409);
+    await request(app).post(url + '/retire').set(auth).send(stale).expect(409);
+    const holder = await newEmployee();
+    await request(app).post(url + '/assign').set(auth).send({ employeeId: holder.id, ...stale }).expect(409);
+    const assigned = (await request(app).post(url + '/assign').set(auth)
+      .send({ employeeId: holder.id, revision: updated.revision }).expect(200)).body.data;
+    await request(app).post(url + '/return').set(auth).send(stale).expect(409);
+    const other = await newAsset();
+    const selection = { assetIds: [other.id, asset.id], revisions: { [asset.id]: updated.revision, [other.id]: other.revision } };
+    await request(app).post('/api/assets/bulk/return').set(auth).send(selection).expect(409);
+    await request(app).post('/api/assets/bulk/update').set(auth).send({ ...selection, changes: { location: 'Office B' } }).expect(409);
+    expect((await assetService.getAssetById(other.id)).location).toBeNull();
+    expect((await assetService.getAssets({ q: holder.email })).map(row => row.id)).toEqual([asset.id]);
+    selection.revisions[asset.id] = assigned.revision;
+    await request(app).post('/api/assets/bulk/update').set(auth).send({ ...selection, changes: { location: 'Office B' } }).expect(200);
+    expect(await assetService.getAssetById(asset.id)).toMatchObject({ assignedTo: holder.id, address: null });
+  });
+
+  it('assigns linked accessories and returns each according to ownership', async () => {
+    const holder = await newEmployee();
+    const device = await newAsset({ assetType: 'client', clientName: 'Review Ltd', status: 'in-use', assignedTo: holder.id,
+      subAssets: [{ serialNumber: `CLIENT-${unique()}` }, { serialNumber: `OWN-${unique()}`, assetType: 'company' }] });
+    const children = await assetService.getAssets({ parentId: device.id });
+    created.assets.push(...children.map(c => c.id));
+    expect(children).toHaveLength(2);
+    expect(children.every(c => c.assignedTo === holder.id && c.costCents === null)).toBe(true);
+    const returned = await assetService.returnAsset(device.id);
+    expect(returned.returnDate).toMatch(/^\d{4}-\d\d-\d\d$/);
+    const released = await assetService.getAssets({ parentId: device.id });
+    expect(Object.fromEntries(released.map(c => [c.assetType, c.status]))).toEqual({ client: 'returned', company: 'available' });
+    expect(released.every(c => c.returnDate === returned.returnDate)).toBe(true);
+  });
+});

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import useAssets from '../hooks/useAssets';
+import useAssets, { fetchAssetsList } from '../hooks/useAssets';
+import { samePrintDetails } from '../utils/labelSelection';
 import useCategories from '../hooks/useCategories';
 import { useAuth } from '../context/AuthContext';
 import { exportAssetsExcel, getImportErrorMessage, importAssetsExcel } from '../api/assetsApi';
@@ -83,7 +84,7 @@ export default function Inventory() {
   const canImportAssets = hasPermission('assets:import');
   const canExportAssets = hasPermission('assets:export');
   const canAssignAssets = hasPermission('assets:assign');
-  const canUpdateAssets = hasPermission('assets:update');
+  const canUpdateAssets = hasPermission('assets:update') && (canCategories || hasPermission('locations:read'));
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState(null);
   // The checked (dry-run) file waiting for the user to confirm the import.
@@ -197,6 +198,24 @@ export default function Inventory() {
   const labelAssets = useMemo(() => selectedAssets.map((a) => (a.status === 'in-use' && a.assigneeName
     ? { ...a, employeeId: a.assignedTo, employeeName: a.assigneeName, employeeEmail: a.assigneeEmail } : a)), [selectedAssets]);
   const selectedIdList = useMemo(() => selectedAssets.map((a) => a.id), [selectedAssets]);
+  const revisions = selectedAssets.every(asset => asset.revision)
+    ? Object.fromEntries(selectedAssets.map(asset => [asset.id, asset.revision])) : undefined;
+  const validateLabels = async (items, signal) => {
+    const current = new Map((await fetchAssetsList(filters)).map(asset => [asset.id, asset]));
+    if (signal.aborted) return false;
+    const unchanged = items.every(item => {
+      const fresh = current.get(item.id);
+      return samePrintDetails(fresh, item) && fresh.serialNumber === item.serialNumber
+        && fresh.assignedTo === item.assignedTo && fresh.assigneeName === item.assigneeName
+        && fresh.assigneeEmail === item.assigneeEmail;
+    });
+    if (!unchanged) {
+      setBulkDialog(null);
+      refresh();
+      toast.error('Label details changed. Review the updated selection before printing.');
+    }
+    return unchanged;
+  };
   const applySelection = useCallback(next => {
     if (next.size > BULK_SELECTION_LIMIT) {
       toast.error(`Select up to ${BULK_SELECTION_LIMIT} assets at once. Choose fewer or clear your selection.`, { id: 'selection-limit' });
@@ -217,20 +236,20 @@ export default function Inventory() {
   const settleFocusAfterBulk = () => focusSelectionAnchor(resultsRegionRef.current);
 
   const handleBulkAssign = async (employeeId, note, employeeName) => {
-    await bulk.assign(selectedIdList, employeeId, note, employeeName);
+    await bulk.assign(selectedIdList, employeeId, note, employeeName, revisions);
     // Closed before clearing, so the dialog fades out with its own text.
     closeBulkDialog();
     clearSelection();
     settleFocusAfterBulk();
   };
   const handleBulkReturn = async (note) => {
-    await bulk.returnAssets(selectedIdList, note);
+    await bulk.returnAssets(selectedIdList, note, revisions);
     closeBulkDialog();
     clearSelection();
     settleFocusAfterBulk();
   };
   const handleBulkEdit = async (changes) => {
-    await bulk.update(selectedIdList, changes);
+    await bulk.update(selectedIdList, changes, revisions);
     closeBulkDialog();
     clearSelection();
     settleFocusAfterBulk();
@@ -423,8 +442,8 @@ export default function Inventory() {
             value={ownership} onChange={handleSelectOwnership} size="sm" />
           <div className="flex flex-1 min-w-0 items-center gap-2">
             <div className="min-w-0 flex-1">
-              <SearchBar key={searchReset} label="Search assets by name, model, asset ID or serial number"
-                placeholder="Find assets…" initialValue={searchQuery} onSearch={handleSearchChange} />
+              <SearchBar key={searchReset} label="Search assets by name, model, asset ID, serial number, category, brand, client or employee"
+                placeholder="Asset, serial, employee or client…" initialValue={searchQuery} onSearch={handleSearchChange} />
             </div>
             <Button variant="secondary" onClick={() => setFiltersOpen(open => !open)}
               aria-expanded={filtersOpen} aria-controls="inventory-filters" className="h-11! max-sm:px-2!">
@@ -560,7 +579,7 @@ export default function Inventory() {
       <QrLabelsModal
         isOpen={bulkDialog === 'qr'}
         onClose={closeBulkDialog}
-        assets={labelAssets}
+        assets={labelAssets} validateLabels={validateLabels}
       />
     </>
   );

@@ -22,6 +22,7 @@ export default function LifecycleActions({ asset, backTo = '/inventory', canAssi
 
   if (!asset) return null;
 
+  const managed = asset.parentId && !['retired', 'returned'].includes(asset.parentStatus);
   const isRetired = asset.status === 'retired';
   const isClientAsset = asset.assetType === 'client';
   // Already handed back to the client; the server refuses to assign it again.
@@ -92,7 +93,7 @@ export default function LifecycleActions({ asset, backTo = '/inventory', canAssi
         </div>
       )}
 
-      {asset.parentId && (
+      {managed && !isRetired && !isReturnedToClient && (
         <div className="bg-accent/10 border border-accent/20 rounded-xl p-3.5 flex items-center gap-3 text-xs text-accent">
           <ShieldAlert className="w-4.5 h-4.5 shrink-0" />
           <span>
@@ -106,6 +107,9 @@ export default function LifecycleActions({ asset, backTo = '/inventory', canAssi
           Return this asset to the client when the assignment ends.
         </p>
       )}
+      {canDelete && !isClientAsset && asset.status === 'in-use' && (
+        <p className="text-xs text-secondary">Return the asset before permanently deleting it.</p>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         {/* Assign / Reassign Button — a client-owned asset in use can only
             be returned to the client, never passed straight to someone else. */}
@@ -113,8 +117,8 @@ export default function LifecycleActions({ asset, backTo = '/inventory', canAssi
           <Button
             variant="primary"
             onClick={() => setIsAssignModalOpen(true)}
-            disabled={Boolean(asset.parentId)}
-            title={asset.parentId ? 'Managed via parent asset' : undefined}
+            disabled={Boolean(managed)}
+            title={managed ? 'Managed via parent asset' : undefined}
             className="flex-1 sm:flex-initial"
           >
             <UserPlus className="w-4 h-4" />
@@ -132,8 +136,8 @@ export default function LifecycleActions({ asset, backTo = '/inventory', canAssi
           <Button
             variant="secondary"
             onClick={openReturnModal}
-            disabled={Boolean(asset.parentId)}
-            title={asset.parentId ? 'Managed via parent asset' : undefined}
+            disabled={Boolean(managed)}
+            title={managed ? 'Managed via parent asset' : undefined}
             className="flex-1 sm:flex-initial"
           >
             <CornerDownLeft className="w-4 h-4" />
@@ -155,7 +159,7 @@ export default function LifecycleActions({ asset, backTo = '/inventory', canAssi
 
         {/* Delete Asset Button (Always available to Admin). Quieter outline
             style, pushed to the far end, so it isn't mistaken for Retire. */}
-        {canDelete && !isClientAsset && (
+        {canDelete && !isClientAsset && asset.status !== 'in-use' && (
           <div className="w-full sm:w-auto sm:ml-auto pt-3 sm:pt-0 sm:pl-3 border-t sm:border-t-0 sm:border-l border-border/60">
             <Button
               variant="danger-outline"
@@ -183,7 +187,7 @@ export default function LifecycleActions({ asset, backTo = '/inventory', canAssi
 
       {/* 2. Return to Stock Confirmation Modal */}
       {canAssign && <Modal
-        isOpen={isReturnModalOpen}
+        fitViewport isOpen={isReturnModalOpen}
         onClose={() => !submittingAction && closeReturnModal()}
         title={isClientAsset ? 'Confirm Return to Client' : 'Confirm Return to Stock'}
         footer={(
@@ -217,7 +221,7 @@ export default function LifecycleActions({ asset, backTo = '/inventory', canAssi
 
       {/* 3. Retire Asset Confirmation Modal */}
       {canDelete && <Modal
-        isOpen={isRetireModalOpen}
+        fitViewport isOpen={isRetireModalOpen}
         onClose={() => !submittingAction && closeRetireModal()}
         title="Confirm Decommission & Retirement"
         footer={(
@@ -244,7 +248,8 @@ export default function LifecycleActions({ asset, backTo = '/inventory', canAssi
           </div>
 
           <p className="text-sm text-secondary wrap-anywhere">
-            Retiring asset: <span className="font-semibold text-primary">{asset.name}</span> ({asset.serialNumber}).
+            Retiring <span className="font-semibold text-primary">{asset.name}</span> ({asset.serialNumber}).
+            {asset.assignedTo && ` This ends the assignment to ${asset.assigneeName || 'the current holder'} and releases accessories held with it.`}
           </p>
 
           <Field id="retire-note" label="Reason for Retirement / Disposal Note" required>
@@ -261,7 +266,7 @@ export default function LifecycleActions({ asset, backTo = '/inventory', canAssi
 
       {/* 4. Delete Asset Confirmation Modal */}
       {canDelete && <Modal
-        isOpen={isDeleteModalOpen}
+        fitViewport isOpen={isDeleteModalOpen}
         onClose={() => !submittingAction && closeDeleteModal()}
         title="Confirm Permanent Deletion"
         footer={(
