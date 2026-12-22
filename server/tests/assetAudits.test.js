@@ -199,6 +199,10 @@ describe('asset audits', () => {
     await assetService.assignAsset(phone.id, person.id, null, null);
     await assetService.returnAsset(laptop.id, 'test', null);
 
+    // A stale editor must acknowledge a return before changing the finding.
+    await request(app).patch(`/api/asset-audits/${audit.id}/items/${laptopItem.id}`).set(it)
+      .send({ result: 'missing', remarks: 'Not here', stillHeld: true }).expect(409);
+
     // Completing now is refused: the phone has to be checked too.
     expect((await request(app).post(`/api/asset-audits/${audit.id}/complete`).set(it).send({})).status).toBe(409);
     const { body: { data: synced } } = await request(app).get(`/api/asset-audits/${audit.id}`).set(it).expect(200);
@@ -290,4 +294,44 @@ it('confirms only selected audit labels and rejects stale batches atomically', a
   await pool.query('UPDATE assets SET serial_number = $1 WHERE id = $2', [`FIX-${unique()}`, labels[0].assetId]);
   expect((await list()).every(row => !row.printedAt)).toBe(true);
   await request(app).post(url).set(auth).send({ labels: [labels[0]] }).expect(409);
+});
+
+it('guards concurrent findings and closure, keeps historical counts and blocks labels after a missing finding', async () => {
+  const person = await newPerson();
+  const laptop = await newAsset('Revision laptop');
+  await assetService.assignAsset(laptop.id, person.id, null, null);
+  const auth = await login('itadmin@company.com');
+  const root = '/api/asset-audits';
+  const start = async () => (await request(app).post(root).set(auth).send({ employeeId: person.id }).expect(201)).body.data;
+  const audit = await start();
+  const url = root + '/' + audit.id;
+  const [item] = audit.items;
+  const save = data => request(app).patch(url + '/items/' + item.id).set(auth).send({ revision: item.revision, ...data });
+  const results = await Promise.all([save({ result: 'verified' }), save({ result: 'damaged', remarks: 'Dent' })]);
+  expect(results.map(res => res.status).sort()).toEqual([200, 409]);
+  const saved = results.find(res => res.status === 200).body.data;
+  expect(saved.timeline).toHaveLength(2);
+  expect(saved.items[0].revision).toBeGreaterThan(item.revision);
+  for (const action of ['complete', 'cancel']) {
+    await request(app).post(url + '/' + action).set(auth).send({ revision: audit.revision }).expect(409);
+  }
+  await request(app).post(url + '/complete').set(auth).send({ revision: saved.revision }).expect(200);
+  const label = (await request(app).get(root + '/labels').set(auth)).body.data.find(row => row.id === item.id);
+  expect(label).toBeDefined();
+  await giveStock(person.id, 2);
+  const newer = await start();
+  const device = newer.items.find(row => row.assetId === laptop.id);
+  await request(app).patch(root + '/' + newer.id + '/items/' + device.id).set(auth)
+    .send({ result: 'missing', remarks: 'Not at desk', revision: device.revision }).expect(200);
+  expect((await request(app).get(url).set(auth)).body.data.items[0].missingInLatestAudit).toBe(true);
+  await request(app).post(root + '/labels').set(auth).send({ labels: [label] }).expect(409);
+  const stock = newer.items.find(row => row.kind === 'stock');
+  await pool.query('UPDATE stock_holdings SET quantity = 3 WHERE employee_id = $1', [person.id]);
+  await request(app).patch(root + '/' + newer.id + '/items/' + stock.id).set(auth)
+    .send({ result: 'missing', remarks: 'One short', expectedQuantity: 2, foundQuantity: 1, revision: stock.revision }).expect(409);
+  const report = await request(app).get(root + '/reports/employees').query({ from: '2020-01-01', to: '2099-01-01', q: person.email }).set(auth).expect(200);
+  expect(report.body.data.rows).toMatchObject([{ auditId: audit.id, total: 1, pending: 0, status: 'Completed' }]);
+  await request(app).post(root + '/' + newer.id + '/cancel').set(auth).send({}).expect(200);
+  await request(app).post(root + '/labels').set(auth).send({ labels: [label] }).expect(200);
+  await request(app).get(root + '/9999999999').set(auth).expect(400);
 });

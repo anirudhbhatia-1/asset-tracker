@@ -69,6 +69,7 @@ const mapItem = (row) => ({
   // may have changed since the audit started).
   stillHeld: Boolean(row.still_held),
   serialMatchesInventory: Boolean(row.serial_matches_inventory),
+  missingInLatestAudit: Boolean(row.missing_in_latest_audit),
   printedAt: row.printed_at || null,
   heldQuantity: row.held_quantity === null || row.held_quantity === undefined ? null : Number(row.held_quantity),
 });
@@ -241,39 +242,58 @@ const lastPrint = `(SELECT MAX(p.printed_at) FROM asset_audit_qr_prints p
             WHERE old.asset_id = i.asset_id AND p.asset_tag = a.asset_tag
               AND p.serial_number = a.serial_number)`;
 
+const latestAuditId = `(SELECT latest.id FROM asset_audits latest
+  WHERE latest.employee_id = au.employee_id AND latest.status <> 'cancelled'
+  ORDER BY latest.started_at DESC, latest.id DESC LIMIT 1)`;
+
+// A historical checklist can still print a label, unless a newer audit
+// has flagged that device as missing.
+const missingInLatest = `EXISTS (
+  SELECT 1 FROM asset_audit_items newer
+  WHERE newer.audit_id = ${latestAuditId} AND newer.asset_id = i.asset_id
+    AND newer.result = 'missing')`;
+
+// Use the same live inventory fields in the editor and its save precondition.
+const holdingColumns = `
+  a.serial_number AS current_serial, a.serial_number = i.serial_number AS serial_matches_inventory,
+  CASE WHEN i.item_kind = 'asset' THEN a.assigned_to = au.employee_id AND a.status = 'in-use'
+       ELSE EXISTS (
+         SELECT 1 FROM stock_holdings sh WHERE sh.stock_item_id = i.stock_item_id AND sh.employee_id = au.employee_id)
+  END AS still_held,
+  (SELECT sh.quantity FROM stock_holdings sh
+   WHERE i.item_kind = 'stock' AND sh.stock_item_id = i.stock_item_id AND sh.employee_id = au.employee_id) AS held_quantity`;
+
 // The audit with its checklist and timeline (oldest event first). An open
 // audit is brought up to date with what the employee holds first.
-const getAuditById = async (id) => {
-  await withTransaction(async (client) => {
-    const { rows: [audit] } = await client.query('SELECT * FROM asset_audits WHERE id = $1 FOR UPDATE', [id]);
-    if (audit && audit.status === 'in_progress') await syncOpenAudit(client, audit);
-  });
+const getAuditById = (id) => withTransaction(async (reader) => {
+  // Keep the audit lock through all reads so counts, items and
+  // timeline describe the same revision even with multiple auditors.
+  const { rows: [audit] } = await reader.query('SELECT * FROM asset_audits WHERE id = $1 FOR UPDATE', [id]);
+  if (!audit) return null;
+  if (audit.status === 'in_progress') await syncOpenAudit(reader, audit);
 
-  const reader = pool;
   const { rows } = await reader.query(`${AUDIT_SELECT} WHERE au.id = $1`, [id]);
   if (rows.length === 0) return null;
-  const [{ rows: items }, { rows: events }] = await Promise.all([
-    reader.query(`
-      SELECT i.*, cb.name AS checked_by_name, ${LABEL_COLUMNS}, ${lastPrint} AS printed_at,
-             a.serial_number AS current_serial, a.serial_number = i.serial_number AS serial_matches_inventory,
-             CASE WHEN i.item_kind = 'asset' THEN a.assigned_to = au.employee_id AND a.status = 'in-use'
-                  ELSE EXISTS (
-                    SELECT 1 FROM stock_holdings sh WHERE sh.stock_item_id = i.stock_item_id AND sh.employee_id = au.employee_id)
-             END AS still_held,
-             (SELECT sh.quantity FROM stock_holdings sh
-              WHERE i.item_kind = 'stock' AND sh.stock_item_id = i.stock_item_id AND sh.employee_id = au.employee_id) AS held_quantity
+  const { rows: items } = await reader.query(`
+      SELECT i.*, ${missingInLatest} AS missing_in_latest_audit, cb.name AS checked_by_name, ${LABEL_COLUMNS}, ${lastPrint} AS printed_at,
+             ${holdingColumns}
       FROM asset_audit_items i
       JOIN asset_audits au ON au.id = i.audit_id
       LEFT JOIN assets a ON a.id = i.asset_id
       LEFT JOIN categories c ON c.id = a.category_id
       LEFT JOIN employees cb ON cb.id = i.checked_by
       WHERE i.audit_id = $1
-      ORDER BY (i.item_kind = 'stock'), i.item_name, i.id`, [id]),
-    reader.query(`
-      SELECT * FROM asset_audit_events WHERE audit_id = $1 ORDER BY created_at, id`, [id]),
-  ]);
-  return { ...mapAudit(rows[0]), items: items.map(mapItem), timeline: events.map(mapEvent) };
-};
+      ORDER BY (i.item_kind = 'stock'), i.item_name, i.id`, [id]);
+  const { rows: events } = await reader.query(
+    'SELECT * FROM asset_audit_events WHERE audit_id = $1 ORDER BY id', [id]);
+  const revisions = new Map(events.map(event => [event.item_id, event.id]));
+  return {
+    ...mapAudit(rows[0]),
+    revision: events.at(-1)?.id ?? 0,
+    items: items.map(item => ({ ...mapItem(item), revision: revisions.get(item.id) ?? 0 })),
+    timeline: events.map(mapEvent),
+  };
+});
 
 // One entry per eligible employee. Count checklist lines, not bulk units.
 // Aggregate separately so employees with both types don't multiply either count.
@@ -329,12 +349,26 @@ const startAudit = async (actingUser, { employeeId, note }) => {
   return getAuditById(id);
 };
 
+// Existing timeline IDs are monotonic under the parent audit lock. Older
+// clients can omit the precondition. A different item's edit needn't block a save.
+const assertRevision = async (client, auditId, revision, itemId = null) => {
+  if (revision === undefined) return;
+  const { rows: [row] } = await client.query(`
+    SELECT COALESCE(MAX(id), 0) AS revision FROM asset_audit_events
+    WHERE audit_id = $1 AND ($2::int IS NULL OR item_id = $2)`, [auditId, itemId]);
+  if (row.revision !== revision) {
+    throw httpError(409, itemId ? 'This finding changed. Review the saved finding before trying again.'
+      : 'This audit changed. Review the checklist before closing it.');
+  }
+};
+
 /**
  * Records what the auditor found for one item: verified, damaged or missing,
  * an optional remark, and for bulk items how many were found. Can be changed
  * while the audit is open; a change shows on the timeline as a re-check.
  */
-const checkItem = async (auditId, itemId, { result, remarks, foundQuantity }, actingUser) => {
+const checkItem = async (auditId, itemId, data, actingUser) => {
+  const { result, remarks, foundQuantity, revision, expectedQuantity, stillHeld, currentSerial, heldQuantity } = data;
   if (!RESULTS.includes(result)) throw httpError(400, `result must be one of ${RESULTS.join(', ')}`);
   const remark = cleanText(remarks);
 
@@ -345,10 +379,22 @@ const checkItem = async (auditId, itemId, { result, remarks, foundQuantity }, ac
     await syncOpenAudit(client, audit);
 
     const { rows: [item] } = await client.query(
-      'SELECT * FROM asset_audit_items WHERE id = $1 AND audit_id = $2 FOR UPDATE', [itemId, auditId]
+      `SELECT i.*, ${holdingColumns}
+       FROM asset_audit_items i
+       JOIN asset_audits au ON au.id = i.audit_id
+       LEFT JOIN assets a ON a.id = i.asset_id
+       WHERE i.id = $1 AND i.audit_id = $2 FOR UPDATE OF i`, [itemId, auditId]
     );
     if (!item) throw httpError(404, 'Item not found in this audit');
 
+    if ((stillHeld !== undefined && stillHeld !== Boolean(item.still_held))
+      || (currentSerial !== undefined && currentSerial !== (item.current_serial || null))) {
+      throw httpError(409, 'The assignment or serial number changed. Check the item again.');
+    }
+    if ((expectedQuantity !== undefined && expectedQuantity !== item.expected_quantity)
+      || (heldQuantity !== undefined && heldQuantity !== item.held_quantity)) {
+      throw httpError(409, 'The quantity on record changed. Check the count again.');
+    }
     let found = null;
     if (item.item_kind === 'stock') {
       if (foundQuantity === undefined || foundQuantity === null || foundQuantity === '') {
@@ -377,6 +423,7 @@ const checkItem = async (auditId, itemId, { result, remarks, foundQuantity }, ac
     // Saving the same finding again changes nothing and adds nothing to the timeline.
     if (item.result === result && (item.remarks || null) === remark && (item.found_quantity ?? null) === found) return;
 
+    await assertRevision(client, auditId, revision, itemId);
     await client.query(`
       UPDATE asset_audit_items
       SET result = $2, remarks = $3, found_quantity = $4, checked_by = $5, checked_at = NOW()
@@ -412,12 +459,13 @@ const addRemark = async (auditId, { note }, actingUser) => {
 };
 
 // Closes the audit once every item has a result, with an overall remark.
-const completeAudit = async (auditId, { remarks }, actingUser) => {
+const completeAudit = async (auditId, { remarks, revision }, actingUser) => {
   const remark = cleanText(remarks);
   await withTransaction(async (client) => {
     const audit = await lockAudit(client, auditId);
     assertNotOwnAudit(audit.employee_id, actingUser);
     assertOpen(audit);
+    await assertRevision(client, auditId, revision);
     // Anything assigned since the audit started has to be checked too.
     await syncOpenAudit(client, audit);
     const { rows: pending } = await client.query(
@@ -445,11 +493,12 @@ const completeAudit = async (auditId, { remarks }, actingUser) => {
   return getAuditById(auditId);
 };
 
-const cancelAudit = async (auditId, { reason }, actingUser) => {
+const cancelAudit = async (auditId, { reason, revision }, actingUser) => {
   await withTransaction(async (client) => {
     const audit = await lockAudit(client, auditId);
     assertNotOwnAudit(audit.employee_id, actingUser);
     assertOpen(audit);
+    await assertRevision(client, auditId, revision);
     await client.query(
       "UPDATE asset_audits SET status = 'cancelled', updated_at = NOW() WHERE id = $1", [auditId]
     );
@@ -477,9 +526,7 @@ const listLabels = async () => {
            e.id AS employee_id, e.name AS employee_name, e.email AS employee_email, e.department,
            au.status, au.id AS audit_id, au.completed_at, ${lastPrint} AS printed_at
     ${eligibleLabels}
-    AND au.id = (SELECT latest.id FROM asset_audits latest
-      WHERE latest.employee_id = e.id AND latest.status <> 'cancelled'
-      ORDER BY latest.started_at DESC, latest.id DESC LIMIT 1)
+    AND au.id = ${latestAuditId}
     ORDER BY LOWER(e.name), e.id, LOWER(a.name), a.asset_tag`);
   return rows.map((row) => ({
     id: row.id,
@@ -509,6 +556,7 @@ const confirmLabels = async (actor, labels) => withTransaction(async (client) =>
   const ids = [...new Set(labels.map((item) => item.id))];
   const { rows } = await client.query(`
     SELECT i.id, i.asset_id, i.result, a.serial_number ${eligibleLabels}
+      AND NOT ${missingInLatest}
       AND i.id = ANY($1::int[]) ORDER BY au.id, i.id FOR UPDATE OF au, i, a`, [ids]);
   const current = new Map(rows.map((row) => [row.id, row]));
   const stale = labels.some((item) => {

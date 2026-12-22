@@ -31,30 +31,38 @@ const ResultPill = ({ result }) => {
 };
 
 /** One checklist row; open audits get an inline "record finding" form. */
-function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding, canOpenAsset, onLabel, onSave }) {
+function AuditItemRow({ item, editable, editing, closed, onEdit, editorRef, showHolding, canOpenAsset, onLabel, onSave }) {
   const [result, setResult] = useState(item.result === 'pending' ? 'verified' : item.result);
   const [remarks, setRemarks] = useState(item.remarks || '');
   const [found, setFound] = useState(String(item.foundQuantity ?? item.expectedQuantity));
   const idBase = useId();
   const isStock = item.kind === 'stock';
+  const [reviewed, setReviewed] = useState(item);
+  const changed = reviewed.revision !== item.revision || reviewed.expectedQuantity !== item.expectedQuantity
+    || reviewed.stillHeld !== item.stillHeld || reviewed.currentSerial !== item.currentSerial
+    || reviewed.heldQuantity !== item.heldQuantity;
   const needsRemark = result !== 'verified';
   const problem = findingProblem(item, { result, remarks, found });
 
   useEffect(() => {
     if (editing) {
       const editor = editorRef.current;
-      editor?.querySelector('input:checked')?.focus({ preventScroll: true });
+      const target = closed || changed ? editor?.querySelector('button') : editor?.querySelector('input:checked');
+      target?.focus({ preventScroll: true });
       editor?.scrollIntoView({ block: 'nearest' });
     }
-  }, [editing, editorRef]);
+  }, [editing, editorRef, closed, changed]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (problem || !editable) return;
+    if (problem || changed || !editable) return;
     await onSave(item.id, {
       result,
+      revision: item.revision,
+      stillHeld: item.stillHeld,
+      currentSerial: item.currentSerial,
       remarks: remarks.trim() || undefined,
-      ...(isStock ? { foundQuantity: Number(found) } : {}),
+      ...(isStock ? { foundQuantity: Number(found), expectedQuantity: item.expectedQuantity, heldQuantity: item.heldQuantity } : {}),
     });
   };
 
@@ -85,6 +93,9 @@ function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding,
                 isStock && `on record: ${item.expectedQuantity}${item.foundQuantity !== null && item.foundQuantity !== undefined ? ` · found: ${item.foundQuantity}` : ''}`,
               ].filter(Boolean).reduce((acc, part, i) => (i ? [...acc, ' · ', part] : [part]), [])}
             </p>
+            {item.missingInLatestAudit && item.result !== 'missing' && (
+              <p className="text-xs text-warning mt-1">Marked missing in the latest audit. QR printing is unavailable.</p>
+            )}
             {serialChanged(item) && <p className="text-xs text-warning mt-1">The serial number in inventory has changed since this was listed. Check it against the device.{item.currentSerial && <span className="block font-mono wrap-anywhere">Current serial {item.currentSerial}</span>}</p>}
           </div>
         </div>
@@ -117,16 +128,38 @@ function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding,
         )}
       </div>
 
-      {!editing && (item.remarks || item.checkedAt) && (
+      {(!editing || closed) && (item.remarks || item.checkedAt) && (
         <div className="mt-2 pl-6 text-xs text-secondary space-y-0.5">
           {item.remarks && <p className="text-primary whitespace-pre-wrap break-words">“{item.remarks}”</p>}
           {item.checkedAt && <p>Checked by {item.checkedByName || 'someone'} · {formatDateTime(item.checkedAt)}</p>}
         </div>
       )}
 
-      {editing && (
+      {editing && closed && (
+        <div ref={editorRef} role="alert" className="mt-3 space-y-2 rounded-lg bg-warning/10 p-3 text-sm">
+          <p>This audit closed before you could save. Copy your draft before dismissing it.</p>
+          <p className="whitespace-pre-wrap">{ITEM_RESULTS[result].label}{isStock && ` · ${found} found`}{remarks && ` · ${remarks}`}</p>
+          <Button size="sm" variant="secondary" onClick={() => onEdit(null)}>Dismiss draft</Button>
+        </div>
+      )}
+      {editing && !closed && (
         <form ref={editorRef} onSubmit={handleSubmit} noValidate className="mt-3 sm:pl-6 space-y-3 scroll-my-4">
           <fieldset disabled={!editable} className="min-w-0 space-y-3">
+            {changed && (
+              <div role="alert" className="space-y-2 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
+                <p className="font-semibold">This item changed while you were editing.</p>
+                {reviewed.stillHeld !== item.stillHeld && <p>{item.stillHeld ? 'Now assigned to this employee.' : 'No longer assigned to this employee.'}</p>}
+                {reviewed.currentSerial !== item.currentSerial && <p>Current serial · {item.currentSerial || 'Unavailable'}</p>}
+                {reviewed.heldQuantity !== item.heldQuantity && <p>Currently held · {item.heldQuantity ?? 0}</p>}
+                <p>Saved finding · {ITEM_RESULTS[item.result].label}
+                  {item.checkedByName && ` by ${item.checkedByName}`}
+                  {isStock && ` · ${item.foundQuantity ?? '—'} of ${item.expectedQuantity} found`}
+                </p>
+                {item.remarks && <p className="whitespace-pre-wrap">{item.remarks}</p>}
+                <p>Review your draft below. Cancel to keep the saved finding.</p>
+                <Button variant="secondary" size="sm" onClick={() => setReviewed(item)}>Continue with my draft</Button>
+              </div>
+            )}
             <fieldset>
               <legend className="text-[11px] font-semibold text-secondary uppercase tracking-wider mb-1.5">Finding</legend>
               <div className="grid grid-cols-3 gap-1.5 sm:flex sm:gap-2">
@@ -175,7 +208,7 @@ function AuditItemRow({ item, editable, editing, onEdit, editorRef, showHolding,
             {problem && <p className="text-xs text-warning" aria-live="polite">{problem}</p>}
             <div className="flex gap-2">
               <Button size="sm" variant="secondary" onClick={() => onEdit(null)}>Cancel</Button>
-              <Button size="sm" type="submit" loading={!editable} disabled={Boolean(problem)}>Save finding</Button>
+              <Button size="sm" type="submit" loading={!editable} disabled={changed || Boolean(problem)}>Save finding</Button>
             </div>
           </fieldset>
         </form>
@@ -265,7 +298,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
   const pending = audit?.counts?.pending ?? 0;
   const canOpenAssets = hasPermission('assets:read');
 
-  const editingItem = isOpenAudit && audit?.items.find(item => item.id === editingId);
+  const editingItem = audit?.items.find(item => item.id === editingId);
   const editing = Boolean(editingItem);
   const saving = busy || addingRemark;
   const requestClose = () => {
@@ -326,6 +359,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
   const items = audit?.items ?? [];
   const hasIssue = item => ['missing', 'damaged'].includes(item.result);
   const visible = items.filter(item => {
+    if (item.id === editingId) return true;
     if (term) return [item.name, item.assetTag, item.currentSerial, item.serialNumber]
       .some(value => value?.toLowerCase().includes(term));
     if (scope === 'issues') return hasIssue(item);
@@ -369,8 +403,8 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
     try {
       const note = closeNote.trim() || undefined;
       const updated = closing === 'complete'
-        ? await assetAuditsApi.complete(audit.id, note)
-        : await assetAuditsApi.cancel(audit.id, note);
+        ? await assetAuditsApi.complete(audit.id, note, audit.revision)
+        : await assetAuditsApi.cancel(audit.id, note, audit.revision);
       applyUpdate(updated);
       toast.success(closing === 'complete' ? 'Audit completed' : 'Audit cancelled');
       setClosing(null);
@@ -378,9 +412,8 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
     } catch (err) {
       toast.error(errorMessage(err, closing === 'complete' ? 'Could not complete the audit' : 'Could not cancel the audit'));
       const fresh = await refreshAfterError();
-      if (fresh && (fresh.status !== 'in_progress' || (closing === 'complete' && fresh.counts.pending))) {
+      if (fresh && (fresh.revision !== audit.revision || fresh.status !== 'in_progress' || (closing === 'complete' && fresh.counts.pending))) {
         setClosing(null);
-        if (fresh.status !== 'in_progress') setCloseNotes({});
       }
     } finally {
       setBusy(false);
@@ -416,7 +449,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
       {editing && (
         <button type="button" className="mr-auto min-w-0 flex-1 text-left text-xs cursor-pointer"
           onClick={() => editorRef.current?.scrollIntoView({ block: 'center' })}>
-          <span className="text-secondary">Editing finding</span>
+          <span className="text-secondary">{isOpenAudit ? 'Editing finding' : 'Unsaved draft'}</span>
           <span className="block truncate font-semibold text-accent">{editingItem.name} {editingItem.serialNumber}</span>
         </button>
       )}
@@ -465,8 +498,24 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
               ? `Complete the audit (${describeFindings(audit.counts) || 'nothing held'})?`
               : 'Cancel this audit? Findings so far stay on record.'}
           </p>
+          {closing === 'complete' && items.some(hasIssue) && (
+            <section aria-label="Findings to follow up" className="space-y-2 text-sm wrap-anywhere">
+              <p className="text-secondary">Completing the audit leaves inventory assignments unchanged.</p>
+              <ul className="divide-y divide-border rounded-xl border border-border">
+                {items.filter(hasIssue).map(item => (
+                  <li key={item.id} className="space-y-1 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <strong>{item.name} {item.assetTag}</strong><ResultPill result={item.result} />
+                    </div>
+                    {item.kind === 'stock' && <p>{item.foundQuantity} of {item.expectedQuantity} found</p>}
+                    <p className="whitespace-pre-wrap text-secondary">{item.remarks}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <Field id={`${idBase}-close`} label={closing === 'complete' ? 'Overall remark' : 'Reason'} hint="Optional.">
-            <Textarea disabled={busy} rows={3} maxLength={2000} value={closeNote} onChange={e => setCloseNotes({ ...closeNotes, [closing]: e.target.value })} />
+            <Textarea disabled={busy} rows={3} maxLength={closing === 'cancel' ? 1000 : 2000} value={closeNote} onChange={e => setCloseNotes({ ...closeNotes, [closing]: e.target.value })} />
           </Field>
         </div>
       ) : (
@@ -514,6 +563,19 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
 
           {isOwn && isOpenAudit && (
             <p className="text-xs text-secondary">This is an audit of your own items, so someone else has to check them.</p>
+          )}
+
+          {!isOpenAudit && (Object.values(closeNotes).some(value => value.trim()) || (audit.status === 'cancelled' && remark.trim())) && (
+            <div role="alert" className="rounded-lg bg-warning/10 p-3 text-sm space-y-2">
+              <p>This audit closed. Copy any unsaved notes you want to keep.</p>
+              {closeNotes.complete && <p className="whitespace-pre-wrap">Overall remark · {closeNotes.complete}</p>}
+              {closeNotes.cancel && <p className="whitespace-pre-wrap">Reason · {closeNotes.cancel}</p>}
+              {audit.status === 'cancelled' && <p className="whitespace-pre-wrap">{remark}</p>}
+              <Button size="sm" variant="secondary" onClick={() => {
+                setCloseNotes({});
+                if (audit.status === 'cancelled') setRemark('');
+              }}>Dismiss notes</Button>
+            </div>
           )}
 
           {/* Checklist */}
@@ -586,9 +648,10 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
                     item={item}
                     editable={canPerform && isOpenAudit && !saving && (!editing || item.id === editingId)}
                     editing={editing && item.id === editingId}
+                    closed={!isOpenAudit}
                     onEdit={id => term ? openItem(id) : setEditingId(id)}
                     editorRef={editorRef}
-                    showHolding={isOpenAudit || (showLabels && item.kind === 'asset')}
+                    showHolding={isOpenAudit || (audit.status !== 'cancelled' && item.kind === 'asset')}
                     canOpenAsset={canOpenAssets}
                     onLabel={showLabels && canLabelAuditItem(item) ? () => setLabelSelection(item.id) : undefined}
                     onSave={handleCheck}

@@ -14,7 +14,7 @@ const router = express.Router();
 router.use(validateSession);
 
 const requireNumericParam = (req, res, next, value, name) => (
-  /^[1-9]\d{0,9}$/.test(value)
+  /^[1-9]\d{0,9}$/.test(value) && Number(value) <= 2147483647
     ? next()
     : res.status(400).json({ error: true, message: `${name} must be a positive integer`, code: 400 })
 );
@@ -22,6 +22,7 @@ router.param('id', requireNumericParam);
 router.param('itemId', requireNumericParam);
 router.param('assetId', requireNumericParam);
 
+const revisionField = () => body('revision').optional().isInt({ min: 0, max: 2147483647 }).toInt();
 const remarkField = (field, max = 2000) => body(field).optional({ nullable: true }).isString()
   .isLength({ max }).withMessage(`${field} must be at most ${max} characters`);
 
@@ -36,7 +37,7 @@ router.get('/', [
     return next();
   },
   query('status').optional().isIn(assetAuditService.STATUSES),
-  query('employeeId').optional().isInt({ min: 1 }),
+  query('employeeId').optional().isInt({ min: 1, max: 2147483647 }),
   validateRequest,
 ], async (req, res, next) => {
   try {
@@ -155,7 +156,7 @@ router.get('/:id', requirePermission('asset_audits:read'), async (req, res, next
 // POST /api/asset-audits — start auditing an employee's items
 router.post('/', [
   requirePermission('asset_audits:perform'),
-  body('employeeId').isInt({ min: 1 }).withMessage('Choose an employee'),
+  body('employeeId').not().isArray().bail().isInt({ min: 1, max: 2147483647 }).withMessage('Choose an employee'),
   remarkField('note', 1000),
   validateRequest,
 ], async (req, res, next) => {
@@ -173,9 +174,14 @@ router.post('/', [
 // PATCH /api/asset-audits/:id/items/:itemId — record a finding for one item
 router.patch('/:id/items/:itemId', [
   requirePermission('asset_audits:perform'),
+  revisionField(),
+  body('stillHeld').optional().custom(value => typeof value === 'boolean'),
+  body('currentSerial').optional({ nullable: true }).isString(),
+  body('heldQuantity').optional({ nullable: true }).isInt({ min: 0, max: 2147483647 }).toInt(),
+  body('expectedQuantity').optional().isInt({ min: 1, max: 2147483647 }).toInt(),
   body('result').isIn(assetAuditService.RESULTS).withMessage('result must be verified, damaged or missing'),
   remarkField('remarks', 1000),
-  body('foundQuantity').optional({ nullable: true }).isInt({ min: 0 }).withMessage('foundQuantity must be 0 or more'),
+  body('foundQuantity').optional({ nullable: true }).not().isArray().bail().isInt({ min: 0 }).withMessage('foundQuantity must be 0 or more'),
   validateRequest,
 ], async (req, res, next) => {
   try {
@@ -206,6 +212,7 @@ router.post('/:id/remarks', [
 // POST /api/asset-audits/:id/complete — close with an overall remark
 router.post('/:id/complete', [
   requirePermission('asset_audits:perform'),
+  revisionField(),
   remarkField('remarks'),
   validateRequest,
 ], async (req, res, next) => {
@@ -220,6 +227,7 @@ router.post('/:id/complete', [
 // POST /api/asset-audits/:id/cancel
 router.post('/:id/cancel', [
   requirePermission('asset_audits:perform'),
+  revisionField(),
   remarkField('reason', 1000),
   validateRequest,
 ], async (req, res, next) => {

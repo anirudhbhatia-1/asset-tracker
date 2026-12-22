@@ -200,3 +200,21 @@ test('check next reveals a pending device even from the issues filter', async ({
   await dialog.getByRole('button', { name: 'Check next (1)' }).click();
   await expect(dialog.getByRole('button', { name: 'Save finding' })).toBeVisible();
 });
+
+test('a remote cancellation leaves an unsaved finding available to copy', async ({ page }) => {
+  await setup(page);
+  await page.goto('/audits?audit=9');
+  await page.getByRole('button', { name: 'Check next (1)' }).click();
+  await page.getByRole('textbox', { name: 'Remark', exact: true }).fill('Draft from the desk');
+  await page.route('/api/asset-audits/9/items/5', route => route.fulfill({ status: 409, json: { message: 'Already cancelled' } }));
+  await page.route('/api/asset-audits/9', route => route.fulfill({ json: { data: {
+    id: 9, employeeId: 3, employeeName: people[1].name, status: 'cancelled',
+    counts: { total: 1, pending: 1 }, items: [{ id: 5, kind: 'asset', name: 'Laptop', result: 'pending' }],
+  } } }));
+  await page.getByRole('button', { name: 'Save finding' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Draft from the desk' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save finding' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Dismiss draft' }).click();
+  await expect(page.getByText(/Draft from the desk/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Complete audit' })).toHaveCount(0);
+});

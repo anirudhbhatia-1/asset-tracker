@@ -96,6 +96,8 @@ export default function AssetAudits() {
   }, { replace: true });
 
   const closeDetails = useCallback(() => {
+    // Opening the checklist can sync new assignments even without a manual save.
+    setRevision(n => n + 1);
     setSearchParams((prev) => {
       if (!prev.has('audit')) return prev;
       const next = new URLSearchParams(prev);

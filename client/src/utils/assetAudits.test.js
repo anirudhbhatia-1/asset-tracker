@@ -38,6 +38,7 @@ describe('finding a checklist item by code', () => {
     { id: 4, assetTag: 'TV-LAP-0004', serialNumber: 'TYPO', currentSerial: 'FIXED' },
   ];
   it('leaves ambiguous serials for the auditor to resolve', () => {
+    expect(findAuditItem([...items, { id: 8, currentSerial: 'typo' }], 'TYPO')).toBeNull();
     expect(findAuditItem([...items, { id: 7, serialNumber: 'pf5' }], 'PF5')).toBeNull();
   });
   it('matches the Asset ID first, then the serial, in any case', () => {

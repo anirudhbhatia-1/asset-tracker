@@ -42,9 +42,9 @@ export const assetAuditsApi = {
 
   addRemark: (id, note) => api.post(`/asset-audits/${id}/remarks`, { note }).then((res) => res.data.data),
 
-  complete: (id, remarks) => api.post(`/asset-audits/${id}/complete`, { remarks }).then((res) => res.data.data),
+  complete: (id, remarks, revision) => api.post(`/asset-audits/${id}/complete`, { remarks, revision }).then((res) => res.data.data),
 
-  cancel: (id, reason) => api.post(`/asset-audits/${id}/cancel`, { reason }).then((res) => res.data.data),
+  cancel: (id, reason, revision) => api.post(`/asset-audits/${id}/cancel`, { reason, revision }).then((res) => res.data.data),
 };
 
 // The employee already has an audit in progress: its id, else null.

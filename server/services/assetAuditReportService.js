@@ -59,8 +59,34 @@ const statusOf = (row) => {
   return row.pending > 0 ? 'recheck' : 'completed';
 };
 
-const listEmployeeStatus = async (since) => {
-  const { rows } = await pool.query(EMPLOYEE_STATUS_SQL, [since || null]);
+// A date range is a historical report. Select the last completion inside
+// the period before joining its frozen checklist, including empty audits.
+const COMPLETED_STATUS_SQL = `
+  WITH latest AS (
+    SELECT DISTINCT ON (employee_id) id, employee_id, status, completed_at, completed_by
+    FROM asset_audits
+    WHERE status = 'completed'
+      AND ($1::date IS NULL OR (completed_at AT TIME ZONE '${APP_TIMEZONE}')::date >= $1)
+      AND ($2::date IS NULL OR (completed_at AT TIME ZONE '${APP_TIMEZONE}')::date <= $2)
+    ORDER BY employee_id, completed_at DESC, id DESC
+  )
+  SELECT e.id, e.name, e.email, e.department,
+         COUNT(i.id)::int AS total,
+         COUNT(*) FILTER (WHERE i.result = 'verified')::int AS verified,
+         COUNT(*) FILTER (WHERE i.result = 'damaged')::int AS damaged,
+         COUNT(*) FILTER (WHERE i.result = 'missing')::int AS missing,
+         COUNT(*) FILTER (WHERE i.result = 'pending')::int AS pending,
+         l.id AS audit_id, l.status AS audit_status, l.completed_at, au.name AS auditor
+  FROM latest l JOIN employees e ON e.id = l.employee_id
+  LEFT JOIN employees au ON au.id = l.completed_by
+  LEFT JOIN asset_audit_items i ON i.audit_id = l.id
+  GROUP BY e.id, l.id, l.status, l.completed_at, au.name
+  ORDER BY LOWER(e.name), e.id`;
+
+const listEmployeeStatus = async (since, period = null) => {
+  const { rows } = period
+    ? await pool.query(COMPLETED_STATUS_SQL, [period.from || null, period.to || null])
+    : await pool.query(EMPLOYEE_STATUS_SQL, [since || null]);
   return rows.map((row) => ({
     employeeId: row.id,
     name: row.name,
@@ -221,11 +247,9 @@ const REPORTS = {
   // One line per employee. Dates pick audits completed in the range.
   employees: async ({ from, to, q }) => {
     const term = (q || '').toLowerCase();
-    const day = (value) => todayISO(new Date(value));
-    const people = (await listEmployeeStatus(from)).filter((person) => (
-      (!term || [person.name, person.email, person.department].join(' ').toLowerCase().includes(term))
-      && (!(from || to) || (person.completedAt && (!from || day(person.completedAt) >= from) && (!to || day(person.completedAt) <= to)))
-    ));
+    const period = from || to ? { from, to } : null;
+    const people = (await listEmployeeStatus(null, period)).filter(person =>
+      !term || [person.name, person.email, person.department].join(' ').toLowerCase().includes(term));
     const count = (key, header) => ({ key, header, width: 10, type: 'number' });
     return {
       title: 'Employee-wise asset audit report',

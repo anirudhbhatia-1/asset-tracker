@@ -25,7 +25,7 @@ export const ITEM_RESULTS = {
 export const RESULT_CHOICES = ['verified', 'damaged', 'missing'];
 
 export const canLabelAuditItem = (item) => Boolean(
-  item.kind === 'asset' && item.assetId && item.assetTag && item.stillHeld && item.result !== 'missing'
+  item.kind === 'asset' && item.assetId && item.assetTag && item.stillHeld && !item.missingInLatestAudit && item.result !== 'missing'
 );
 
 // Worth a look while the device is in hand, but doesn't stop anything.
@@ -41,8 +41,8 @@ export function findAuditItem(items, code) {
   const wanted = String(code || '').trim().toLowerCase();
   if (!wanted) return null;
   // A shared serial (including an old one) must never open an arbitrary device.
-  for (const field of ['assetTag', 'currentSerial', 'serialNumber']) {
-    const matches = items.filter(item => item[field]?.trim().toLowerCase() === wanted);
+  for (const fields of [['assetTag'], ['currentSerial', 'serialNumber']]) {
+    const matches = items.filter(item => fields.some(field => item[field]?.trim().toLowerCase() === wanted));
     if (matches.length) return matches.length === 1 ? matches[0] : null;
   }
   return null;

@@ -12,8 +12,8 @@ import SegmentedControl from '../ui/SegmentedControl';
 import { controlClass } from '../ui/fieldStyles';
 
 const HINTS = {
-  employees: 'Each employee’s latest audit. Dates pick audits completed in that period.',
-  assets: 'Every check recorded for every asset, from all audits.',
+  employees: 'Current holdings and the latest audit for each employee. Set a date range to see the last completed checklist per employee in that period.',
+  assets: 'One finding per item per audit. Open an audit to see earlier edits. Cancelled audits are excluded.',
   missing: 'Assets whose most recent check was Missing. A later check that finds one takes it off this report.',
   damaged: 'Assets whose most recent check was Damaged.',
 };
@@ -121,7 +121,7 @@ export default function AuditReports({ type, revision, from, onFromChange, onTyp
                         </td>
                       ))}
                       <td role="cell" className="sm:sticky sm:right-0 bg-surface sm:px-3 sm:py-1.5 max-sm:col-span-2 empty:hidden">
-                        {row.auditId && <Button size="sm" variant="ghost" onClick={() => onOpenAudit(row.auditId)}>Open</Button>}
+                        {row.auditId && <Button size="sm" variant="ghost" aria-label={`Open audit for ${row.employee || row.name} (#${row.auditId})`} onClick={() => onOpenAudit(row.auditId)}>Open</Button>}
                       </td>
                     </tr>
                   ))}
