@@ -24,7 +24,7 @@ router.get('/', requirePermission('locations:read'), async (req, res, next) => {
 // POST /api/locations
 router.post('/', [
   requirePermission('locations:manage'),
-  body('name').notEmpty().withMessage('Location name is required').trim(),
+  body('name').isString().bail().trim().notEmpty().withMessage('Location name is required'),
   validateRequest
 ], async (req, res, next) => {
   try {

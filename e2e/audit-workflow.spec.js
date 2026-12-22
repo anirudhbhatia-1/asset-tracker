@@ -140,7 +140,7 @@ test('the Employees shortcut keeps the target fixed and resumes their open audit
   await page.getByRole('menuitem', { name: 'Start an asset audit for Aditi Sharma' }).click();
   await request;
   await expect(page.getByRole('dialog').getByText('aditi.s@company.test')).toBeVisible();
-  await expect(page.getByRole('combobox')).toHaveCount(0);
+  await expect(page.getByRole('dialog').getByRole('combobox')).toHaveCount(0);
   await page.getByRole('button', { name: 'Resume audit' }).click();
   await expect(page).toHaveURL(/audits\?audit=9/);
   await expect(page.getByRole('button', { name: 'Check Laptop' })).toBeVisible();

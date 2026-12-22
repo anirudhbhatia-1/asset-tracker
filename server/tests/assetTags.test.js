@@ -99,6 +99,16 @@ describe('permanent Asset IDs', () => {
     expect(row).toEqual({ big: 'TV-LAP-12345', small: 'CLI-LAP-0007' });
   });
 
+  it('rejects blank asset names and serials before they reach label printing', async () => {
+    const asset = await newAsset();
+    for (const field of ['name', 'serialNumber']) {
+      const data = { name: 'Validation test', serialNumber: `VALID-${unique()}`, categoryId: 1, [field]: '   ' };
+      await request(app).post('/api/assets').set(admin).send(data).expect(400);
+      await request(app).patch(`/api/assets/${asset.id}`).set(admin).send({ [field]: '   ' }).expect(400);
+    }
+    expect(await assetService.getAssetById(asset.id)).toMatchObject({ serialNumber: asset.serialNumber, name: asset.name });
+  });
+
   it('refuses an Asset ID typed or scanned as a serial number', async () => {
     const asset = await newAsset();
     const person = { categoryId: 1, name: 'Copy' };

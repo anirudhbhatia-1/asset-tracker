@@ -63,7 +63,7 @@ router.get('/:id', [
 // POST /api/categories — create category
 router.post('/', [
   requirePermission('categories:manage'),
-  body('name').notEmpty().withMessage('Category name is required').trim().isLength({ max: 100 }),
+  body('name').isString().bail().trim().notEmpty().withMessage('Category name is required').isLength({ max: 100 }),
   body('description').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 500 }),
   body('badgeChar').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 1 }).withMessage('badgeChar must be at most 1 character'),
   body('color').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 50 }),
@@ -85,7 +85,7 @@ router.post('/', [
 router.put('/:id', [
   requirePermission('categories:manage'),
   param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
-  body('name').optional({ nullable: true, checkFalsy: true }).notEmpty().trim().isLength({ max: 100 }),
+  body('name').optional().isString().bail().trim().notEmpty().isLength({ max: 100 }),
   body('description').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 500 }),
   body('badgeChar').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 1 }),
   body('color').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 50 }),

@@ -238,8 +238,8 @@ const listAudits = async (filters = {}, page = null) => {
 // corrected. (Labels printed before Asset IDs existed don't show one: not counted.)
 const lastPrint = `(SELECT MAX(p.printed_at) FROM asset_audit_qr_prints p
             JOIN asset_audit_items old ON old.id = p.item_id
-            WHERE old.asset_id = i.asset_id AND p.asset_tag IS NOT NULL
-              AND LOWER(p.serial_number) = LOWER(a.serial_number))`;
+            WHERE old.asset_id = i.asset_id AND p.asset_tag = a.asset_tag
+              AND p.serial_number = a.serial_number)`;
 
 // The audit with its checklist and timeline (oldest event first). An open
 // audit is brought up to date with what the employee holds first.
@@ -508,12 +508,13 @@ const listLabels = async () => {
 const confirmLabels = async (actor, labels) => withTransaction(async (client) => {
   const ids = [...new Set(labels.map((item) => item.id))];
   const { rows } = await client.query(`
-    SELECT i.id, i.asset_id, a.serial_number ${eligibleLabels}
+    SELECT i.id, i.asset_id, i.result, a.serial_number ${eligibleLabels}
       AND i.id = ANY($1::int[]) ORDER BY au.id, i.id FOR UPDATE OF au, i, a`, [ids]);
   const current = new Map(rows.map((row) => [row.id, row]));
   const stale = labels.some((item) => {
     const row = current.get(item.id);
-    return !row || row.asset_id !== item.assetId || row.serial_number !== item.serialNumber;
+    return !row || row.asset_id !== item.assetId || row.serial_number !== item.serialNumber
+      || (item.result !== undefined && item.result !== row.result);
   });
   if (stale) throw httpError(409, 'Assignments or findings changed. Reopen the label list and check it again.');
   await client.query(`

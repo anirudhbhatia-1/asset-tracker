@@ -9,17 +9,17 @@ export const STATUS_FILTERS = [
   { value: 'all', label: 'All' },
 ];
 export const PRIORITY_FILTERS = [
-  { value: 'all', label: 'Any Priority' },
-  { value: 'urgent_high', label: 'Urgent & High' },
+  { value: 'all', label: 'Priority' },
+  { value: 'urgent_high', label: 'High + urgent', shortLabel: 'High+' },
   { value: 'urgent', label: 'Urgent' },
   { value: 'high', label: 'High' },
   { value: 'medium', label: 'Medium' },
   { value: 'low', label: 'Low' },
 ];
 export const SORTS = [
-  { value: 'priority', label: 'Most Urgent First' },
-  { value: 'newest', label: 'Newest First' },
-  { value: 'oldest', label: 'Oldest First' },
+  { value: 'priority', label: 'Urgent first' },
+  { value: 'newest', label: 'Newest' },
+  { value: 'oldest', label: 'Oldest' },
 ];
 export const VIEWS = ['my_queue', 'all', 'my_tickets'];
 export const QUEUES = ['it', 'hardware', 'hr'];
@@ -45,16 +45,17 @@ const createdTime = (ticket) => {
 const normalise = (value) => String(value || '').toLowerCase();
 
 export const filterTickets = (tickets, { status = 'all', priority = 'all', q = '', queue = '' } = {}) => {
-  const needle = normalise(q).trim();
+  const terms = normalise(q).trim().split(/\s+/).filter(Boolean);
   return tickets.filter((ticket) => {
     if (queue && ticket.current_admin_type !== queue) return false;
     if (status === 'active' && DONE.includes(ticket.status)) return false;
     if (status === 'done' && !DONE.includes(ticket.status)) return false;
     if (priority === 'urgent_high' && !['urgent', 'high'].includes(ticket.priority)) return false;
     if (!['all', 'urgent_high'].includes(priority) && (ticket.priority || 'medium') !== priority) return false;
-    if (!needle) return true;
-    return [ticketRef(ticket), ticket.id, ticket.title, ticket.description, ticket.employee_name, ticket.asset_name, ticket.requested_item, ticket.category_name]
-      .some((field) => normalise(field).includes(needle));
+    if (!terms.length) return true;
+    const text = [ticketRef(ticket), ticket.id, ticket.title, ticket.description, ticket.employee_name, ticket.employee_email, ticket.employee_department, ticket.asset_name, ticket.requested_item, ticket.category_name]
+      .map(normalise).join(' ');
+    return terms.every(term => text.includes(term));
   });
 };
 

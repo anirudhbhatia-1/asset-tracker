@@ -29,6 +29,10 @@ const raise = async (body) => {
 };
 
 describe('ticket priority and typed-in requests', () => {
+  it('rejects whitespace-only titles', async () => {
+    expect((await raise({ title: '   ' })).status).toBe(400);
+  });
+
   it('defaults to medium and stores the chosen priority', async () => {
     expect((await raise({})).body.data.priority).toBe('medium');
     expect((await raise({ priority: 'urgent' })).body.data.priority).toBe('urgent');

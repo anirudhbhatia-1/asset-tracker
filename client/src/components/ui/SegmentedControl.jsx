@@ -10,9 +10,14 @@ export function SegmentPanel({ id, value, children, className = '' }) {
   );
 }
 
-export default function SegmentedControl({ options, value, onChange, label, panelId, size = 'md', className = '' }) {
+export default function SegmentedControl({ options, value, onChange, label, panelId, size = 'md', underline = false, className = '' }) {
   const buttonsRef = useRef([]);
   const pad = size === 'sm' ? 'px-3 py-1 text-xs' : 'px-3 py-1.5 text-sm';
+
+  const frame = underline ? 'gap-x-4 sm:gap-x-6' : 'bg-base border border-border rounded-lg p-0.5 gap-0.5';
+  const shape = underline ? 'py-3 text-[13px] border-b-2' : `${pad} grow rounded-md`;
+  const selectedStyle = underline ? 'text-accent border-accent' : 'bg-surface text-primary shadow-xs ring-1 ring-border';
+  const idleStyle = underline ? 'border-transparent text-secondary hover:text-primary' : 'text-secondary hover:text-primary hover:bg-surface/60';
 
   const handleKeyDown = (event, index) => {
     const vertical = ['ArrowUp', 'ArrowDown'].includes(event.key);
@@ -29,7 +34,7 @@ export default function SegmentedControl({ options, value, onChange, label, pane
     <div
       role={panelId ? 'tablist' : 'radiogroup'}
       aria-label={label}
-      className={`segments inline-flex flex-wrap min-w-0 max-w-full bg-surface/85 border border-border shadow-xs rounded-2xl p-1 gap-1 ${className}`}
+      className={`segments inline-flex flex-wrap min-w-0 max-w-full ${frame} ${className}`}
     >
       {options.map((option, index) => {
         const selected = option.value === value;
@@ -46,16 +51,12 @@ export default function SegmentedControl({ options, value, onChange, label, pane
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => handleKeyDown(event, index)}
-            className={`${pad} grow justify-center min-w-0 font-medium rounded-xl focus-visible:-outline-offset-4 text-center transition-[color,background-color,transform] duration-150 active:scale-[0.97] cursor-pointer inline-flex items-center gap-1.5 ${
-              selected
-                ? 'bg-accent text-on-accent shadow-sm shadow-accent/20 focus-visible:outline-on-accent'
-                : 'text-secondary hover:text-primary hover:bg-raised active:bg-raised'
-            }`}
+            className={`${shape} justify-center min-w-0 font-medium focus-visible:-outline-offset-2 transition-colors duration-150 cursor-pointer inline-flex items-center gap-1.5 ${selected ? selectedStyle : idleStyle}`}
           >
             {option.icon ? <option.icon className="w-4 h-4" aria-hidden="true" /> : null}
             {option.label}
             {option.count != null && (
-              <span className={`text-[11px] px-1.5 rounded-full ${selected ? 'bg-on-accent/15' : 'bg-raised'}`}>{option.count}</span>
+              <span className={`text-xs tabular-nums ${selected ? 'text-accent' : 'text-secondary'}`}>{option.count}</span>
             )}
           </button>
         );

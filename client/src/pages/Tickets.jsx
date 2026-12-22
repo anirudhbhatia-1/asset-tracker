@@ -1,55 +1,116 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Plus, Ticket as TicketIcon, AlertCircle, X } from 'lucide-react';
+import { Plus, Ticket as TicketIcon, AlertCircle, RefreshCw, ChevronRight, ArrowDownWideNarrow, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { ticketsApi } from '../api/ticketsApi';
 import { useTickets } from '../hooks/useTickets';
 import CreateTicketModal from '../components/forms/CreateTicketModal';
 import TicketDetailsModal from '../components/tickets/TicketDetailsModal';
 import ReopenTicketModal from '../components/tickets/ReopenTicketModal';
-import StatusBadge, { PriorityBadge, TicketAgeBadge, TicketTypeBadge } from '../components/tickets/TicketStatusBadge';
+import StatusBadge from '../components/tickets/TicketStatusBadge';
+import { getTicketAge } from '../utils/ticketAge';
 import { formatDate } from '../utils/formatters';
 import PageHeader from '../components/ui/PageHeader';
 import SegmentedControl from '../components/ui/SegmentedControl';
 import EmptyState from '../components/ui/EmptyState';
 import Button from '../components/ui/Button';
-import { Select } from '../components/ui/Field';
+import FilterSelect from '../components/ui/FilterSelect';
 import SearchBar from '../components/inventory/SearchBar';
-import { QUEUE_SHORT_LABELS, queueLabel, ticketRef } from '../utils/ticketMeta';
-import { PRIORITY_FILTERS, SORTS, STATUS_FILTERS, filterTickets, readTicketQuery, sortTickets } from '../utils/ticketQueue';
+import { priorityLabel, queueLabel, ticketRef } from '../utils/ticketMeta';
+import { PRIORITY_FILTERS, QUEUES, SORTS, STATUS_FILTERS, filterTickets, readTicketQuery, sortTickets } from '../utils/ticketQueue';
 
 // The first load (My Queue / own tickets); a revisit renders its cached rows at once.
 const INITIAL_FILTERS = { scope: undefined };
-// Lower-priority columns, shown from xl so the table fits beside the sidebar.
-const FROM_XL = 'hidden xl:table-cell';
-const TH = 'px-5 py-3.5 font-medium uppercase tracking-wider text-xs';
-const TD = 'px-5 py-3.5';
+// Keep the subject flexible and align status and priority across the inbox.
+const rowLayout = 'grid gap-2 @2xl:grid-cols-[minmax(0,1fr)_6rem_8rem_6rem] @4xl:grid-cols-[minmax(0,1fr)_11rem_6rem_8rem_6rem] @2xl:items-center @2xl:gap-3';
+const teams = [{ value: '', label: 'All teams', shortLabel: 'Team' }, ...QUEUES.map(value => ({ value, label: queueLabel(value), shortLabel: queueLabel(value, { short: true }) }))];
+const priorityColors = { urgent: 'text-danger', high: 'text-warning', medium: 'text-secondary', low: 'text-secondary' };
+
+function TicketRow({ ticket, showEmployee, userId, onOpen }) {
+  const needsReview = ticket.status === 'resolved' && String(ticket.employee_id) === String(userId);
+  const team = queueLabel(ticket.current_admin_type);
+  const person = showEmployee && (ticket.employee_name || (ticket.employee_id && `Employee #${ticket.employee_id}`));
+  const context = [person, team].filter(Boolean).join(' · ');
+  const age = getTicketAge(ticket);
+  const ageColor = age?.level === 'critical' ? 'text-danger' : age?.level === 'warning' ? 'text-warning' : 'text-secondary';
+  const date = ticket.created_at && formatDate(ticket.created_at);
+  const priority = ticket.priority || 'medium';
+  const level = ['low', 'medium', 'high', 'urgent'].indexOf(priority);
+  const related = ticket.requested_item || ticket.category_name || ticket.asset_name;
+  return (
+    <li>
+      <button type="button" onClick={onOpen}
+        className={`${rowLayout} group text-left w-full px-4 py-3.5 sm:px-5 hover:bg-raised focus-visible:-outline-offset-4 transition-colors cursor-pointer`}
+        aria-label={`Open ticket ${ticketRef(ticket)}: ${ticket.title}`} aria-describedby={`ticket-meta-${ticket.id}`}>
+        <span className="min-w-0">
+          <span className="font-semibold text-primary text-sm wrap-anywhere line-clamp-2 group-hover:text-accent">{ticket.title}</span>
+          <span className="flex items-center gap-2 mt-1 text-xs text-secondary">
+            <span className="font-mono">{ticketRef(ticket)}</span><span aria-hidden="true">·</span>
+            <span>{ticket.type === 'request' ? 'Request' : 'Issue'}</span>
+            {related && <span className="truncate">· {related}</span>}
+          </span>
+          {context && <span className="block @4xl:hidden text-xs mt-1 text-secondary wrap-anywhere">{context}</span>}
+        </span>
+        <span className="hidden @4xl:block text-[13px] min-w-0 wrap-anywhere">
+          {person && <span className="block font-medium">{person}</span>}
+          <span className="text-xs text-secondary">{team || 'Unassigned'}</span>
+        </span>
+        <span id={`ticket-meta-${ticket.id}`} className="flex flex-wrap items-center gap-2.5 @2xl:contents">
+          <span className="sr-only">{context}</span>
+          <span className={`flex gap-1.5 items-center text-xs font-medium ${priorityColors[priority] || 'text-secondary'}`}>
+            <span className="inline-flex items-end gap-0.5" aria-hidden="true">
+              {[4, 7, 10, 13].map((height, index) => (
+                <span key={height} className={`w-0.5 rounded-sm ${index <= level ? 'bg-current' : 'bg-border'}`} style={{ height }} />
+              ))}
+            </span>
+            {priorityLabel(priority)}
+          </span>
+          <span className="flex flex-col gap-1 items-start">
+            <StatusBadge status={ticket.status} />
+            {needsReview && <span className="text-xs font-medium text-accent">Review resolution</span>}
+          </span>
+          <span className="ml-auto flex items-center gap-1.5 text-xs text-right text-secondary tabular-nums">
+            <span>
+              {age?.days > 0 ? (
+                <span title={date} className={ageColor}>{age.label}<span className="sr-only"> · {date}</span></span>
+              ) : date && (
+                <time dateTime={ticket.created_at} title={date}>
+                  <span className="@sm:hidden">{formatDate(ticket.created_at, 'MMM d')}</span>
+                  <span className="hidden @sm:inline">{date}</span>
+                </time>
+              )}
+            </span>
+            <ChevronRight aria-hidden="true" className="size-4 @2xl:hidden" />
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
 
 const Tickets = () => {
   const { user, hasPermission } = useAuth();
   const isDirector = user?.role === 'director' || user?.isDirector;
-  const isHr = user?.role === 'hr';
   // The server only lists other people's tickets for tickets:resolve holders
   // and Directors; everyone else sees just their own.
   const isAdminOrHr = isDirector || hasPermission('tickets:resolve');
-  // Directors always get every ticket, so the queue toggle is for resolvers.
-  const showQueueToggle = isAdminOrHr && !isDirector;
+
   const canRaiseTicket = hasPermission('tickets:create');
   const {
-    tickets, loading, isPlaceholder, error, fetchTickets, createTicket, updateTicket,
+    tickets, loading: fetching, refreshing, isPlaceholder, error, fetchTickets, createTicket, updateTicket,
     transferTicket, confirmCloseTicket, reopenTicket,
   } = useTickets(INITIAL_FILTERS);
 
   const [searchReset, setSearchReset] = useState(0);
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [selectedTicket, setSelectedTicket] = useState(null);
+  const [linkedTicket, setLinkedTicket] = useState(null);
   const [reopeningTicket, setReopeningTicket] = useState(null);
 
   // Filters live in the URL: /tickets?status=active&priority=urgent_high&view=all&q=vpn&sort=priority
   const [searchParams, setSearchParams] = useSearchParams();
   const query = readTicketQuery(searchParams, { worksTickets: isAdminOrHr });
-  const queueScope = showQueueToggle || query.view === 'my_tickets' ? query.view : 'my_queue';
+  const queueScope = !isAdminOrHr ? 'my_queue' : isDirector && query.view === 'my_queue' ? 'all' : query.view;
+  const showTeams = isAdminOrHr && queueScope === 'all';
   const setQuery = useCallback((changes) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -64,16 +125,17 @@ const Tickets = () => {
 
   // Which scope the current `tickets` list belongs to, so the deep-link
   // lookup below never searches a stale or still-loading list.
-  const scope = queueScope === 'my_queue' ? undefined : queueScope;
+  const scope = queueScope === 'my_queue' || (isDirector && queueScope === 'all') ? undefined : queueScope;
   const [loadedScope, setLoadedScope] = useState(null);
 
   // Deep link from notifications: /tickets?ticket=<id>
   const deepLinkId = searchParams.get('ticket');
-  const handledDeepLinkRef = useRef(null);
+  const loading = fetching || isPlaceholder || loadedScope !== queueScope;
+  const matchedTicket = !loading && tickets.find(t => String(t.id) === deepLinkId);
+  const selectedTicket = matchedTicket || (deepLinkId === String(linkedTicket?.id) ? linkedTicket : null);
 
   useEffect(() => {
     let cancelled = false;
-    setLoadedScope(null);
     fetchTickets({ scope }).then(() => {
       if (!cancelled) setLoadedScope(queueScope);
     });
@@ -90,46 +152,32 @@ const Tickets = () => {
   }, [setSearchParams]);
 
   useEffect(() => {
-    if (!deepLinkId) {
-      handledDeepLinkRef.current = null;
+    if (!deepLinkId || selectedTicket || loading) return;
+    if (!/^[1-9][0-9]{0,9}$/.test(deepLinkId)) {
+      toast.error('Invalid ticket link');
+      clearDeepLink();
       return;
     }
-    if (handledDeepLinkRef.current === deepLinkId || loadedScope !== queueScope) return;
-
-    const match = tickets.find(t => String(t.id) === deepLinkId);
-    if (match) {
-      handledDeepLinkRef.current = deepLinkId;
-      setSelectedTicket(match);
-      return;
-    }
-    // Not in the current view (e.g. another queue): fetch just that ticket.
-    // Ignore the answer if the user has moved on to a different link meanwhile.
-    handledDeepLinkRef.current = deepLinkId;
+    let active = true;
     ticketsApi.getById(deepLinkId)
-      .then((ticket) => {
-        if (ticket && handledDeepLinkRef.current === deepLinkId) setSelectedTicket(ticket);
+      .then(ticket => {
+        if (active) setLinkedTicket(ticket);
       })
-      .catch(() => {
-        if (handledDeepLinkRef.current !== deepLinkId) return;
-        toast.error(`Ticket ${ticketRef({ id: deepLinkId })} was not found or is no longer visible to you.`);
+      .catch(err => {
+        if (!active) return;
+        toast.error(err.response?.status === 404
+          ? `Ticket ${ticketRef({ id: deepLinkId })} was not found or is no longer visible to you.`
+          : 'Could not load this ticket. Please try again.');
         clearDeepLink();
       });
-  }, [deepLinkId, tickets, loadedScope, queueScope, clearDeepLink]);
+    return () => { active = false; };
+  }, [deepLinkId, selectedTicket, loading, clearDeepLink]);
 
-  // /tickets?new=1 (e.g. "Raise ticket" in global search) opens the form.
-  const wantsNewTicket = searchParams.get('new') === '1';
-  useEffect(() => {
-    if (!wantsNewTicket) return;
-    if (canRaiseTicket) setIsCreateModalOpen(true);
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.delete('new');
-      return next;
-    }, { replace: true });
-  }, [wantsNewTicket, canRaiseTicket, setSearchParams]);
+  const isCreateModalOpen = canRaiseTicket && !deepLinkId && searchParams.get('new') === '1';
+  const openCreate = () => setQuery({ new: 1 });
 
   const closeTicketDetails = useCallback(() => {
-    setSelectedTicket(null);
+    setLinkedTicket(null);
     clearDeepLink();
   }, [clearDeepLink]);
 
@@ -137,7 +185,9 @@ const Tickets = () => {
   const active = filterTickets(scoped, { status: 'active' });
   const totals = { all: scoped.length, active: active.length, done: scoped.length - active.length };
   const statusOptions = STATUS_FILTERS.map(option => ({
-    ...option, count: loading || isPlaceholder || error ? undefined : totals[option.value],
+    ...option,
+    label: option.value === 'active' ? <><span className="sm:hidden" aria-hidden="true">Active</span><span className="max-sm:sr-only">{option.label}</span></> : option.label,
+    count: loading || error ? undefined : totals[option.value],
   }));
   const visibleTickets = sortTickets(query.status === 'all' ? scoped : query.status === 'active' ? active
     : filterTickets(scoped, { status: 'done' }), query.sort);
@@ -150,193 +200,93 @@ const Tickets = () => {
   const showEmployee = isAdminOrHr && queueScope !== 'my_tickets';
 
   return (
-    <div className="max-w-7xl mx-auto space-y-6">
+    <div className="max-w-7xl mx-auto space-y-4">
       <PageHeader
-        icon={TicketIcon}
         title="Support Tickets"
-        subtitle={isAdminOrHr && queueScope !== 'my_tickets' ? 'Manage employee requests and issues.' : 'Track your support requests.'}
+        className="max-sm:[&>div:first-child]:basis-auto max-sm:[&_h1]:text-lg max-sm:gap-1"
         actions={canRaiseTicket && (
-          <Button onClick={() => setIsCreateModalOpen(true)}>
+          <Button className="max-sm:px-2! max-sm:text-xs!" onClick={openCreate}>
             <Plus className="w-4 h-4" aria-hidden="true" />
             Raise Ticket
           </Button>
         )}
       />
 
-      {/* Filters */}
-      <div className="space-y-3 rounded-2xl border border-border p-3 sm:p-4 bg-surface shadow-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl label="Ticket status" value={query.status} onChange={(status) => setQuery({ status })} options={statusOptions} size="sm" />
-
-          {showQueueToggle && (
-            <SegmentedControl
-              label="Ticket queue"
-              value={queueScope}
-              onChange={(view) => setQuery({ view })}
-              options={[
-                // No admin type means no queue is assigned; don't guess one.
-                { value: 'my_queue', label: user?.adminType ? `My Queue (${QUEUE_SHORT_LABELS[user.adminType] || user.adminType})` : 'My Queue' },
-                { value: 'all', label: 'All Tickets' },
-                ...(isHr ? [{ value: 'my_tickets', label: 'Raised by Me' }] : []),
-              ]}
-            />
-          )}
-          {query.queue && (
-            <button
-              type="button"
-              onClick={() => setQuery({ queue: undefined })}
-              className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/15 cursor-pointer"
-              aria-label={`Remove filter: ${queueLabel(query.queue)} tickets only`}
-            >
-              {queueLabel(query.queue)} only <X className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-        <div className="grid grid-cols-2 lg:grid-cols-[minmax(0,1fr)_auto_auto] gap-2 [&>div:first-child]:max-lg:col-span-2">
-          <SearchBar
-            key={searchReset}
-            maxLength={100}
-            initialValue={query.q}
-            onSearch={handleSearch}
-            label="Search tickets"
-            placeholder={showEmployee ? 'Search by title, person, device or TK number…' : 'Search by title, device or TK number…'}
-          />
-          <Select aria-label="Priority" value={query.priority} onChange={(e) => setQuery({ priority: e.target.value })} className="lg:w-44! min-w-0">
-            {PRIORITY_FILTERS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </Select>
-          <Select aria-label="Sort tickets" value={query.sort} onChange={(e) => setQuery({ sort: e.target.value })} className="lg:w-44! min-w-0">
-            {SORTS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </Select>
-        </div>
-      </div>
-
-      {error && (
-        <div role="alert" className="bg-error/10 border border-error/20 text-error rounded-lg p-4 flex items-center gap-3">
-          <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
-          <p className="text-sm font-medium flex-1">{error}</p>
-          <Button variant="secondary" size="sm" disabled={loading} onClick={() => fetchTickets({ scope })}>Retry</Button>
-        </div>
-      )}
-
-      {/* Tickets (the empty state sits outside the table so it isn't
-          clipped by the sideways-scrolling area). Skeleton rows only on the
-          first load; switching views or reloading keeps the rows. */}
-      {error && !visibleTickets.length ? null : !loading && visibleTickets.length === 0 ? (
-        <EmptyState
-          icon={TicketIcon}
-          title="No Tickets Found"
-          description={isFiltered
-            ? 'No tickets match these filters.'
-            : (canRaiseTicket ? 'Nothing here yet. Raise a ticket to report a problem or request something.' : 'There are no tickets in this view.')}
-          actionText={isFiltered ? 'Clear Filters' : (canRaiseTicket ? 'Raise Ticket' : undefined)}
-          onAction={isFiltered
-            ? clearFilters
-            : (canRaiseTicket ? () => setIsCreateModalOpen(true) : undefined)}
-        />
-      ) : (
-      <>
-      <div className="flex items-center justify-between gap-3 text-xs text-secondary">
-        <span role="status">{loading || isPlaceholder ? 'Loading tickets…' : `${visibleTickets.length} ticket${visibleTickets.length === 1 ? '' : 's'} shown`}</span>
-        {isFiltered && <Button variant="ghost" size="sm" onClick={clearFilters}>Clear Filters</Button>}
-      </div>
-      {/* Phones: one card per ticket */}
-      <ul aria-label="Support tickets" aria-busy={loading || undefined} className="lg:hidden space-y-3">
-        {loading ? [1, 2, 3].map((i) => (
-          <li key={i} className="bg-surface border border-border rounded-xl p-4 animate-pulse space-y-2">
-            <div className="h-4 bg-raised rounded w-48" />
-            <div className="h-3 bg-raised rounded w-32" />
-          </li>
-        )) : visibleTickets.map((ticket) => (
-          <li key={ticket.id} className="relative bg-surface border border-border rounded-xl shadow-sm p-4 space-y-2 hover:border-accent/50 transition-colors focus-within:ring-2 focus-within:ring-accent">
-            <button type="button" className="absolute inset-0 rounded-xl cursor-pointer"
-              aria-label={`Open ticket ${ticketRef(ticket)}: ${ticket.title}`} onClick={() => setSelectedTicket(ticket)} />
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="font-semibold text-primary line-clamp-2 wrap-anywhere">{ticket.title}</div>
-                <div className="text-xs text-secondary truncate mt-0.5">{ticket.description || 'No description'}</div>
-              </div>
-              <span className="font-mono text-xs text-secondary shrink-0">{ticketRef(ticket)}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <StatusBadge status={ticket.status} />
-              <PriorityBadge priority={ticket.priority} />
-              <TicketAgeBadge ticket={ticket} />
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-secondary">
-              <TicketTypeBadge type={ticket.type} />
-              {showEmployee && <span>{ticket.employee_name || `Employee #${ticket.employee_id}`}</span>}
-              <span>{formatDate(ticket.created_at)}</span>
-            </div>
-          </li>
-        ))}
-      </ul>
-
-      <div className="hidden lg:block bg-surface border border-border rounded-2xl shadow-sm overflow-hidden">
-        <div className={`overflow-x-auto pb-1 transition-opacity ${isPlaceholder ? 'opacity-60' : ''}`}>
-          <table aria-label="Support tickets" aria-busy={loading || isPlaceholder || undefined} className="w-full text-left text-sm whitespace-nowrap">
-            <thead className="bg-base border-b border-border text-secondary">
-              <tr>
-                <th scope="col" className={TH}>Ticket</th>
-                <th scope="col" className={TH}>Title</th>
-                <th scope="col" className={TH}>Priority</th>
-                <th scope="col" className={TH}>Status</th>
-                {showEmployee && <th scope="col" className={TH}>Raised by</th>}
-                <th scope="col" className={`${FROM_XL} ${TH}`}>Type</th>
-                <th scope="col" className={`${FROM_XL} ${TH}`}>Date</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {loading ? (
-                [1, 2, 3].map((i) => (
-                  <tr key={i} className="animate-pulse">
-                    <td className={TD}><div className="h-4 bg-raised rounded w-14" /></td>
-                    <td className={TD}><div className="h-4 bg-raised rounded w-48" /></td>
-                    <td className={TD}><div className="h-4 bg-raised rounded w-14" /></td>
-                    <td className={TD}><div className="h-4 bg-raised rounded w-20" /></td>
-                    {showEmployee && <td className={TD}><div className="h-4 bg-raised rounded w-24" /></td>}
-                    <td className={`${FROM_XL} ${TD}`}><div className="h-4 bg-raised rounded w-16" /></td>
-                    <td className={`${FROM_XL} ${TD}`}><div className="h-4 bg-raised rounded w-24" /></td>
-                  </tr>
-                ))
-              ) : (
-                visibleTickets.map((ticket) => (
-                  <tr
-                    key={ticket.id}
-                    onClick={() => setSelectedTicket(ticket)}
-                    className="hover:bg-accent/5 transition-colors cursor-pointer group focus-visible:-outline-offset-2"
-                  >
-                    <td className={`${TD} font-mono text-xs text-secondary group-hover:text-accent`}>{ticketRef(ticket)}</td>
-                    <td className={TD}>
-                      <button type="button" className="text-left cursor-pointer font-semibold text-primary max-w-xs whitespace-normal wrap-anywhere line-clamp-2"
-                        aria-label={`Open ticket ${ticketRef(ticket)}: ${ticket.title}`}>{ticket.title}</button>
-                      <div className="text-xs text-secondary truncate max-w-56 mt-0.5">{ticket.description || 'No description'}</div>
-                    </td>
-                    <td className={TD}><PriorityBadge priority={ticket.priority} /></td>
-                    <td className={TD}>
-                      <div className="flex items-center gap-1.5">
-                        <StatusBadge status={ticket.status} />
-                        <TicketAgeBadge ticket={ticket} />
-                      </div>
-                    </td>
-                    {showEmployee && (
-                      <td className={`${TD} text-secondary`}>{ticket.employee_name || `Employee #${ticket.employee_id}`}</td>
-                    )}
-                    <td className={`${FROM_XL} ${TD}`}><TicketTypeBadge type={ticket.type} /></td>
-                    <td className={`${FROM_XL} ${TD} text-secondary`}>{formatDate(ticket.created_at)}</td>
-                  </tr>
-                ))
+      <section aria-label="Ticket inbox" className="@container bg-surface border border-border rounded-xl">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-border px-3 sm:px-5">
+          <SegmentedControl label="Ticket status" value={query.status} onChange={status => setQuery({ status })}
+            underline className={`max-sm:[&_button]:px-0! ${isAdminOrHr ? 'max-sm:justify-between max-sm:w-full' : 'max-sm:gap-x-4'}`} options={statusOptions} />
+          <div className={`flex items-center gap-1 ${isAdminOrHr ? 'max-sm:w-full' : 'ml-auto'}`}>
+            {isAdminOrHr && (
+              <FilterSelect label="Ticket queue" value={queueScope}
+                onChange={view => setQuery({ view, queue: undefined, status: view === 'my_tickets' ? 'all' : 'active' })}
+                options={[
+                  ...(!isDirector ? [{ value: 'my_queue', label: user.adminType ? `My queue · ${queueLabel(user.adminType)}` : 'My queue', shortLabel: user.adminType ? `${queueLabel(user.adminType, { short: true })} queue` : 'My queue' }] : []),
+                  { value: 'all', label: 'All tickets' },
+                  { value: 'my_tickets', label: 'Raised by me' },
+                ]} />
+            )}
+            <span role="status" className="sr-only">{loading ? 'Loading tickets…' : error ? 'Queue unavailable' : `${visibleTickets.length} ticket${visibleTickets.length === 1 ? '' : 's'} shown`}</span>
+            <div className="ml-auto flex items-center">
+              {isFiltered && visibleTickets.length > 0 && (
+                <Button variant="ghost" size="sm" className="px-2!" aria-label="Clear Filters" title="Clear filters" onClick={clearFilters}>
+                  <X className="size-3.5" aria-hidden="true" />Clear
+                </Button>
               )}
-            </tbody>
-          </table>
+              <Button variant="ghost" size="sm" className="px-2!" aria-label="Refresh tickets" title="Refresh tickets" disabled={loading || refreshing} onClick={() => fetchTickets({ scope })}>
+                <RefreshCw aria-hidden="true" className={`size-4 ${refreshing ? 'motion-safe:animate-spin' : ''}`} />
+              </Button>
+            </div>
+          </div>
         </div>
-      </div>
-      </>
-      )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 sm:px-5 py-2.5">
+          <div className="flex-1 basis-48 min-w-0 [&_input]:shadow-none [&_input]:h-9 max-sm:[&_input]:h-11">
+            <SearchBar key={searchReset} maxLength={100} initialValue={query.q} onSearch={handleSearch}
+              label="Search tickets" placeholder="Search tickets" />
+          </div>
+          <div role="group" aria-label="Ticket filters" className="flex flex-wrap items-center gap-x-1 max-sm:w-full max-sm:justify-between">
+            {(showTeams || query.queue) && (
+              <FilterSelect label="Filter by team" value={query.queue} active={!!query.queue} options={teams} onChange={queue => setQuery({ queue })} />
+            )}
+            <FilterSelect label="Priority" value={query.priority} active={query.priority !== 'all'} options={PRIORITY_FILTERS}
+              onChange={priority => setQuery({ priority })} />
+            <FilterSelect label="Sort tickets" value={query.sort} icon={ArrowDownWideNarrow} options={SORTS} onChange={sort => setQuery({ sort })} />
+          </div>
+        </div>
+
+        {error && (
+          <div role="alert" className="bg-error/10 border border-error/20 text-error rounded-lg p-4 flex items-center gap-3">
+            <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+            <p className="text-sm font-medium flex-1">{error}</p>
+            <Button variant="secondary" size="sm" disabled={loading} onClick={() => fetchTickets({ scope })}>Retry</Button>
+          </div>
+        )}
+
+        {loading ? (
+          <div aria-hidden="true" className="p-4 space-y-2">{[1, 2, 3].map(i => <div key={i} className="h-16 bg-raised rounded-lg motion-safe:animate-pulse" />)}</div>
+        ) : visibleTickets.length ? (
+          <>
+            <div aria-hidden="true" className={`${rowLayout} hidden! @2xl:grid! border-y border-border bg-base/60 px-5 py-2.5 text-xs font-medium text-secondary`}>
+              <span>Ticket</span><span className="hidden @4xl:block">{showEmployee ? 'Requester · Team' : 'Team'}</span><span>Priority</span><span>Status</span><span className="text-right">Created</span>
+            </div>
+            <ul aria-label="Support tickets" aria-busy={refreshing} className="divide-y divide-border border-t border-border @2xl:border-0">
+              {visibleTickets.map(ticket => <TicketRow key={ticket.id} ticket={ticket} userId={user?.id} showEmployee={showEmployee}
+                onOpen={() => setQuery({ ticket: ticket.id })} />)}
+            </ul>
+          </>
+        ) : !error && (
+          <EmptyState icon={TicketIcon} title={isFiltered ? 'No matching tickets' : 'No tickets yet'}
+            description={isFiltered ? 'Try another status, team or search.' : canRaiseTicket ? 'Raise a ticket to report a problem or request equipment.' : 'There are no tickets in this view.'}
+            actionText={isFiltered ? 'Clear Filters' : canRaiseTicket ? 'Raise Ticket' : undefined}
+            onAction={isFiltered ? clearFilters : canRaiseTicket ? openCreate : undefined} />
+        )}
+      </section>
 
       <CreateTicketModal
         isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
+        onClose={() => setQuery({ new: null })}
         onSubmit={createTicket}
+        onCreated={created => setQuery({ new: null, ticket: created?.id })}
       />
 
       <TicketDetailsModal

@@ -86,8 +86,8 @@ function DesktopPanel({ items, isOpen, activePath, userId }) {
   const entry = item => (
     <Link key={item.path} to={item.path} aria-current={activePath === item.path ? 'page' : undefined} aria-label={item.name}
       {...prefetchHandlers(item.path, isOpen ? undefined : hint(item.name))}
-      className={`relative flex items-center shrink-0 rounded-[10px] overflow-hidden transition-colors h-10 text-sm focus-visible:-outline-offset-2
-          ${activePath === item.path ? 'font-semibold text-accent bg-accent/10 before:absolute before:left-0 before:h-5 before:w-[3px] before:rounded-r-full before:bg-accent' : 'font-medium text-secondary hover:text-primary hover:bg-primary/5'}`
+      className={`relative flex items-center shrink-0 rounded-lg overflow-hidden transition-colors h-10 text-sm focus-visible:-outline-offset-2
+          ${activePath === item.path ? 'font-semibold text-accent bg-accent/8' : 'font-medium text-secondary hover:text-primary hover:bg-primary/5'}`
       }>
       <span className="grid place-items-center w-12 shrink-0"><item.icon className="size-[19px]" aria-hidden="true" /></span>
       <span className={`whitespace-nowrap transition-opacity duration-150 ${isOpen ? 'opacity-100 motion-safe:delay-75' : 'opacity-0'}`}>{item.name}</span>
@@ -187,7 +187,7 @@ const Sidebar = ({ isOpen, moreOpen, showPanel }) => {
   return (
       <aside
         aria-label="Main navigation"
-        className={`app-glass fixed z-40 flex select-none transition-[width] duration-200 ease-out
+        className={`app-nav fixed z-40 flex select-none transition-[width] duration-200 ease-out
           bottom-0 left-0 right-0 w-full flex-row items-stretch
           h-[calc(4rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] border-t border-border
           md:top-0 md:bottom-auto md:right-auto md:h-dvh md:w-(--sidebar-size)

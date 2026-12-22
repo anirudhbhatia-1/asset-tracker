@@ -63,7 +63,7 @@ const MainLayout = () => {
         <OfflineBanner />
         <TopBar sidebarOpen={isSidebarOpen} toggleSidebar={toggleSidebar} panel={panel?.name} showPanel={showPanel} />
         {/* overflow-x-clip (not overflow-auto) so position: sticky children stick to the window scroll */}
-        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 xl:p-10 overflow-x-clip scroll-mt-20 focus:outline-none">
+        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 p-4 sm:p-6 lg:px-8 xl:px-10 lg:py-7 overflow-x-clip scroll-mt-20 focus:outline-none">
           {/* A page that fails to render shows a friendly error here; the
               sidebar and top bar keep working. */}
           <RouteErrorBoundary>

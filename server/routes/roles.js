@@ -64,7 +64,7 @@ router.get('/', requirePermission('roles:read'), async (req, res, next) => {
                WHERE rp.role_id = r.id
              ), '[]'::json) as permissions,
              (SELECT COUNT(*) FROM employees e
-              WHERE (e.role_id = r.id OR e.role = LOWER(r.name)) AND e.deleted_at IS NULL) as active_user_count
+              WHERE (e.role_id = r.id OR (e.role_id IS NULL AND e.role = LOWER(r.name))) AND e.deleted_at IS NULL) as active_user_count
       FROM roles r
       ORDER BY r.is_director DESC, r.is_system DESC, r.name ASC
     `);
@@ -143,7 +143,7 @@ router.get('/:id', [
 // POST /api/roles — create a new role
 router.post('/', [
   requirePermission('roles:manage'),
-  body('name').notEmpty().withMessage('Role name is required').trim().isLength({ max: 100 }),
+  body('name').isString().bail().trim().notEmpty().withMessage('Role name is required').isLength({ max: 100 }),
   body('description').optional().isString().trim(),
   body('adminType').optional({ nullable: true }).isIn(['it', 'hardware', 'hr', null]).withMessage('Invalid adminType'),
   body('permissionKeys').optional().isArray().withMessage('permissionKeys must be an array'),
@@ -214,7 +214,7 @@ router.post('/', [
 router.put('/:id', [
   requirePermission('roles:manage'),
   param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
-  body('name').optional().notEmpty().withMessage('Role name cannot be empty').trim().isLength({ max: 100 }),
+  body('name').optional().isString().bail().trim().notEmpty().withMessage('Role name cannot be empty').isLength({ max: 100 }),
   body('description').optional().isString().trim(),
   body('adminType').optional({ nullable: true }).isIn(['it', 'hardware', 'hr', null]).withMessage('Invalid adminType'),
   body('permissionKeys').optional().isArray().withMessage('permissionKeys must be an array'),
@@ -246,7 +246,7 @@ router.put('/:id', [
       }
     }
 
-    await withTransaction(async (client) => {
+    const updated = await withTransaction(async (client) => {
       // Lock the role first so the "before" permissions and fields are the
       // ones this update replaces, even with concurrent edits.
       const { rows: [lockedRole] } = await client.query('SELECT * FROM roles WHERE id = $1 FOR UPDATE', [roleId]);
@@ -263,13 +263,13 @@ router.put('/:id', [
             admin_type = $3
         WHERE id = $4
       `, [
-        name && !currentRole.is_system ? name : currentRole.name,
-        description !== undefined ? description : currentRole.description,
-        adminType !== undefined ? adminType : currentRole.admin_type,
+        name && !lockedRole.is_system ? name : lockedRole.name,
+        description !== undefined ? description : lockedRole.description,
+        adminType !== undefined ? adminType : lockedRole.admin_type,
         roleId
       ]);
       // Everyone holding the role works the role's ticket queue.
-      const queueAfter = adminType !== undefined ? adminType : currentRole.admin_type;
+      const queueAfter = adminType !== undefined ? adminType : lockedRole.admin_type;
       if ((queueAfter || null) !== (lockedRole.admin_type || null)) {
         await client.query('UPDATE employees SET admin_type = $1 WHERE role_id = $2', [queueAfter || null, roleId]);
       }
@@ -289,8 +289,8 @@ router.put('/:id', [
       const keysAfter = await getRolePermissionKeys(client, roleId);
       const added = keysAfter.filter((key) => !keysBefore.includes(key));
       const removed = keysBefore.filter((key) => !keysAfter.includes(key));
-      const newName = name && !currentRole.is_system ? name : currentRole.name;
-      const newAdminType = adminType !== undefined ? adminType : currentRole.admin_type;
+      const newName = name && !lockedRole.is_system ? name : lockedRole.name;
+      const newAdminType = adminType !== undefined ? adminType : lockedRole.admin_type;
       const renamed = newName !== lockedRole.name;
       const adminTypeChanged = (newAdminType || null) !== (lockedRole.admin_type || null);
       if (added.length > 0 || removed.length > 0 || renamed || adminTypeChanged) {
@@ -307,18 +307,19 @@ router.put('/:id', [
           },
         });
       }
+      return {
+        id: roleId,
+        name: newName,
+        description: description !== undefined ? description : lockedRole.description,
+        isSystem: lockedRole.is_system,
+        isDirector: lockedRole.is_director,
+        adminType: newAdminType,
+        permissionKeys: keysAfter,
+      };
     });
 
     res.status(200).json({
-      data: {
-        id: roleId,
-        name: name || currentRole.name,
-        description: description !== undefined ? description : currentRole.description,
-        isSystem: currentRole.is_system,
-        isDirector: currentRole.is_director,
-        adminType: adminType !== undefined ? adminType : currentRole.admin_type,
-        permissionKeys: permissionKeys || []
-      },
+      data: updated,
       message: 'Role updated successfully'
     });
   } catch (err) {

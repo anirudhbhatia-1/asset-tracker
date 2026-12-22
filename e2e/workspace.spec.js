@@ -81,14 +81,19 @@ test('an invalid replacement workbook removes the previous import confirmation',
   await expect(confirm).toHaveCount(0);
 });
 
-test('clearing a long department strip reveals the selected filter', async ({ page }) => {
+test('department filters can be selected and reset in a large directory', async ({ page }) => {
   await openWorkspace(page, '/employees', { employees: Array.from({ length: 24 }, (_, i) => ({
     id: i + 2, name: 'Employee ' + i, department: 'Department ' + (100 + i), email: i + '@example.test',
   })) });
-  const strip = page.getByRole('group', {name: 'Filter by department'});
-  await strip.getByRole('button', {name: 'Department 123'}).click();
+  await page.getByLabel('Search employees').waitFor();
+  const toggle = page.getByRole('button', {name: 'Filters', exact: true});
+  if (await toggle.isVisible()) await toggle.click();
+  const filter = page.getByLabel('Filter by department');
+  await filter.selectOption({label: 'Department 123'});
+  await expect(page.getByText('1 of 24 employees')).toBeVisible();
   await page.getByRole('button',{name:'Clear filters'}).click();
-  await expect(strip.getByRole('button', {pressed: true})).toBeInViewport({ ratio: 0.99 });
+  await expect(filter).toHaveValue('');
+  await expect(page.getByText('24 of 24 employees')).toBeVisible();
 });
 
 test('clearing ticket filters cancels a pending search', async ({ page }) => {

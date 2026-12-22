@@ -1,29 +1,34 @@
 import { useState, useEffect } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { getRoles } from '../api/employeesApi';
 
 // Used when GET /roles fails (e.g. the viewer lacks roles:read). Values are
 // role names, which the server also accepts.
 const FALLBACK_ROLES = [
   { value: 'employee', name: 'Employee', description: 'View own assets & raise tickets' },
-  { value: 'hr', name: 'HR', description: 'Onboarding & employee management' },
-  { value: 'admin', name: 'Admin', description: 'Full system access' },
 ];
 
 // Role options for pickers, including custom roles. Option values are role
 // ids (as strings) when loaded from the API.
 export default function useRoles(enabled = true) {
+  const { user, hasPermission } = useAuth();
+  const director = user?.isDirector || user?.role === 'director';
   const [roles, setRoles] = useState(FALLBACK_ROLES);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !hasPermission('roles:read')) return;
     let cancelled = false;
     setLoading(true);
     getRoles()
       .then((res) => {
         const list = res.data?.data;
         if (!cancelled && Array.isArray(list) && list.length > 0) {
-          setRoles(list.map((r) => ({ value: String(r.id), name: r.name, description: r.description || '' })));
+          const options = list.filter(item => director || (item.isSystem && item.name.toLowerCase() === 'employee')
+            || (!item.isDirector && (item.permissions || []).every(perm => hasPermission(perm.key))))
+            .map(r => ({ value: String(r.id), name: r.name, description: r.description || '' }));
+          if (!options.some(item => item.name.toLowerCase() === 'employee')) options.push(...FALLBACK_ROLES);
+          setRoles(options);
         }
       })
       .catch((err) => {
@@ -33,7 +38,7 @@ export default function useRoles(enabled = true) {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [enabled]);
+  }, [enabled, director, hasPermission]);
 
   return { roles, loading };
 }
@@ -50,5 +55,5 @@ export function findRoleValue(roles, employee) {
 
 // The default "Employee" role option value, if present.
 export function defaultRoleValue(roles) {
-  return roles.find((r) => r.name.toLowerCase() === 'employee')?.value || roles[0]?.value || 'employee';
+  return roles.find((r) => r.name.toLowerCase() === 'employee')?.value || 'employee';
 }

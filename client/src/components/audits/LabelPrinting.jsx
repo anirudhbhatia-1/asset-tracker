@@ -3,9 +3,10 @@ import toast from 'react-hot-toast';
 import { Printer, QrCode, Search } from 'lucide-react';
 import { assetAuditsApi } from '../../api/assetAuditsApi';
 import { createPeopleMatcher } from '../../utils/peopleSearch';
-import { groupPeople, itemsFor, personState, readyItems, withItems } from '../../utils/labelSelection';
+import { groupPeople, itemsFor, personState, readyItems, samePrintDetails, withItems } from '../../utils/labelSelection';
 import { ITEM_RESULTS } from '../../utils/assetAudits';
 import { formatDate } from '../../utils/formatters';
+import FilterSelect from '../ui/FilterSelect';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import Pill from '../ui/Pill';
@@ -27,9 +28,8 @@ function PersonCheckbox({ person, state, onChange }) {
 
 // A batch entry is kept only while the label it would print is unchanged.
 function sameLabel(a, b) {
-  return a && a.assetId === b.assetId && a.employeeId === b.employeeId &&
-    a.assetTag === b.assetTag && a.serialNumber === b.serialNumber &&
-    a.result === b.result && a.printedAt === b.printedAt;
+  return samePrintDetails(a, b) && a.serialNumber === b.serialNumber &&
+    a.employeeId === b.employeeId && a.employeeName === b.employeeName && a.employeeEmail === b.employeeEmail;
 }
 
 /**
@@ -157,13 +157,13 @@ export default function LabelPrinting({ canConfirm, batch, setBatch }) {
           <input type="search" className={`${controlClass()} pl-9! bg-surface! h-11`} aria-label="Find employees for labels"
             placeholder="Name, email or department" value={query} onChange={e => setQuery(e.target.value)} />
         </div>
-        <select aria-label="Label status" value={status} onChange={e => setStatus(e.target.value)} className={`${controlClass()} sm:w-auto! bg-surface! h-11`}>
-          <option value="all">All employees</option>
-          <option value="ready">Verified and unprinted</option>
-          <option value="partial">Partly printed</option>
-          <option value="printed">Fully printed</option>
-          <option value="selected">Selected employees</option>
-        </select>
+        <FilterSelect label="Label status" value={status} onChange={setStatus} active={status !== 'all'} options={[
+          { value: 'all', label: 'All employees' },
+          { value: 'ready', label: 'Verified and unprinted' },
+          { value: 'partial', label: 'Partly printed' },
+          { value: 'printed', label: 'Fully printed' },
+          { value: 'selected', label: 'Selected employees' },
+        ]} />
         <label className="flex items-center gap-2 text-sm cursor-pointer">
           <input type="checkbox" className="size-4 accent-accent" checked={includePrinted} onChange={e => toggleIncludePrinted(e.target.checked)} />
           Include already printed
@@ -246,7 +246,12 @@ export default function LabelPrinting({ canConfirm, batch, setBatch }) {
 
       <QrLabelsModal isOpen={!!preview} assets={preview || []} validateLabels={validate}
         onClose={() => setPreview(null)} onConfirm={canConfirm ? async items => {
-          await assetAuditsApi.confirmLabels(items);
+          try {
+            await assetAuditsApi.confirmLabels(items);
+          } catch (err) {
+            if (err.response?.status === 409) refresh();
+            throw err;
+          }
           refresh(items);
         } : undefined} />
     </section>

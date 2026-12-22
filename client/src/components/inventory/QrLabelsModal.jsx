@@ -33,7 +33,9 @@ export default function QrLabelsModal({ isOpen, ...props }) {
 }
 
 function LabelPreview({ onClose, assets = [], isSelected, validateLabels, onConfirm }) {
-  const printable = assets.filter(asset => asset.assetTag);
+  const printable = useMemo(() => assets.filter(asset =>
+    asset.assetTag && typeof asset.serialNumber === 'string' && asset.serialNumber.trim()), [assets]);
+  const skipped = assets.length - printable.length;
   const [excluded, setExcluded] = useState(() => new Set(
     isSelected ? printable.filter(asset => !isSelected(asset)).map(asset => asset.id) : []
   ));
@@ -55,10 +57,10 @@ function LabelPreview({ onClose, assets = [], isSelected, validateLabels, onConf
 
   // Laying out hundreds of labels is worth skipping when nothing changed.
   const pages = useMemo(() => layoutLabelPages(groupLabels(
-    assets.filter(asset => asset.assetTag && !excluded.has(asset.id))
+    printable.filter(asset => !excluded.has(asset.id))
       .map(asset => ({ ...asset, size: resolveLabelSize(asset.categoryName, asset.labelSettings) })),
     { headings }
-  ), orientation), [assets, excluded, headings, orientation]);
+  ), orientation), [printable, excluded, headings, orientation]);
 
   useEffect(() => () => pending.current?.abort(), []);
 
@@ -172,6 +174,12 @@ function LabelPreview({ onClose, assets = [], isSelected, validateLabels, onConf
       )}
     >
       <div className="space-y-4">
+        {!printed && skipped > 0 && (
+          <p role="alert" className="text-sm text-warning">
+            {skipped} {skipped === 1 ? 'asset needs' : 'assets need'} a serial number and asset ID before printing.
+            {' '}{assets.filter(asset => !printable.includes(asset)).map(asset => asset.assetTag || asset.name).join(', ')}
+          </p>
+        )}
         {printed ? (
           <div role="status" className="rounded-xl bg-accent/5 p-4 text-sm">
             <p className="font-semibold">Confirm successful labels ({selected.length} of {printed.length})</p>
@@ -239,7 +247,7 @@ function LabelPreview({ onClose, assets = [], isSelected, validateLabels, onConf
               {pages.length ? (
                 <LabelPages pages={pages} orientation={orientation} cutLines={cutLines}
                   footer={footer} />
-              ) : <p className="text-sm text-secondary text-center py-10">Select at least one label.</p>}
+              ) : <p className="text-sm text-secondary text-center py-10">{printable.length ? 'Select at least one label.' : 'No printable labels.'}</p>}
             </div>
           )}
         </div>

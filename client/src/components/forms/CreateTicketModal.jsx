@@ -1,22 +1,26 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Loader2, Wrench, PackagePlus } from 'lucide-react';
+import SegmentedControl from '../ui/SegmentedControl';
 import { useAuth } from '../../context/AuthContext';
 import { getEmployeeAssets } from '../../api/employeesApi';
 import { getCategories } from '../../api/categoriesApi';
-import toast from 'react-hot-toast';
 import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
 import Field, { Input, Select, Textarea } from '../ui/Field';
 import { DEFAULT_PRIORITY, PRIORITIES, QUEUE_HINTS, defaultQueueFor, queueLabel, resolveRequestedItem } from '../../utils/ticketMeta';
 
 const TYPES = [
-  { value: 'issue', label: 'Report a Problem', hint: 'Something is broken or not working', icon: Wrench },
-  { value: 'request', label: 'Request Something', hint: 'New equipment or accessories', icon: PackagePlus },
+  { value: 'issue', label: 'Report a problem' },
+  { value: 'request', label: 'Make a request' },
 ];
 
-const PRIORITY_HINT = 'High and Urgent tickets go to another team if nobody starts on them within 10 minutes. Choose Urgent only if you can’t work.';
+const PRIORITY_HINT = {
+  low: 'This can wait.',
+  medium: 'You can keep working for now.',
+  high: 'Work is disrupted. Escalates after 10 minutes without a response.',
+  urgent: 'Work is blocked. Escalates after 10 minutes without a response.',
+};
 
-const CreateTicketModal = ({ isOpen, onClose, onSubmit, initialType = 'issue', initialAssetId = '' }) => {
+const TicketForm = ({ isOpen, onClose, onSubmit, onCreated, initialType = 'issue', initialAssetId = '' }) => {
   const { user } = useAuth();
   const [type, setType] = useState(initialType);
   const [title, setTitle] = useState('');
@@ -31,7 +35,9 @@ const CreateTicketModal = ({ isOpen, onClose, onSubmit, initialType = 'issue', i
 
   const [myAssets, setMyAssets] = useState([]);
   const [categories, setCategories] = useState([]);
-  const [loadingContext, setLoadingContext] = useState(false);
+  const [context, setContext] = useState('loading');
+  const [retry, setRetry] = useState(0);
+  const [submitError, setSubmitError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [titleError, setTitleError] = useState(null);
   const titleInputRef = useRef(null);
@@ -41,67 +47,43 @@ const CreateTicketModal = ({ isOpen, onClose, onSubmit, initialType = 'issue', i
   // HR raising a ticket would not target themselves.
   const queues = ['it', 'hardware', ...(user?.role !== 'hr' ? ['hr'] : [])];
 
+  // The optional lookup never blocks writing or sending a ticket.
   useEffect(() => {
-    if (isOpen) {
-      setType(initialType);
-      setTargetAdminType(defaultQueueFor(initialType));
-      setDepartmentChosen(false);
-      setAssetId(initialAssetId);
+    if (!isOpen) return;
+    let active = true;
+    const issue = type === 'issue';
+    const load = issue ? (userId ? getEmployeeAssets(userId) : Promise.resolve({ data: [] })) : getCategories();
+    load.then(res => {
+      if (!active) return;
+      const rows = res.data?.data ?? res.data;
+      if (!Array.isArray(rows)) throw new Error('Invalid options');
+      if (issue) {
+        setMyAssets(rows);
+        setAssetId(previous => rows.some(item => String(item.id) === String(previous)) ? previous : '');
+      } else setCategories(rows);
+      setContext('ready');
+    }).catch(() => {
+      if (!active) return;
+      setContext('failed');
+    });
+    return () => { active = false; };
+  }, [isOpen, userId, type, retry]);
 
-      const fetchData = async () => {
-        setLoadingContext(true);
-        try {
-          const catPromise = getCategories()
-            .then(res => setCategories(res.data?.data || res.data || []))
-            .catch(err => {
-              console.error('Failed to load categories for ticket form:', err);
-              if (err.response?.status !== 403) {
-                toast.error('Failed to load categories');
-              }
-            });
-
-          const assetPromise = userId
-            ? getEmployeeAssets(userId)
-                .then(res => setMyAssets(res.data?.data || res.data || []))
-                .catch(err => console.error('Failed to load employee assets for ticket form:', err))
-            : Promise.resolve();
-
-          await Promise.allSettled([catPromise, assetPromise]);
-        } finally {
-          setLoadingContext(false);
-        }
-      };
-      fetchData();
-    } else {
-      // Reset state on close
-      setType(initialType);
-      setTitle('');
-      setDescription('');
-      setAssetId(initialAssetId);
-      setRequestText('');
-      setPriority(DEFAULT_PRIORITY);
-      setTargetAdminType(defaultQueueFor(initialType));
-      setDepartmentChosen(false);
-      setTitleError(null);
-    }
-  }, [isOpen, userId, initialType, initialAssetId]);
-
-  // Move to the title once the form is there (desktop only: on touch screens
-  // it would pop the keyboard).
   useEffect(() => {
-    if (!isOpen || loadingContext) return;
-    let coarse = false;
-    try { coarse = window.matchMedia?.('(pointer: coarse)').matches; } catch { coarse = false; }
-    if (!coarse) titleInputRef.current?.focus();
-  }, [isOpen, loadingContext]);
+    if (isOpen && !window.matchMedia?.('(pointer: coarse)').matches) titleInputRef.current?.focus();
+  }, [isOpen]);
 
   const chooseType = (value) => {
+    if (value === type) return;
+    setContext('loading');
     setType(value);
     if (!departmentChosen) setTargetAdminType(defaultQueueFor(value));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitError('');
     if (!title.trim()) {
       setTitleError('Enter a short title for the ticket.');
       titleInputRef.current?.focus();
@@ -109,11 +91,11 @@ const CreateTicketModal = ({ isOpen, onClose, onSubmit, initialType = 'issue', i
     }
     setSubmitting(true);
 
-    const requested = type === 'request' ? resolveRequestedItem(requestText, categories) : {};
+    const requested = type === 'request' ? resolveRequestedItem(requestText, context === 'ready' ? categories : []) : {};
     const payload = {
       type,
-      title,
-      description: description || undefined,
+      title: title.trim(),
+      description: description.trim() || undefined,
       assetId: type === 'issue' && assetId ? parseInt(assetId, 10) : undefined,
       categoryId: requested.categoryId,
       requestedItem: requested.requestedItem,
@@ -122,10 +104,11 @@ const CreateTicketModal = ({ isOpen, onClose, onSubmit, initialType = 'issue', i
     };
 
     try {
-      await onSubmit(payload);
-      onClose();
-    } catch {
-      // Error is handled by hook
+      const created = await onSubmit(payload);
+      if (onCreated) onCreated(created);
+      else onClose();
+    } catch (err) {
+      setSubmitError(err.response?.data?.message || 'Could not submit the ticket. Your draft is still here.');
     } finally {
       setSubmitting(false);
     }
@@ -138,117 +121,106 @@ const CreateTicketModal = ({ isOpen, onClose, onSubmit, initialType = 'issue', i
         priority !== DEFAULT_PRIORITY || targetAdminType !== defaultQueueFor(initialType)}
       isOpen={isOpen}
       onClose={onClose}
-      title="Raise a Ticket"
-      footer={requestClose => !loadingContext && (
+      title="Raise a ticket"
+      maxWidth="max-w-xl"
+      footer={requestClose => (
         <>
-          <Button variant="ghost" onClick={requestClose}>Cancel</Button>
+          {submitError && <p role="alert" className="w-full text-sm text-error wrap-anywhere">{submitError}</p>}
+          <Button disabled={submitting} variant="ghost" onClick={requestClose}>Cancel</Button>
           <Button type="submit" form="create-ticket-form" loading={submitting}>Submit Ticket</Button>
         </>
       )}
     >
-      {loadingContext ? (
-        <div className="py-8 flex justify-center">
-          <Loader2 className="w-8 h-8 text-accent animate-spin" aria-label="Loading" />
-        </div>
-      ) : (
-        <form id="create-ticket-form" onSubmit={handleSubmit} noValidate className="space-y-5">
-          <fieldset>
-            <legend className="text-sm font-medium text-primary mb-2">What do you need help with?</legend>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {TYPES.map(({ value, label, hint, icon: Icon }) => (
-                <label
-                  key={value}
-                  className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ${
-                    type === value ? 'border-accent bg-accent/5' : 'border-border hover:bg-raised/50'
-                  }`}
-                >
-                  <input type="radio" name="ticket-type" value={value} checked={type === value} onChange={() => chooseType(value)} className="sr-only" />
-                  <Icon className={`w-5 h-5 mt-0.5 shrink-0 ${type === value ? 'text-accent' : 'text-secondary'}`} aria-hidden="true" />
-                  <span>
-                    <span className="block text-sm font-medium text-primary">{label}</span>
-                    <span className="block text-xs text-secondary">{hint}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+        <form id="create-ticket-form" onSubmit={handleSubmit} noValidate>
+          <fieldset disabled={submitting} className="space-y-4 min-w-0">
+            <SegmentedControl label="What do you need help with?" value={type} options={TYPES} onChange={chooseType}
+              className="w-full grid! grid-cols-2 max-sm:[&_button]:text-xs max-sm:[&_button]:px-1!" />
 
-          <Field id="ticket-new-title" label="Title" required error={titleError}>
-            <Input
-              ref={titleInputRef}
-              type="text"
-              maxLength={150}
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                if (titleError && e.target.value.trim()) setTitleError(null);
-              }}
-              placeholder={type === 'issue' ? 'E.g., Laptop screen flickering' : 'E.g., Need a second monitor'}
-            />
-          </Field>
-
-          {type === 'issue' ? (
-            <Field id="ticket-new-asset" label="Which device? (optional)">
-              <Select value={assetId} onChange={(e) => setAssetId(e.target.value)}>
-                <option value="">Not about a specific device</option>
-                {myAssets.map(asset => (
-                  <option key={asset.id} value={asset.id}>{asset.name} ({asset.serialNumber})</option>
-                ))}
-              </Select>
-            </Field>
-          ) : (
-            <Field id="ticket-new-category" label="What do you need? (optional)" hint="Pick from the list or type what you need if it isn't there.">
-              {/* Pick a category from the list, or type anything else. */}
+            <Field id="ticket-new-title" label="Title" required error={titleError}>
               <Input
+                ref={titleInputRef}
                 type="text"
-                list="ticket-new-category-options"
-                value={requestText}
-                onChange={(e) => setRequestText(e.target.value)}
-                maxLength={100}
-                autoComplete="off"
-                placeholder="E.g. Monitor or Ergonomic chair"
+                maxLength={150}
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (titleError && e.target.value.trim()) setTitleError(null);
+                }}
+                placeholder={type === 'issue' ? 'E.g., Laptop screen flickering' : 'E.g., Need a second monitor'}
               />
             </Field>
-          )}
-          <datalist id="ticket-new-category-options">
-            {categories.map(cat => (
-              <option key={cat.id} value={cat.name} />
-            ))}
-          </datalist>
 
-          <Field id="ticket-new-description" label="Details (optional)">
-            <Textarea
-              rows={4}
-              maxLength={2000}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="What happened, since when, anything you already tried…"
-            />
-          </Field>
+            {type === 'issue' ? (
+              <Field id="ticket-new-asset" label="Which device? (optional)">
+                <Select value={assetId} disabled={context === 'loading' && !assetId} onChange={(e) => setAssetId(e.target.value)}>
+                  <option value="">{context === 'loading' ? 'Loading devices…' : 'No device selected'}</option>
+                  {assetId && !myAssets.some(a => String(a.id) === String(assetId)) && <option value={assetId}>Selected device #{assetId}</option>}
+                  {myAssets.map(asset => (
+                    <option key={asset.id} value={asset.id}>{[asset.name, asset.assetTag, asset.serialNumber].filter(Boolean).join(' · ')}</option>
+                  ))}
+                </Select>
+              </Field>
+            ) : (
+              <Field id="ticket-new-category" label="What do you need? (optional)" hint="Pick from the list or type what you need if it isn't there.">
+                {/* Pick a category from the list, or type anything else. */}
+                <Input
+                  type="text"
+                  list="ticket-new-category-options"
+                  value={requestText}
+                  onChange={(e) => setRequestText(e.target.value)}
+                  maxLength={100}
+                  autoComplete="off"
+                  placeholder="E.g. Monitor or Ergonomic chair"
+                />
+              </Field>
+            )}
+            {context === 'failed' && (
+              <div role="status" className="flex items-center gap-2 text-xs text-secondary">
+                {type === 'issue' ? 'Couldn’t load devices. You can describe yours below.' : 'Suggestions unavailable. Type the item name instead.'}
+                <Button size="sm" variant="secondary" onClick={() => { setContext('loading'); setRetry(n => n + 1); }}>Retry</Button>
+              </div>
+            )}
+            <datalist id="ticket-new-category-options">
+              {categories.map(cat => (
+                <option key={cat.id} value={cat.name} />
+              ))}
+            </datalist>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field id="ticket-new-priority" label="Priority" hint={PRIORITY_HINT}>
-              <Select value={priority} onChange={(e) => setPriority(e.target.value)}>
-                {PRIORITIES.map((p) => (
-                  <option key={p.value} value={p.value}>{p.label}</option>
-                ))}
-              </Select>
+            <Field id="ticket-new-description" label="Details (optional)">
+              <Textarea
+                rows={3}
+                maxLength={2000}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder={type === 'issue' ? 'What happened? What have you tried?' : 'What will you use it for, and when do you need it?'}
+              />
             </Field>
-            <Field id="ticket-new-department" label="Goes to" hint={QUEUE_HINTS[targetAdminType]}>
-              <Select
-                value={targetAdminType}
-                onChange={(e) => { setTargetAdminType(e.target.value); setDepartmentChosen(true); }}
-              >
-                {queues.map((queue) => (
-                  <option key={queue} value={queue}>{queueLabel(queue)}</option>
-                ))}
-              </Select>
-            </Field>
-          </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <Field id="ticket-new-priority" label="Priority" hint={PRIORITY_HINT[priority]}>
+                <Select value={priority} onChange={(e) => setPriority(e.target.value)}>
+                  {PRIORITIES.map((p) => (
+                    <option key={p.value} value={p.value}>{p.label}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field id="ticket-new-department" label="Goes to" hint={QUEUE_HINTS[targetAdminType]}>
+                <Select
+                  value={targetAdminType}
+                  onChange={(e) => { setTargetAdminType(e.target.value); setDepartmentChosen(true); }}
+                >
+                  {queues.map((queue) => (
+                    <option key={queue} value={queue}>{queueLabel(queue)}</option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+          </fieldset>
         </form>
-      )}
     </DraftModal>
   );
 };
 
-export default CreateTicketModal;
+export default function CreateTicketModal(props) {
+  return props.isOpen ? <TicketForm {...props} /> : null;
+}

@@ -1,48 +1,36 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useRef } from 'react';
 import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
-import Field, { Input, Select } from '../ui/Field';
-import Pill from '../ui/Pill';
-import { ShieldCheck, Save, Lock } from 'lucide-react';
+import Field, { Input, Select, Textarea } from '../ui/Field';
+import { Lock } from 'lucide-react';
 import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
 
-export default function RoleMatrixModal({ isOpen, onClose, role, permissionsCatalog = [], onSaved }) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [adminType, setAdminType] = useState('');
-  const [selectedKeys, setSelectedKeys] = useState([]);
+export default function RoleMatrixModal({ isOpen, onClose, role, permissionsCatalog, onSaved, readOnly, canGrant }) {
+  const [name, setName] = useState(role?.name || '');
+  const [description, setDescription] = useState(role?.description || '');
+  const [adminType, setAdminType] = useState(role?.adminType || '');
+  const initial = role?.permissions.map(p => p.key ?? p) || [];
+  const [selectedKeys, setSelectedKeys] = useState(initial);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (isOpen) {
-      setError('');
-      if (role) {
-        setName(role.name || '');
-        setDescription(role.description || '');
-        setAdminType(role.adminType || '');
-        const currentKeys = role.permissions ? role.permissions.map(p => typeof p === 'string' ? p : p.key) : [];
-        setSelectedKeys(currentKeys);
-      } else {
-        setName('');
-        setDescription('');
-        setAdminType('');
-        setSelectedKeys([]);
-      }
-    }
-  }, [isOpen, role]);
-
-  // Group permissions catalog by module
-  const groupedCatalog = permissionsCatalog.reduce((acc, p) => {
-    acc[p.module] = acc[p.module] || [];
-    acc[p.module].push(p);
-    return acc;
-  }, {});
+  const [query, setQuery] = useState('');
+  const queue = useRef(null);
+  const changes = selectedKeys.filter(key => !initial.includes(key)).length + initial.filter(key => !selectedKeys.includes(key)).length;
+  const dirty = Boolean(changes || name !== (role?.name || '') || description !== (role?.description || '') || adminType !== (role?.adminType || ''));
+  const requiresQueue = !role?.isDirector && selectedKeys.includes('tickets:resolve');
+  const words = query.toLowerCase().trim().split(/\s+/);
+  const groupedCatalog = permissionsCatalog.filter(p => {
+    const text = [p.module, p.key, p.description].join(' ').toLowerCase();
+    return words.every(word => text.includes(word));
+  }).reduce((groups, permission) => {
+    (groups[permission.module] ??= []).push(permission);
+    return groups;
+  }, Object.create(null));
 
   const handleToggleKey = (key) => {
     if (role?.isDirector) return; // Director has all permissions
-    setSelectedKeys(prev => 
+    setSelectedKeys(prev =>
       prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
     );
   };
@@ -59,20 +47,23 @@ export default function RoleMatrixModal({ isOpen, onClose, role, permissionsCata
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (readOnly || submitting || !dirty || !permissionsCatalog.length) return;
     if (!name.trim()) return setError('Role name is required.');
-    if (selectedKeys.includes('tickets:resolve') && !adminType) {
-      return setError('Roles with ticket resolution capability (tickets:resolve) must select a target support queue (IT, Hardware, or HR).');
+    if (requiresQueue && !adminType) {
+      queue.current?.focus();
+      return setError('Choose a support queue to resolve tickets.');
     }
     setSubmitting(true);
     setError('');
 
     try {
-      const payload = {
-        name: name.trim(),
-        description: description.trim(),
-        adminType: adminType || null,
-        permissionKeys: selectedKeys
-      };
+      // Only submit edited fields. Sending unchanged keys would replace
+      // permissions even for a description-only edit.
+      const payload = {};
+      if (!role || name !== role.name) payload.name = name.trim();
+      if (!role || description !== (role.description || '')) payload.description = description.trim();
+      if (!role || adminType !== (role.adminType || '')) payload.adminType = adminType || null;
+      if (!role || changes) payload.permissionKeys = selectedKeys;
 
       if (role?.id) {
         await api.put(`/roles/${role.id}`, payload);
@@ -94,135 +85,110 @@ export default function RoleMatrixModal({ isOpen, onClose, role, permissionsCata
   return (
     <DraftModal
       busy={submitting}
-      dirty={name !== (role?.name || '') || description !== (role?.description || '') ||
-        adminType !== (role?.adminType || '') || selectedKeys.length !== (role?.permissions?.length || 0) ||
-        selectedKeys.some(key => !role?.permissions?.some(p => (typeof p === 'string' ? p : p.key) === key))}
+      dirty={dirty}
       isOpen={isOpen}
       onClose={onClose}
-      title={role ? `Edit Role: ${role.name}` : 'Create Custom Role'}
+      title={readOnly ? 'Role permissions' : role ? 'Edit role' : 'Create role'}
       maxWidth="max-w-2xl"
       footer={requestClose => (
         <>
-          <Button variant="secondary" onClick={requestClose} disabled={submitting}>
-            Cancel
-          </Button>
-          <Button type="submit" form="role-matrix-form" variant="primary" loading={submitting}>
-            <Save className="w-4 h-4" />
-            <span>Save Role Permissions</span>
-          </Button>
+          <Button variant="secondary" onClick={requestClose} disabled={submitting}>{readOnly ? 'Close' : 'Cancel'}</Button>
+          {!readOnly && <Button type="submit" form="role-matrix-form" disabled={!dirty || !permissionsCatalog.length} loading={submitting}>
+            {role ? 'Save changes' : 'Create role'}
+          </Button>}
         </>
       )}
     >
-      <form id="role-matrix-form" onSubmit={handleSubmit} className="space-y-6">
-        {error && (
-          <div className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-xs text-danger">
-            {error}
-          </div>
-        )}
+      <form id="role-matrix-form" onSubmit={handleSubmit} className="space-y-5 wrap-anywhere">
+        <fieldset disabled={readOnly || submitting} className="space-y-4 min-w-0">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Field
+              id="role-name"
+              label="Role name"
+              required
+              hint={role?.isSystem ? (
+                <span className="inline-flex items-center gap-1"><Lock className="w-3 h-3" /> System role name cannot be edited</span>
+              ) : undefined}
+            >
+              <Input
+                type="text"
+                maxLength={100} disabled={role?.isSystem}
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. IT Auditor"
+              />
+            </Field>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <Field
-            id="role-name"
-            label="Role Name"
-            required
-            hint={role?.isSystem ? (
-              <span className="inline-flex items-center gap-1"><Lock className="w-3 h-3" /> System role name cannot be edited</span>
-            ) : undefined}
-          >
-            <Input
-              type="text"
-              disabled={role?.isSystem}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. IT Auditor"
+            <Field
+              id="role-admin-type"
+              label="Default support queue"
+              hint={requiresQueue ? "Required to resolve tickets." : undefined}
+            >
+              <Select ref={queue} value={adminType} onChange={e => { setAdminType(e.target.value); setError(''); }}>
+                <option value="">None</option>
+                <option value="it">IT support</option>
+                <option value="hardware">Hardware</option>
+                <option value="hr">HR operations</option>
+              </Select>
+            </Field>
+          </div>
+
+          <Field id="role-description" label="Description">
+            <Textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="What can people with this role do?"
             />
           </Field>
-
-          <Field
-            id="role-admin-type"
-            label="Default support queue"
-            hint="Default queue assigned to employees when this role is granted."
-          >
-            <Select value={adminType} onChange={(e) => setAdminType(e.target.value)}>
-              <option value="">None (Standard User Queue)</option>
-              <option value="it">IT Support Queue (it)</option>
-              <option value="hardware">Hardware Queue (hardware)</option>
-              <option value="hr">HR Operations Queue (hr)</option>
-            </Select>
-          </Field>
+        </fieldset>
+        {!readOnly && role?.activeUserCount > 0 && (changes > 0 || adminType !== (role.adminType || '')) && (
+          <p role="status" className="text-sm text-warning">These changes will affect {role.activeUserCount} active {role.activeUserCount === 1 ? 'employee' : 'employees'}.</p>
+        )}
+        <div className="flex flex-wrap justify-between items-center gap-2 border-t border-border pt-4">
+          <h3 className="font-semibold text-sm">Permissions</h3>
+          <span role="status" className="text-xs text-secondary">
+            {role?.isDirector ? 'Full access' : `${selectedKeys.length} selected`}
+            {changes > 0 && ` · ${changes} changed`}
+          </span>
+          <Input type="search" aria-label="Find permissions" placeholder="Find permissions" value={query}
+            onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} onChange={e => setQuery(e.target.value)} />
         </div>
-
-        <Field id="role-description" label="Role Description">
-          <Input
-            type="text"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Describe capabilities of this role…"
-          />
-        </Field>
-
-        {/* Permissions Matrix */}
-        <div>
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h4 className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-accent" />
-              Permissions Matrix
-            </h4>
-            {role?.isDirector && (
-              <Pill tone="accent" size="md">
-                Director has full unrestricted access (*)
-              </Pill>
-            )}
-          </div>
-
-          <div className="space-y-4">
-            {Object.entries(groupedCatalog).map(([moduleName, modulePerms]) => {
-              const moduleKeys = modulePerms.map(p => p.key);
-              const allChecked = moduleKeys.every(k => selectedKeys.includes(k));
-
-              return (
-                <div key={moduleName} className="p-3.5 rounded-xl bg-base border border-border">
-                  <div className="flex items-center justify-between pb-2 mb-2 border-b border-border/60">
-                    <span className="text-xs font-bold text-primary uppercase tracking-wider">{moduleName}</span>
-                    <button
-                      type="button"
-                      disabled={role?.isDirector}
-                      onClick={() => handleToggleModule(moduleKeys)}
-                      className="text-[11px] text-accent font-medium hover:underline disabled:opacity-50 cursor-pointer"
-                    >
-                      {allChecked ? 'Deselect All' : 'Select All'}
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {modulePerms.map(p => {
-                      const isChecked = selectedKeys.includes(p.key) || role?.isDirector;
-                      return (
-                        <label
-                          key={p.key}
-                          className={`flex items-start gap-2.5 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
-                            isChecked ? 'border-accent/40 bg-accent/5 text-primary' : 'border-border/60 bg-surface hover:border-border text-secondary'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            disabled={role?.isDirector}
-                            checked={isChecked}
-                            onChange={() => handleToggleKey(p.key)}
-                            className="mt-0.5 text-accent focus:ring-accent rounded border-secondary bg-surface"
-                          />
-                          <div>
-                            <span className="block font-medium text-primary font-mono">{p.key}</span>
-                            <span className="block text-xs text-secondary mt-0.5">{p.description}</span>
-                          </div>
-                        </label>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        {!permissionsCatalog.length ? <p role="alert" className="text-sm text-danger">Permissions unavailable. Close and reload settings.</p>
+          : !Object.keys(groupedCatalog).length && <p className="text-sm text-secondary">No matching permissions. <button type="button" className="text-accent" onClick={() => setQuery('')}>Clear search</button></p>}
+        {Object.entries(groupedCatalog).map(([moduleName, permissions]) => {
+          const available = permissions.map(p => p.key).filter(canGrant);
+          const checked = available.every(key => selectedKeys.includes(key));
+          return (
+            <fieldset key={moduleName} disabled={submitting} className="min-w-0 border-t border-border">
+              <legend className="sr-only">{moduleName}</legend>
+              <div className="flex items-center justify-between gap-2 min-h-11">
+                <h4 className="font-semibold text-sm capitalize">{moduleName.replaceAll('_', ' ')}</h4>
+                {!readOnly && !role?.isDirector && available.length > 0 && (
+                  <button type="button" className="text-xs text-accent font-medium min-h-10 hover:underline cursor-pointer"
+                    onClick={() => handleToggleModule(available)}>
+                    {checked ? 'Deselect' : 'Select'} {query.trim() ? 'matches' : 'all'}
+                  </button>
+                )}
+              </div>
+              <div className="grid sm:grid-cols-2 gap-x-4 gap-y-1">
+                {permissions.map(p => {
+                  const disabled = readOnly || role?.isDirector || !canGrant(p.key);
+                  return (
+                    <label key={p.key} className={`flex gap-2.5 items-start py-2 rounded-lg min-h-11 ${disabled ? '' : 'cursor-pointer hover:bg-base'}`}>
+                      <input type="checkbox" disabled={disabled} className="size-4 shrink-0 mt-0.5 accent-accent"
+                        checked={!!role?.isDirector || selectedKeys.includes(p.key)} onChange={() => handleToggleKey(p.key)} />
+                      <span className="text-[13px] text-primary">{p.description || p.key}
+                        <span className="block text-xs text-secondary">{p.description && p.key}{!readOnly && !canGrant(p.key) && ' · Restricted'}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
+          );
+        })}
+        {error && <div role="alert" className="sticky bottom-0 bg-surface p-3 text-sm text-danger border-t border-border">{error}</div>}
       </form>
     </DraftModal>
   );

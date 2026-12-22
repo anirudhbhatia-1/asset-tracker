@@ -97,6 +97,9 @@ describe('fulfilment never takes someone else\'s asset', () => {
     const ticket = await ticketService.createTicket({ id: requester.id, role: 'employee' }, { type: 'request', title: 'Need a laptop', description: 'x', targetAdminType: 'it' });
     created.tickets.push(ticket.id);
 
+    await expect(ticketService.updateTicket(ticket.id, { resolvedAssetId: asset.id }, director))
+      .rejects.toMatchObject({ statusCode: 400 });
+    expect((await ticketService.getTicketById(ticket.id, director)).resolved_asset_id).toBeNull();
     await expect(ticketService.updateTicket(ticket.id, { status: 'resolved', resolvedAssetId: asset.id }, director)).rejects.toMatchObject({ statusCode: 409 });
     expect((await ticketService.getTicketById(ticket.id, director)).status).toBe('open');
     expect((await assetService.getAssetById(asset.id)).assignedTo).toBe(otherHolder.id);
@@ -104,12 +107,21 @@ describe('fulfilment never takes someone else\'s asset', () => {
     const spare = await newAsset();
     await ticketService.updateTicket(ticket.id, { status: 'resolved', resolvedAssetId: spare.id }, director);
     expect((await assetService.getAssetById(spare.id)).assignedTo).toBe(requester.id);
+
+    await assetService.returnAsset(spare.id, null);
+    await ticketService.updateTicket(ticket.id, { status: 'open' }, director);
+    await ticketService.updateTicket(ticket.id, { status: 'resolved' }, director);
+    expect((await assetService.getAssetById(spare.id)).status).toBe('available');
   });
 
   it('enforces ticket status rules', async () => {
     const requester = await newEmployee();
     const ticket = await ticketService.createTicket({ id: requester.id, role: 'employee' }, { type: 'issue', title: 'Rules', description: 'x', targetAdminType: 'it' });
     created.tickets.push(ticket.id);
+    const device = await newAsset();
+    await expect(ticketService.updateTicket(ticket.id, { status: 'resolved', resolvedAssetId: device.id }, director))
+      .rejects.toMatchObject({ statusCode: 400 });
+    expect((await assetService.getAssetById(device.id)).assignedTo).toBeNull();
     await ticketService.updateTicket(ticket.id, { status: 'rejected' }, director);
     await expect(ticketService.updateTicket(ticket.id, { status: 'resolved' }, director)).rejects.toMatchObject({ statusCode: 400 });
   });

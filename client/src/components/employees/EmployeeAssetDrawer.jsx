@@ -5,7 +5,8 @@ import Badge from '../ui/Badge';
 import StatusPill from '../ui/StatusPill';
 import Button from '../ui/Button';
 import Pill from '../ui/Pill';
-import EmptyState from '../ui/EmptyState';
+import toast from 'react-hot-toast';
+import { roleLabel } from '../../utils/roleLabel';
 import { Input } from '../ui/Field';
 import { getEmployeeAssets } from '../../api/employeesApi';
 import { useAuth } from '../../context/AuthContext';
@@ -14,7 +15,7 @@ import { formatDate } from '../../utils/formatters';
 import { getInitials } from '../../utils/initials';
 import { validateQuantity, parseQuantity, holdingLabel } from '../../utils/stock';
 import { workModeLabel } from '../../utils/workMode';
-import { Laptop, Calendar, MapPin, Mail, Building2, ShieldCheck, PackageX, ExternalLink, Package, Undo2, Home } from 'lucide-react';
+import { Laptop, Copy, ShieldCheck, Package, Undo2 } from 'lucide-react';
 
 /** One bulk item the employee holds, with an inline "Return" form. */
 function HoldingRow({ holding, employeeName, canReturn, onReturn }) {
@@ -41,7 +42,7 @@ function HoldingRow({ holding, employeeName, canReturn, onReturn }) {
   };
 
   return (
-    <li className="bg-base/80 p-3 rounded-xl border border-border/80">
+    <li className="py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-primary break-words">{holdingLabel(holding)}</p>
@@ -88,205 +89,109 @@ function HoldingRow({ holding, employeeName, canReturn, onReturn }) {
   );
 }
 
-export default function EmployeeAssetDrawer({ isOpen, onClose, employee }) {
+export default function EmployeeAssetDrawer(props) {
+  return props.isOpen && props.employee ? <Profile key={props.employee.id} {...props} /> : null;
+}
+
+function Profile({ employee, onClose, onEdit }) {
   const { hasPermission } = useAuth();
-  const canReturnStock = hasPermission('assets:assign');
   const { returnStock } = useStock();
-  const {
-    holdings, loading: holdingsLoading, error: holdingsError, refresh: refreshHoldings,
-  } = useStockHoldings(employee?.id, isOpen);
-  const [assets, setAssets] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const { holdings, loading: holdingsLoading, error: holdingsError, refresh: refreshHoldings } = useStockHoldings(employee.id);
+  const [assets, setAssets] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!isOpen || !employee?.id) return;
-    setAssets([]);
-    setError(null);
+    let active = true;
+    getEmployeeAssets(employee.id).then(res => {
+      const data = res.data?.data ?? res.data;
+      if (!Array.isArray(data)) throw new Error('Invalid asset list');
+      if (active) setAssets(data);
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [employee.id, attempt]);
 
-    const fetchAssets = async () => {
-      setLoading(true);
-      try {
-        const res = await getEmployeeAssets(employee.id);
-        setAssets(res.data?.data || (Array.isArray(res.data) ? res.data : []));
-      } catch {
-        setError('Failed to fetch assigned assets.');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchAssets();
-  }, [isOpen, employee]);
-
-  if (!employee) return null;
-
-  const safeAssets = Array.isArray(assets) ? assets : [];
-
-  const handleReturnStock = async (stockItemId, quantity) => {
+  async function handleReturnStock(stockItemId, quantity) {
     await returnStock(stockItemId, { employeeId: employee.id, quantity });
     await refreshHoldings();
-  };
+  }
+
+  async function copyEmail() {
+    try {
+      await navigator.clipboard.writeText(employee.email);
+      toast.success('Email copied');
+    } catch {
+      toast.error('Could not copy. Select the email address to copy it manually.');
+    }
+  }
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={`Hardware Assigned to: ${employee.name}`}
-      maxWidth="max-w-2xl"
-      footer={(
-        <Button variant="secondary" onClick={onClose}>
-          Close
-        </Button>
-      )}
-    >
-      <div className="space-y-6">
-        {/* Employee Profile Header */}
-        <div className="bg-base/60 p-4 rounded-xl border border-border/60 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-xl bg-surface border border-border flex items-center justify-center text-primary font-bold text-base shrink-0">
-              {employee.avatarUrl ? (
-                <img src={employee.avatarUrl} alt={employee.name} className="w-full h-full rounded-xl object-cover" />
-              ) : (
-                <span>{getInitials(employee.name)}</span>
-              )}
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-bold text-primary">{employee.name}</h3>
-                {employee.isGoogleSynced === 1 && (
-                  <Pill tone="success" icon={ShieldCheck} className="uppercase">Google Synced</Pill>
-                )}
-              </div>
-              <p className="text-xs text-secondary flex items-center gap-2 mt-1">
-                {employee.email && (
-                  <span className="flex items-center gap-1">
-                    <Mail className="w-3.5 h-3.5 text-secondary" />
-                    <span>{employee.email}</span>
-                  </span>
-                )}
-                {employee.department && (
-                  <span className="flex items-center gap-1">
-                    <Building2 className="w-3.5 h-3.5 text-accent" />
-                    <span>{employee.department}</span>
-                  </span>
-                )}
-              </p>
-            </div>
+    <Modal isOpen fitViewport onClose={onClose} title="Employee profile" maxWidth="max-w-xl"
+      footer={<>
+        <Button variant="secondary" onClick={onClose}>Close</Button>
+        {onEdit && <Button onClick={onEdit}>Edit details</Button>}
+      </>}>
+      <div className="space-y-6 text-sm text-secondary wrap-anywhere">
+        <div className="flex items-center gap-3">
+          <span className="grid place-items-center size-12 shrink-0 rounded-full bg-accent/10 text-accent font-semibold">
+            {employee.avatarUrl ? <img alt="" src={employee.avatarUrl} className="size-12 rounded-full object-cover" /> : getInitials(employee.name)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="text-lg font-semibold text-primary">{employee.name}</h3>
+            {employee.email && <a href={`mailto:${employee.email}`} className="hover:underline text-accent">{employee.email}</a>}
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 text-xs text-secondary bg-surface px-3 py-1.5 rounded-lg border border-border">
-              <Home className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
-              <span>Work mode: <strong className="text-primary font-semibold">{workModeLabel(employee.workMode)}</strong></span>
-            </div>
-            {employee.location && (
-              <div className="flex items-center gap-1.5 text-xs text-secondary bg-surface px-3 py-1.5 rounded-lg border border-border">
-                <MapPin className="w-3.5 h-3.5 text-accent" />
-                <span>{employee.location}</span>
-              </div>
-            )}
-          </div>
+          {employee.email && <button type="button" aria-label="Copy email" title="Copy email" className="p-3 rounded-lg hover:bg-base cursor-pointer" onClick={copyEmail}><Copy className="size-4" /></button>}
         </div>
-
-        {/* Assigned Devices Section */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between border-b border-border/60 pb-2.5">
-            <h4 className="text-xs font-semibold text-secondary uppercase tracking-wider flex items-center gap-2">
-              <Laptop className="w-4 h-4 text-accent" />
-              <span>Assigned Hardware Devices ({safeAssets.length})</span>
-            </h4>
-          </div>
-
-          {loading ? (
-            <div className="space-y-3 py-4 animate-pulse">
-              {[1, 2].map((i) => (
-                <div key={i} className="h-16 bg-base rounded-xl border border-border/60" />
-              ))}
-            </div>
-          ) : error ? (
-            <div className="p-6 bg-danger/10 border border-danger/30 rounded-xl text-center text-xs text-danger">
-              {error}
-            </div>
-          ) : safeAssets.length === 0 ? (
-            <EmptyState
-              size="sm"
-              icon={PackageX}
-              title="No Hardware Currently Assigned"
-              description="This employee does not currently have any active company devices allocated to them."
-            />
-          ) : (
-            <div className="space-y-3 max-h-80 overflow-y-auto overscroll-contain pr-1 scrollbar-thin">
-              {safeAssets.map((asset) => (
-                <div
-                  key={asset.id}
-                  className="bg-base/80 p-3.5 rounded-xl border border-border/80 flex items-center justify-between gap-3 hover:border-border transition-colors group"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Badge
-                      badgeChar={asset.categoryBadgeChar || asset.categoryName || '?'}
-                      color={asset.categoryColor}
-                      title={asset.categoryName}
-                    />
-                    <div className="min-w-0">
-                      <Link
-                        to={`/inventory/${asset.id}`}
-                        onClick={onClose}
-                        className="text-sm font-bold text-primary hover:text-accent transition-colors flex items-center gap-1.5 truncate"
-                      >
-                        <span className="truncate">{asset.name}</span>
-                        <ExternalLink className="w-3.5 h-3.5 text-secondary opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
-                      </Link>
-                      <div className="flex items-center gap-2.5 text-xs text-secondary mt-0.5">
-                        <span className="font-mono text-accent/90 font-medium">{[asset.assetTag, asset.serialNumber].filter(Boolean).join(' · ')}</span>
-                        {asset.model && <span className="text-secondary truncate">· {asset.model}</span>}
+        <dl className="grid grid-cols-2 gap-4">
+          {[
+            ['Department', employee.department || 'Not specified'],
+            ['Login access', employee.hasLogin ? roleLabel(employee, 'Has access') : 'No access'],
+            ['Office', [employee.location, employee.address].filter(Boolean).join(' · ') || 'Not specified'],
+            ['Work mode', workModeLabel(employee.workMode)],
+          ].map(([key, value]) => <div key={key}><dt className="text-xs">{key}</dt><dd className="font-medium text-primary mt-1">{value}</dd></div>)}
+        </dl>
+        {!!employee.isGoogleSynced && <Pill tone="success" icon={ShieldCheck}>Google synced</Pill>}
+        <section>
+          <h4 className="flex items-center gap-2 font-semibold text-primary border-b border-border pb-3">
+            <Laptop className="size-4 text-accent" />Assigned hardware {assets && `(${assets.length})`}
+          </h4>
+          {failed ? <div role="alert" className="pt-3">Could not load hardware. <Button size="sm" variant="ghost" onClick={() => {
+            setFailed(false);
+            setAttempt(n => n + 1);
+          }}>Retry</Button></div> : !assets ? <p role="status" className="pt-3">Loading hardware…</p>
+            : !assets.length ? <p className="pt-3">No hardware assigned.</p> : (
+              <ul className="divide-y divide-border">
+                {assets.map(asset => (
+                  <li key={asset.id} className="flex items-start gap-3 py-3">
+                    <Badge badgeChar={asset.categoryBadgeChar || asset.categoryName || '?'} color={asset.categoryColor} title={asset.categoryName} />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-medium text-primary">
+                        {hasPermission('assets:read') ? <Link className="text-accent hover:underline" to={`/inventory/${asset.id}`}>{asset.name}</Link> : asset.name}
+                        {asset.status && <StatusPill status={asset.status} />}
                       </div>
+                      <p className="text-xs">{[asset.model, asset.assetTag, asset.serialNumber].filter(Boolean).join(' · ')}</p>
+                      {asset.assignedDate && <p className="text-xs">Assigned {formatDate(asset.assignedDate)}</p>}
                     </div>
-                  </div>
-
-                  <div className="flex flex-col items-end gap-1.5 shrink-0 text-right">
-                    <StatusPill status={asset.status} />
-                    {asset.assignedDate && (
-                      <span className="text-[11px] font-mono text-secondary flex items-center gap-1">
-                        <Calendar className="w-3 h-3 text-secondary" />
-                        <span>Since: {asset.assignedDate}</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Bulk items (counted, no serial numbers) */}
-        <div className="space-y-3">
-          <div className="flex items-center justify-between border-b border-border/60 pb-2.5">
-            <h4 className="text-xs font-semibold text-secondary uppercase tracking-wider flex items-center gap-2">
-              <Package className="w-4 h-4 text-accent" />
-              <span>Bulk items ({holdings.length})</span>
-            </h4>
-          </div>
-          {holdingsLoading && holdings.length === 0 ? (
-            <div className="h-12 bg-base rounded-xl border border-border/60 animate-pulse" />
-          ) : holdingsError ? (
-            <p className="text-xs text-secondary">{holdingsError}</p>
-          ) : holdings.length === 0 ? (
-            <p className="text-xs text-secondary">No bulk items, like bags or cables, given to this employee.</p>
-          ) : (
-            <ul className="space-y-2">
-              {holdings.map((holding) => (
-                <HoldingRow
-                  key={holding.stockItemId}
-                  holding={holding}
-                  employeeName={employee.name}
-                  canReturn={canReturnStock}
-                  onReturn={handleReturnStock}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </section>
+        <section>
+          <h4 className="flex items-center gap-2 font-semibold text-primary border-b border-border pb-3">
+            <Package className="size-4 text-accent" />Bulk items {!holdingsLoading && !holdingsError && `(${holdings.length})`}
+          </h4>
+          {holdingsError ? <div role="alert" className="pt-3">Could not load bulk items. <Button size="sm" variant="ghost" onClick={refreshHoldings}>Retry</Button></div>
+            : holdingsLoading ? <p className="pt-3" role="status">Loading bulk items…</p>
+              : !holdings.length ? <p className="pt-3">No bulk items assigned.</p> : (
+                <ul className="divide-y divide-border">
+                  {holdings.map(holding => (
+                    <HoldingRow key={holding.stockItemId} holding={holding} employeeName={employee.name}
+                      canReturn={hasPermission('assets:assign')} onReturn={handleReturnStock} />
+                  ))}
+                </ul>
+              )}
+        </section>
       </div>
     </Modal>
   );

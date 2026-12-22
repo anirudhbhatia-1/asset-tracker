@@ -83,7 +83,7 @@ export default function useAuditLog({ group = 'all', from = '', to = '', q = '',
 
   return {
     events,
-    loading,
+    loading: loading || isPlaceholder,
     refreshing,
     loadingMore,
     hasMore: Boolean(nextCursor),

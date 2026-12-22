@@ -59,7 +59,7 @@ export default function useEmployees(enabled = true) {
     try {
       const res = await createEmployee(data);
       const newEmp = res.data?.data || res.data;
-      setQueryData(EMPLOYEES_KEY, (prev) => [newEmp, ...prev]);
+      setQueryData(EMPLOYEES_KEY, (prev = []) => [newEmp, ...prev]);
       reloadEmployees();
       toast.success('Employee profile created successfully');
       // e.g. the onboarding request could not be linked; the employee exists.

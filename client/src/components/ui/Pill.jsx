@@ -26,7 +26,7 @@ export default function Pill({ tone = 'neutral', size = 'sm', icon: Icon, title,
   return (
     <span
       title={title}
-      className={`inline-flex items-center rounded-full border font-semibold whitespace-nowrap ${SIZES[size] || SIZES.sm} ${PILL_TONES[tone] || PILL_TONES.neutral} ${className}`}
+      className={`inline-flex items-center rounded-md border font-medium whitespace-nowrap ${SIZES[size] || SIZES.sm} ${PILL_TONES[tone] || PILL_TONES.neutral} ${className}`}
     >
       {Icon && <Icon className={`${size === 'md' ? 'w-3.5 h-3.5' : 'w-3 h-3'} shrink-0`} aria-hidden="true" />}
       <span>{children}</span>

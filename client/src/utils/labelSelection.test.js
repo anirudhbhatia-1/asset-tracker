@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupPeople, itemsFor, personState, readyItems, withItems } from './labelSelection';
+import { groupPeople, itemsFor, personState, readyItems, samePrintDetails, withItems } from './labelSelection';
 
 const item = (id, employeeId, result = 'verified', printedAt = null) => ({ id, employeeId, employeeName: `P${employeeId}`, result, printedAt });
 const ids = (items) => items.map(({ id }) => id);
@@ -36,4 +36,12 @@ describe('label selection', () => {
     expect(withItems(new Set([9]), mixed.items, true)).toEqual(new Set([9, 1, 2, 3]));
     expect(withItems(new Set([9, 1, 2]), mixed.items, false)).toEqual(new Set([9]));
   });
+});
+
+it('invalidates the preview when print settings, findings or print history change', () => {
+  const label = { ...item(1, 1), assetId: 3, assetTag: 'TV-LAP-0001', labelSettings: { qrMm: 20 } };
+  expect(samePrintDetails(label, { ...label, labelSettings: { qrMm: 20, layout: null } })).toBe(true);
+  for (const change of [{ result: 'damaged' }, { printedAt: '2026-12-01' }, { labelSettings: { qrMm: 30 } }]) {
+    expect(samePrintDetails(label, { ...label, ...change })).toBe(false);
+  }
 });

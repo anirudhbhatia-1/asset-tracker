@@ -277,10 +277,15 @@ it('confirms only selected audit labels and rejects stale batches atomically', a
     .filter(row => people.some(person => row.employeeId === person.id));
   const labels = await list();
   expect(labels).toHaveLength(2);
+  await request(app).post(url).set(auth).send({ labels: [labels[0], { ...labels[1], result: 'verified' }] }).expect(409);
+  expect((await list()).every(row => !row.printedAt)).toBe(true);
   await request(app).post(url).set(auth).send({ labels: [labels[0], {...labels[1], serialNumber:'stale'}] }).expect(409);
   expect((await list()).every(row => !row.printedAt)).toBe(true);
   await request(app).post(url).set(auth).send({ labels: [labels[0]] }).expect(200);
   expect((await list()).filter(row => row.printedAt).map(row => row.id)).toEqual([labels[0].id]);
+  // A QR encodes the original case even though scanner lookup ignores it.
+  await pool.query('UPDATE assets SET serial_number = $1 WHERE id = $2', [labels[0].serialNumber.toLowerCase(), labels[0].assetId]);
+  expect((await list()).every(row => !row.printedAt)).toBe(true);
   // The code holds the serial, so a corrected serial needs a new label.
   await pool.query('UPDATE assets SET serial_number = $1 WHERE id = $2', [`FIX-${unique()}`, labels[0].assetId]);
   expect((await list()).every(row => !row.printedAt)).toBe(true);

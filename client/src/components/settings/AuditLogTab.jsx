@@ -15,6 +15,7 @@ const GROUP_STYLES = {
   access: { label: 'Login access', tone: 'info' },
   passwords: { label: 'Password', tone: 'warning' },
   data: { label: 'Data', tone: 'success' },
+  people: { label: 'People', tone: 'neutral' },
   other: { label: 'Other', tone: 'neutral' },
 };
 
@@ -61,7 +62,7 @@ function DetailsToggle({ expanded, onToggle, controls, sentence }) {
       aria-expanded={expanded}
       aria-controls={expanded ? controls : undefined}
       aria-label={`${expanded ? 'Hide' : 'Show'} details: ${sentence}`}
-      className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline px-2 py-1.5 rounded-lg cursor-pointer whitespace-nowrap"
+      className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline px-2 min-h-10 pointer-coarse:min-h-11 rounded-lg cursor-pointer whitespace-nowrap"
     >
       Details
       <ChevronDown className={`w-3.5 h-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden="true" />
@@ -75,12 +76,14 @@ export default function AuditLogTab() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [search, setSearch] = useState('');
-  const q = useDebouncedValue(search, 350);
+  const pendingQuery = useDebouncedValue(search.trim(), 300);
+  const q = search.trim() ? pendingQuery : '';
+  const waiting = q !== search.trim();
   const [expanded, setExpanded] = useState(() => new Set());
 
   const dateRangeInvalid = Boolean(from && to && from > to);
   const { events, loading, refreshing, loadingMore, hasMore, error, refresh, loadMore } = useAuditLog({
-    group, from, to, q, enabled: !dateRangeInvalid,
+    group, from, to, q, enabled: !dateRangeInvalid && !waiting,
   });
 
   const toggle = (id) => setExpanded((prev) => {
@@ -96,31 +99,21 @@ export default function AuditLogTab() {
     setFrom('');
     setTo('');
     setSearch('');
+    setExpanded(new Set());
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-primary">Access history</h2>
-          <p className="text-sm text-secondary">
-            Who changed roles, sign-in access and passwords, account lockouts, and data exports and imports. Newest first.
-          </p>
-        </div>
-        <button
-          type="button"
-          aria-label="Refresh access history"
-          title="Refresh"
-          onClick={refresh}
-          className="self-start p-2.5 rounded-xl bg-surface hover:bg-raised text-secondary border border-border transition-colors shadow-sm cursor-pointer"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading || refreshing ? 'animate-spin text-accent' : ''}`} aria-hidden="true" />
+    <section className="@container bg-surface rounded-xl border border-border">
+      <div className="flex items-center justify-between gap-3 px-3 @2xl:px-5 pt-3">
+        <h2 className="text-base font-semibold text-primary">Access history</h2>
+        <button type="button" disabled={loading || refreshing || dateRangeInvalid || waiting || loadingMore}
+          aria-label="Refresh access history" title="Refresh" onClick={refresh}
+          className="grid place-items-center size-11 rounded-lg text-secondary hover:bg-raised cursor-pointer disabled:opacity-60">
+          <RefreshCw className={`size-4 ${!dateRangeInvalid && (loading || refreshing) ? 'animate-spin' : ''}`} aria-hidden="true" />
         </button>
       </div>
-
-      {/* Filters */}
-      <div className="bg-surface rounded-xl border border-border/80 p-4 shadow-sm grid grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr] gap-3">
-        <div className="space-y-1.5 col-span-2 lg:col-span-1">
+      <div className="p-3 @2xl:px-5 grid grid-cols-1 @[340px]:grid-cols-2 @4xl:grid-cols-[1.4fr_1.2fr_1fr_1fr] gap-3">
+        <div className="space-y-1.5 col-span-full @4xl:col-span-1">
           <label htmlFor={`${fieldId}-q`} className="block text-sm font-medium text-primary">Search people</label>
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-secondary" aria-hidden="true" />
@@ -135,31 +128,31 @@ export default function AuditLogTab() {
             />
           </div>
         </div>
-        <Field id={`${fieldId}-group`} label="Event type" className="col-span-2 lg:col-span-1">
-          <Select value={group} onChange={(e) => setGroup(e.target.value)} className="min-w-0">
+        <Field id={`${fieldId}-group`} label="Event type" className="col-span-full @4xl:col-span-1">
+          <Select value={group} onChange={(e) => setGroup(e.target.value)} className="min-w-0 max-w-full">
             {AUDIT_EVENT_GROUPS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
           </Select>
         </Field>
-        <Field id={`${fieldId}-from`} label="From">
+        <Field id={`${fieldId}-from`} label="From" className="min-w-0">
           <Input
             type="date"
             value={from}
             max={to || undefined}
             onChange={(e) => setFrom(e.target.value)}
-            className="min-w-0"
+            className="min-w-0 max-w-full"
           />
         </Field>
-        <Field id={`${fieldId}-to`} label="To">
+        <Field id={`${fieldId}-to`} label="To" className="min-w-0">
           <Input
             type="date"
             value={to}
             min={from || undefined}
             onChange={(e) => setTo(e.target.value)}
-            className="min-w-0"
+            className="min-w-0 max-w-full"
           />
         </Field>
         {filtered && (
-          <div className="col-span-2 lg:col-span-4 flex items-center justify-between gap-2">
+          <div className="col-span-full flex items-center justify-between gap-2">
             {dateRangeInvalid ? (
               <p role="alert" className="text-xs text-danger">The “From” date is after the “To” date.</p>
             ) : <span />}
@@ -170,117 +163,45 @@ export default function AuditLogTab() {
         )}
       </div>
 
-      {error && events.length > 0 && (
-        <p role="status" className="text-xs text-warning">
-          Couldn&apos;t refresh the history ({error}). Showing the last loaded copy.
-        </p>
-      )}
-
-      {error && events.length === 0 ? (
-        <div role="alert" className="p-8 bg-danger/10 border border-danger/30 rounded-xl text-center space-y-3">
-          <p className="text-sm text-danger font-medium">{error}</p>
-          <Button variant="secondary" size="sm" onClick={refresh}>Try again</Button>
-        </div>
-      ) : !loading && events.length === 0 ? (
-        <EmptyState
-          icon={History}
-          title="No history found"
-          description={filtered ? 'Nothing matches these filters.' : 'Changes to roles, access and passwords will appear here.'}
-          actionText={filtered ? 'Clear filters' : undefined}
-          onAction={filtered ? resetFilters : undefined}
-        />
-      ) : (
+      {!dateRangeInvalid && (
         <>
-          {/* Phones: one card per event. */}
-          <ul aria-label="Access history" aria-busy={loading || undefined} className="lg:hidden space-y-3">
-            {loading ? [1, 2, 3].map((i) => (
-              <li key={i} className="bg-surface rounded-xl border border-border p-4 animate-pulse space-y-2">
-                <div className="h-3 bg-raised rounded w-28" />
-                <div className="h-4 bg-raised rounded w-56" />
-              </li>
-            )) : events.map((event) => {
-              const sentence = describeAuditEvent(event);
-              const isOpen = expanded.has(event.id);
-              const detailsId = `${fieldId}-m-${event.id}`;
-              return (
-                <li key={event.id} className="bg-surface rounded-xl border border-border shadow-sm p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <time dateTime={event.createdAt} className="text-xs text-secondary">{formatDateTime(event.createdAt)}</time>
-                    <GroupPill eventType={event.eventType} />
-                  </div>
-                  <p className="mt-1.5 text-sm text-primary">{sentence}</p>
-                  <div className="mt-1 flex items-center justify-between gap-2">
-                    <span className="text-xs text-secondary truncate">By {event.actorName || (event.actorId ? 'Unknown user' : 'System')}</span>
-                    <DetailsToggle expanded={isOpen} onToggle={() => toggle(event.id)} controls={detailsId} sentence={sentence} />
-                  </div>
-                  {isOpen && <ChangeDetails event={event} id={detailsId} />}
-                </li>
-              );
-            })}
-          </ul>
-
-          <div className="hidden lg:block bg-surface rounded-xl border border-border shadow-sm overflow-hidden">
-            <table aria-label="Access history" aria-busy={loading || undefined} className="w-full text-left text-sm">
-              <thead className="bg-base/60 border-b border-border text-xs text-secondary uppercase tracking-wider">
-                <tr>
-                  <th scope="col" className="px-5 py-3.5 font-semibold w-48">When</th>
-                  <th scope="col" className="px-5 py-3.5 font-semibold w-44">Who</th>
-                  <th scope="col" className="px-5 py-3.5 font-semibold">What happened</th>
-                  <th scope="col" className="px-5 py-3.5 font-semibold text-right w-28"><span className="sr-only">Details</span></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {loading ? [1, 2, 3, 4, 5].map((i) => (
-                  <tr key={i} className="animate-pulse">
-                    <td className="px-5 py-3"><div className="h-4 bg-raised rounded w-32" /></td>
-                    <td className="px-5 py-3"><div className="h-4 bg-raised rounded w-24" /></td>
-                    <td className="px-5 py-3"><div className="h-4 bg-raised rounded w-72" /></td>
-                    <td className="px-5 py-3"><div className="h-4 bg-raised rounded w-14 ml-auto" /></td>
-                  </tr>
-                )) : events.map((event) => {
+          {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm text-danger">
+            {events.length ? 'Refresh failed. Showing the last loaded history.' : error}
+            <Button variant="secondary" size="sm" onClick={refresh}>Try again</Button>
+          </div>}
+          {waiting || loading ? (
+            <p role="status" className="border-t border-border py-8 text-center text-sm text-secondary">Loading history…</p>
+          ) : events.length === 0 ? !error && (
+            <EmptyState icon={History} title={filtered ? 'No matching events' : 'No history yet'}
+              description={filtered ? 'Try a different search or date range.' : 'Changes to roles and access will appear here.'} />
+          ) : (
+            <>
+              <ul aria-label="Access history" aria-busy={refreshing} className="border-t border-border divide-y divide-border">
+                {events.map(event => {
                   const sentence = describeAuditEvent(event);
                   const isOpen = expanded.has(event.id);
-                  const detailsId = `${fieldId}-t-${event.id}`;
+                  const detailsId = `${fieldId}-event-${event.id}`;
                   return (
-                    <tr key={event.id} className={`align-top ${isOpen ? 'bg-raised/30' : 'hover:bg-raised/30'} transition-colors`}>
-                        <td className="px-5 py-3 text-secondary whitespace-nowrap">
-                          <time dateTime={event.createdAt}>{formatDateTime(event.createdAt)}</time>
-                        </td>
-                        <td className="px-5 py-3 text-primary font-medium">
-                          {event.actorName || <span className="text-secondary font-normal">{event.actorId ? 'Unknown user' : 'System'}</span>}
-                        </td>
-                        <td className="px-5 py-3">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-primary">{sentence}</span>
-                            <GroupPill eventType={event.eventType} />
-                          </div>
-                          {isOpen && <ChangeDetails event={event} id={detailsId} />}
-                        </td>
-                        <td className="px-5 py-2.5 text-right">
-                          <DetailsToggle expanded={isOpen} onToggle={() => toggle(event.id)} controls={detailsId} sentence={sentence} />
-                        </td>
-                    </tr>
+                    <li key={event.id} className="px-3 py-3 @2xl:px-5 wrap-anywhere hover:bg-base/50 transition-colors">
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] @2xl:grid-cols-[11rem_7rem_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
+                        <time dateTime={event.createdAt} className="text-xs text-secondary tabular-nums">{formatDateTime(event.createdAt)}</time>
+                        <div><GroupPill eventType={event.eventType} /></div>
+                        <p className="text-sm text-primary @max-2xl:col-span-2">{sentence}</p>
+                        <DetailsToggle expanded={isOpen} onToggle={() => toggle(event.id)} controls={detailsId} sentence={sentence} />
+                      </div>
+                      {isOpen && <ChangeDetails event={event} id={detailsId} />}
+                    </li>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-
-          {!loading && (
-            <div className="flex flex-col items-center gap-2 pt-2">
-              {hasMore ? (
-                <Button variant="secondary" onClick={loadMore} loading={loadingMore}>
-                  Load more
-                </Button>
-              ) : (
-                <p className="text-xs text-secondary">
-                  {events.length === 1 ? 'Showing the only event.' : `Showing all ${events.length.toLocaleString('en-IN')} events.`}
-                </p>
-              )}
-            </div>
+              </ul>
+              <div className="flex items-center justify-between border-t border-border p-4 gap-2">
+                <span role="status" className="text-xs text-secondary">{events.length} {events.length === 1 ? 'event' : 'events'} shown</span>
+                {hasMore && <Button size="sm" variant="secondary" onClick={loadMore} disabled={refreshing} loading={loadingMore}>Load more</Button>}
+              </div>
+            </>
           )}
         </>
       )}
-    </div>
+    </section>
   );
 }

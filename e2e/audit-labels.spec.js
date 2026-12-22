@@ -87,7 +87,7 @@ test.describe('printing for several employees', () => {
     await page.getByLabel('Include Laptop 4 (TV-LAP-0004)').uncheck();
     await page.getByRole('button', { name: 'Mark printed' }).click();
     await expect(page.getByText('2 verified · 2 printed')).toBeVisible();
-    expect(state.saved).toEqual([{ id: 1, assetId: 101, serialNumber: 'SN-1' }, { id: 2, assetId: 102, serialNumber: 'SN-2' }]);
+    expect(state.saved).toEqual([{ id: 1, assetId: 101, serialNumber: 'SN-1', result: 'verified' }, { id: 2, assetId: 102, serialNumber: 'SN-2', result: 'verified' }]);
     // The failed label stays selected for retry and the two successes are excluded.
     await expect(page.getByRole('button', { name: 'Select visible verified' })).toBeDisabled();
     await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
@@ -330,4 +330,13 @@ test('print history filters preserve the batch across employees', async ({ page 
   await status.selectOption('selected');
   await expect(page.getByText('Anirudh Dua')).toBeVisible();
   await expect(page.getByText('1 employee · 1 QR label', { exact: true })).toBeVisible();
+});
+
+test('a missing serial cannot turn into an empty QR code', async ({page}) => {
+  await start(page, { labels: [row(1, { serialNumber: '  ' }), row(2)] });
+  await page.goto('/audits?view=labels');
+  await page.getByRole('button', { name: 'Select visible verified', exact: true }).click();
+  await page.getByRole('button', { name: 'Print Selected QR Labels' }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('TV-LAP-0001');
+  await expect(page.locator('.ls-tag')).toHaveText(['TV-LAP-0002']);
 });

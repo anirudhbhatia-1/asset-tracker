@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import { createPeopleMatcher } from '../../utils/peopleSearch';
 import { EMPLOYEE_AUDIT_STATUS, AUDIT_PERIODS, periodStart } from '../../utils/assetAudits';
 import { formatDateTime } from '../../utils/formatters';
+import FilterSelect from '../ui/FilterSelect';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import Pill from '../ui/Pill';
@@ -60,9 +61,7 @@ export default function AuditProgress({ revision, canPerform, onOpenAudit, onSta
               <h2 className="font-semibold text-lg tracking-tight text-primary">Audit completion: {completion ?? 0}%</h2>
               <p className="text-secondary text-sm">{employeesCompleted} of {employeeCount} employees fully audited</p>
             </div>
-            <select aria-label="Audit period" className={`${controlClass()} sm:w-auto! bg-surface! h-11`} value={period} onChange={e => setPeriod(e.target.value)}>
-              {AUDIT_PERIODS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
+            <FilterSelect label="Audit period" value={period} options={AUDIT_PERIODS} onChange={setPeriod} active={period !== 'all'} />
           </div>
           <div role="progressbar" aria-label="Audit completion" aria-valuenow={completion ?? 0} aria-valuemin={0} aria-valuemax={100}
             className="mt-3 h-2.5 rounded-full bg-border overflow-hidden flex">
@@ -103,10 +102,8 @@ export default function AuditProgress({ revision, canPerform, onOpenAudit, onSta
           <input type="search" value={query} aria-label="Search employees" placeholder="Name, email or department"
             className={`${controlClass()} pl-9! bg-surface! h-11`} onChange={e => setQuery(e.target.value)} />
         </div>
-        <select aria-label="Audit status" className={`${controlClass()} sm:w-auto! bg-surface! h-11`} value={status} onChange={e => setStatus(e.target.value)}>
-          <option value="all">Every status</option>
-          {Object.entries(EMPLOYEE_AUDIT_STATUS).map(([value, { label }]) => <option key={value} value={value}>{label}</option>)}
-        </select>
+        <FilterSelect label="Audit status" value={status} onChange={setStatus} active={status !== 'all'}
+          options={[{ value: 'all', label: 'Every status' }, ...Object.entries(EMPLOYEE_AUDIT_STATUS).map(([value, { label }]) => ({ value, label }))]} />
       </div>
 
       <div className="flex justify-between items-center text-xs text-secondary">

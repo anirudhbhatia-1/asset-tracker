@@ -26,7 +26,7 @@ const scanLimiter = rateLimit({
 
 // GET /api/serial/scan/:serial — look up asset by serial number
 router.get('/scan/:serial', scanLimiter, [
-  param('serial').notEmpty().withMessage('Serial number parameter is required').trim(),
+  param('serial').isString().bail().trim().notEmpty().withMessage('Serial number parameter is required'),
   validateRequest,
 ], async (req, res, next) => {
   try {

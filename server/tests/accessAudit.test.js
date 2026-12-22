@@ -203,6 +203,10 @@ describe('role events', () => {
     const [createdEntry] = await roleEntries('role.created');
     expect(createdEntry.new_value).toMatchObject({ name, permissions: ['assets:read', 'tickets:read'] });
 
+    const descriptionOnly = await request(app).put(`/api/roles/${roleId}`).set(auth('director'))
+      .send({ description: 'New description' }).expect(200);
+    expect(descriptionOnly.body.data.permissionKeys).toEqual(['assets:read', 'tickets:read']);
+
     const renamed = `${name} B`;
     const update = await request(app).put(`/api/roles/${roleId}`).set(auth('director'))
       .send({ name: renamed, permissionKeys: ['assets:read', 'categories:read'] });
@@ -227,7 +231,7 @@ describe('role listing', () => {
       SELECT r.id,
              (SELECT COUNT(*)::int FROM role_permissions rp WHERE rp.role_id = r.id) AS permissions,
              (SELECT COUNT(*)::int FROM employees e
-              WHERE (e.role_id = r.id OR e.role = LOWER(r.name)) AND e.deleted_at IS NULL) AS users
+              WHERE (e.role_id = r.id OR (e.role_id IS NULL AND e.role = LOWER(r.name))) AND e.deleted_at IS NULL) AS users
       FROM roles r`);
     const expected = new Map(rows.map((row) => [row.id, row]));
     // Roles held by several people are the ones the old query repeated.

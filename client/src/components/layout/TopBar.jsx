@@ -42,7 +42,7 @@ const TopBar = ({ panel, showPanel, sidebarOpen, toggleSidebar }) => {
   }, [isUserMenuOpen, showPanel]);
 
   return (
-    <header className="app-glass h-16 border-b border-border/80 sticky top-0 z-30 flex items-center justify-between gap-1 md:gap-3 px-3 sm:px-5 lg:px-7 xl:px-9">
+    <header className="app-nav h-16 border-b border-border/80 sticky top-0 z-30 flex items-center justify-between gap-1 md:gap-3 px-3 sm:px-5 lg:px-7 xl:px-9">
       <Link to="/" aria-label="Thinkvibes" className="md:hidden flex items-center gap-1 h-11 min-w-11 rounded-xl">
         <img src="/logo.png" alt="" className="size-9 object-contain dark:bg-white dark:rounded-xl" />
         <span className="hidden min-[360px]:block text-primary font-bold tracking-tight">Thinkvibes</span>
@@ -55,7 +55,7 @@ const TopBar = ({ panel, showPanel, sidebarOpen, toggleSidebar }) => {
         </button>
         <button type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K"
           aria-label={`Search everything (${shortcutLabel()})`} onClick={() => showPanel('search')}
-          className="hidden md:flex items-center gap-2.5 px-3 h-10 max-w-lg min-w-0 flex-1 rounded-xl border border-border bg-base/80 text-sm text-secondary transition-colors hover:border-accent/50 hover:text-primary hover:bg-surface">
+          className="hidden md:flex items-center gap-2.5 px-3 h-10 max-w-lg min-w-0 flex-1 rounded-lg border border-border bg-base/80 text-sm text-secondary transition-colors hover:border-accent/50 hover:text-primary hover:bg-surface">
           <Search className="size-[18px] shrink-0" aria-hidden="true" />
           <span className="truncate">Search<span className="hidden lg:inline">{hasPermission('assets:read') && hasPermission('tickets:read') ? ' assets, tickets and more…' : ' workspace…'}</span></span>
           <kbd className="hidden lg:block ml-auto rounded-md border border-border bg-surface px-1.5 py-0.5 text-xs font-medium font-sans">{shortcutLabel()}</kbd>
@@ -74,7 +74,7 @@ const TopBar = ({ panel, showPanel, sidebarOpen, toggleSidebar }) => {
         {hasPermission('assets:create') && (
           <Link
             to="/inventory/new"
-            className="bg-accent hover:bg-accent-hover text-on-accent size-11 shrink-0 min-[900px]:w-auto md:h-10 min-[900px]:px-4 rounded-xl font-medium shadow-sm shadow-accent/20 transition flex items-center justify-center gap-2 text-sm"
+            className="bg-surface border border-border hover:bg-raised text-primary size-11 shrink-0 min-[900px]:w-auto md:h-10 min-[900px]:px-4 rounded-lg font-medium transition flex items-center justify-center gap-2 text-sm"
             aria-label="Add Asset" title="Add Asset"
           >
             <Plus className="size-5 min-[900px]:size-4" />

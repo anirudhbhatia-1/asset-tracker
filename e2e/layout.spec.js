@@ -7,7 +7,7 @@ const PAGES = [
   '/', '/?tab=admin', '/?tab=hr', '/?tab=employee', '/audits', '/audits?view=progress', '/audits?view=labels', '/audits?view=reports', '/offboarding',
   '/inventory?view=bulk', '/inventory', '/inventory?ownership=client', '/inventory/new', '/tickets',
   '/onboarding', '/scanner', '/employees', '/settings/roles', '/settings/categories',
-  '/settings/locations', '/profile',
+  '/settings/locations', '/settings/audit', '/profile',
 ];
 const VIEWPORTS = { phone: { width: 375, height: 812 }, desktop: { width: 1280, height: 900 } };
 // Noise from the environment, not the app.

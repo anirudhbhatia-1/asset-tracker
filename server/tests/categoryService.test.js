@@ -71,4 +71,18 @@ describe('Category & Location Permission Integration Tests', () => {
       .send({ name: 'Unauthorized Location' });
     expect(res.status).toBe(403);
   });
+
+  it('rejects a blank profile name', async () => {
+    await request(app).patch('/api/employees/me')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: '   ' })
+      .expect(400);
+  });
+
+  it.each(['locations', 'categories', 'roles'])('rejects whitespace-only names in %s', async resource => {
+    await request(app).post('/api/' + resource)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: '   ' })
+      .expect(400);
+  });
 });

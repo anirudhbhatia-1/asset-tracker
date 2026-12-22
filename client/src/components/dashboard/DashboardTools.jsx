@@ -34,11 +34,11 @@ export function LoadError({ subject, retry }) {
 
 export function PanelHeading({ id, icon: Icon, title, actions, count }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-4">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3">
       <h2 id={id} className="flex items-center gap-2 font-semibold tracking-tight text-primary max-[360px]:text-sm">
         <Icon className="size-[18px] text-accent" aria-hidden="true" />
         {title}
-        {count != null && <span className="text-xs font-medium tabular-nums rounded-md px-2 py-0.5 bg-accent/10 text-accent">{count}</span>}
+        {count != null && <span className="text-xs font-medium tabular-nums text-secondary">{count}</span>}
       </h2>
       {actions}
     </div>

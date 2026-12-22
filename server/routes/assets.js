@@ -370,8 +370,8 @@ router.get('/:id/history', [
 // POST /api/assets — create new asset
 router.post('/', [
   requirePermission('assets:create'),
-  body('name').notEmpty().withMessage('Asset name is required').trim().isLength({ max: 150 }),
-  body('serialNumber').notEmpty().withMessage('Serial number is required').trim().isLength({ max: 100 }),
+  body('name').isString().bail().trim().notEmpty().withMessage('Asset name is required').isLength({ max: 150 }),
+  body('serialNumber').isString().bail().trim().notEmpty().withMessage('Serial number is required').isLength({ max: 100 }),
   body('categoryId').notEmpty().withMessage('Category ID is required').isInt({ min: 1 }),
   body('status').optional().isIn(['available', 'in-use', 'retired', 'returned']).withMessage('Invalid status'),
   body('purchaseDate').optional({ nullable: true, checkFalsy: true }).isISO8601().withMessage('Must be valid ISO date'),
@@ -426,8 +426,8 @@ router.post('/', [
 router.patch('/:id', [
   requirePermission('assets:update'),
   param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
-  body('name').optional().notEmpty().withMessage('Asset name cannot be empty').trim().isLength({ max: 150 }),
-  body('serialNumber').optional().notEmpty().withMessage('Serial number cannot be empty').trim().isLength({ max: 100 }),
+  body('name').optional().isString().bail().trim().notEmpty().withMessage('Asset name cannot be empty').isLength({ max: 150 }),
+  body('serialNumber').optional().isString().bail().trim().notEmpty().withMessage('Serial number cannot be empty').isLength({ max: 100 }),
   body('categoryId').optional({ nullable: true }).isInt({ min: 1 }),
   // Status only changes through assign/return/retire so history stays right.
   body('status').not().exists().withMessage('Change status with the assign, return or retire actions'),

@@ -54,8 +54,7 @@ router.get('/me', async (req, res, next) => {
 // PATCH /api/employees/me — update own profile (all authenticated roles)
 router.patch('/me', [
   body('name')
-    .notEmpty().withMessage('Name is required')
-    .trim()
+    .isString().bail().trim().notEmpty().withMessage('Name is required')
     .isLength({ max: 150 }).withMessage('Name must be 150 characters or less'),
   validateRequest,
 ], async (req, res, next) => {
@@ -124,7 +123,7 @@ const linkOnboarding = async (employee, actorUser) => {
 // POST /api/employees — create employee
 router.post('/', [
   requirePermission('employees:create'),
-  body('name').notEmpty().withMessage('Employee name is required').trim().isLength({ max: 150 }),
+  body('name').isString().bail().trim().notEmpty().withMessage('Employee name is required').isLength({ max: 150 }),
   body('email').notEmpty().withMessage('Email is required').isEmail().withMessage('Must be a valid email').normalizeEmail(),
   body('department').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 100 }),
   body('location').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 100 }),
@@ -302,7 +301,7 @@ router.post('/:id/grant-google-access', [
 router.patch('/:id', [
   requirePermission('employees:manage'),
   param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
-  body('name').optional().trim().notEmpty().withMessage('Name cannot be empty'),
+  body('name').optional().isString().bail().trim().notEmpty().withMessage('Name cannot be empty').isLength({ max: 150 }),
   body('email').optional().isEmail().withMessage('Invalid email format'),
   body('department').optional().trim(),
   body('location').optional().trim(),

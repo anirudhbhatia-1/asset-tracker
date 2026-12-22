@@ -27,12 +27,12 @@
 /* Base resets for dynamic theme system */
 @layer base {
   :root {
-    --theme-base: #F5F7FB;
+    --theme-base: #F7F8FA;
     --theme-surface: #FFFFFF;
     --theme-raised: #F8FAFD;
-    --theme-border: #DEE5F0;
+    --theme-border: #E0E4EB;
     --theme-text-primary: #14213A;
-    --theme-text-secondary: #62718A;
+    --theme-text-secondary: #5C687C;
     /* Accent/status hues are dark enough for AA (4.5:1) text on their own
        10% tints over bg-base, and for white text on the solid fill. */
     --theme-accent: #2F54F6;
@@ -70,9 +70,6 @@
 
   body {
     @apply bg-base text-primary font-sans antialiased selection:bg-accent selection:text-on-accent transition-colors duration-200;
-    background-image:
-      radial-gradient(circle at 88% -12%, color-mix(in srgb, var(--theme-accent) 9%, transparent), transparent 29rem),
-      linear-gradient(180deg, color-mix(in srgb, var(--theme-surface) 38%, transparent), transparent 18rem);
   }
 
   /* Our own pressed/focus styles replace the grey tap flash, and
@@ -227,22 +224,8 @@ html {
   }
 }
 
-/* Navigation stays legible when translucent layers are disabled. */
-.app-shell {
-  background: radial-gradient(ellipse at 80% 0, color-mix(in srgb, var(--theme-accent) 6%, transparent), transparent 44rem), var(--theme-base);
-}
-.app-glass {
-  background: var(--theme-surface);
-  box-shadow: 0 4px 24px rgb(12 30 66 / 3%);
-}
-@supports (backdrop-filter: blur(16px)) {
-  @media (prefers-reduced-transparency: no-preference) and (forced-colors: none) {
-    .app-glass {
-      background: color-mix(in srgb, var(--theme-surface) 88%, transparent);
-      backdrop-filter: blur(18px) saturate(145%);
-    }
-  }
-}
+.app-shell { background: var(--theme-base); }
+.app-nav { background: var(--theme-surface); }
 html:has(.app-shell) { scroll-padding-top: 5rem; }
 @media (width < 48rem) {
   html:has(.app-shell) { scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom)); }
@@ -278,61 +261,23 @@ html:has(.app-shell) { scroll-padding-top: 5rem; }
   .request-list tbody { @apply grid-cols-2; }
 }
 
-/* Shared depth and interaction states across workspaces. */
-.page-heading h1 { line-height: 1.18; }
-.page-heading h1 > svg {
-  background-image: linear-gradient(135deg, color-mix(in srgb, var(--theme-accent) 8%, transparent), transparent);
-}
-.primary-action {
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 15%), 0 2px 5px color-mix(in srgb, var(--theme-accent) 17%, transparent);
-}
-.segments {
-  background-color: color-mix(in srgb, var(--theme-surface) 82%, var(--theme-base));
-  box-shadow: 0 1px 3px rgb(15 35 74 / 5%);
-}
+/* Keep the same type rhythm across workspace headers and controls. */
+.page-heading h1 { line-height: 1.22; }
 .segments button { overflow-wrap: anywhere; }
 .dialog-content { scrollbar-gutter: stable; scroll-padding-block: 1rem; }
 @media (width < 40rem) {
   .dialog-content { scrollbar-gutter: auto; }
-  .page-heading h1 { font-size: 1.375rem; }
+  .page-heading h1 { font-size: 1.25rem; }
   .segments button { min-height: 2.75rem; padding-inline: .625rem; }
-}
-@media (hover: hover) and (pointer: fine) {
-  .segments button:is([aria-selected=false], [aria-checked=false]):hover {
-    background: color-mix(in srgb, var(--theme-accent) 7%, var(--theme-surface));
-    color: var(--theme-text-primary);
-  }
-  .primary-action:enabled:hover {
-    box-shadow: 0 4px 12px color-mix(in srgb, var(--theme-accent) 22%, transparent);
-  }
 }
 @keyframes heading-in {
   from { opacity: .2; translate: 0 5px; }
   to { opacity: 1; translate: 0 0; }
-}
-@keyframes choose-segment {
-  from { scale: .965; }
-  to { scale: 1; }
 }
 @keyframes dialog-in {
   from { opacity: 0; transform: translateY(9px) scale(.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .page-heading, [role=tabpanel] > :first-child:not(.sticky) {
-    animation: heading-in 220ms cubic-bezier(.22,.8,.25,1);
-  }
-  .segments button:is([aria-selected=true], [aria-checked=true]) {
-    animation: choose-segment 200ms cubic-bezier(.22,.8,.25,1);
-  }
-  [role=dialog].animate-scaleUp { animation: dialog-in 210ms cubic-bezier(.22,.8,.25,1); }
-  .action-button, .page-heading a, nav a > svg, nav a > span > svg {
-    transition: background-color 160ms, color 160ms, translate 160ms, box-shadow 160ms, scale 120ms;
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .primary-action:enabled:hover, .page-heading a:hover, nav a:hover > svg, nav a:hover > span > svg {
-      translate: 0 -1px;
-    }
-    .action-button:enabled:active { translate: 0 0; }
-  }
+  [role=dialog].animate-scaleUp { animation: dialog-in 170ms cubic-bezier(.22,.8,.25,1); }
 }

@@ -5,7 +5,6 @@ test.describe('Dynamic RBAC Sync Loop End-to-End', () => {
   const timestamp = Date.now();
   const testRoleName = `Auditor_${timestamp}`;
   const testEmployeeEmail = `auditor_${timestamp}@company.com`;
-  const testEmployeePassword = `Password_${timestamp}`;
 
   test('Director creates custom role, assigns it to employee, and employee UI dynamically reflects permission set', async ({ page, request }) => {
     // a. Obtain Director token via API login
@@ -47,7 +46,7 @@ test.describe('Dynamic RBAC Sync Loop End-to-End', () => {
     const testEmployeeId = empData.data.id;
 
     // d. Log in as that test employee using temporaryPassword
-    const accountPassword = await loginReplacingTemporaryPassword(page, testEmployeeEmail, tempPassword);
+    await loginReplacingTemporaryPassword(page, testEmployeeEmail, tempPassword);
 
     // e. Asserts: sidebar shows exactly Dashboard + Inventory (no Tickets, Onboarding, Scanner, Employees, Settings)
     await expect(page.getByRole('link', { name: 'Dashboard' })).toBeVisible();
@@ -60,7 +59,8 @@ test.describe('Dynamic RBAC Sync Loop End-to-End', () => {
 
     // f. Asserts: root dashboard renders without any error banners (no 403 / error banners)
     await expect(page.getByText('IT Asset Dashboard')).toBeVisible();
-    await expect(page.locator('.bg-danger\\/10')).not.toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Company assets' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
 
     // g. Asserts: no "New Asset", "Edit", "Delete", or "Import" write buttons are present
     await expect(page.getByRole('button', { name: 'New Asset' })).not.toBeVisible();

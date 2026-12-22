@@ -23,14 +23,14 @@ export default function Button({
   };
 
   const variantClasses = {
-    primary: 'primary-action bg-accent hover:bg-accent-hover active:bg-accent-hover text-on-accent shadow-sm',
+    primary: 'bg-accent hover:bg-accent-hover active:bg-accent-hover text-on-accent',
     secondary: 'bg-surface hover:bg-raised active:bg-base text-primary border border-border hover:border-border shadow-sm',
-    danger: 'bg-danger hover:bg-danger/90 active:bg-danger text-on-accent shadow-sm',
+    danger: 'bg-danger hover:bg-danger/90 active:bg-danger text-on-accent',
     // Quieter destructive action (e.g. permanent delete next to a primary danger action).
     'danger-outline': 'bg-transparent hover:bg-danger/10 active:bg-danger/15 text-danger border border-danger/40',
     ghost: 'bg-transparent hover:bg-raised active:bg-raised text-secondary hover:text-primary',
     // Confirming something good (e.g. "Confirm resolution").
-    success: 'bg-success hover:bg-success/90 active:bg-success text-on-accent shadow-sm',
+    success: 'bg-success hover:bg-success/90 active:bg-success text-on-accent',
   };
 
   // Slight press-in on click/tap; skipped when the button can't be used.

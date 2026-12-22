@@ -79,6 +79,8 @@ router.post('/labels', [
   body('labels.*.id').isInt({ min: 1, max: 2147483647 }).toInt(),
   body('labels.*.assetId').isInt({ min: 1, max: 2147483647 }).toInt(),
   body('labels.*.serialNumber').isString().notEmpty(),
+  // Previously opened previews may still submit the original three fields.
+  body('labels.*.result').optional().isIn(['pending', ...assetAuditService.RESULTS]),
   validateRequest,
 ], async (req, res, next) => {
   try {

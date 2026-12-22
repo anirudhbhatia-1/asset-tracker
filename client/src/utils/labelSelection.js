@@ -47,3 +47,13 @@ export function withItems(selected, items, add) {
   }
   return next;
 }
+
+// Compare the visible label as well as its QR payload. A category edit can
+// change the physical print dimensions without changing the device itself.
+export function samePrintDetails(a, b) {
+  return a && a.assetId === b.assetId && a.assetTag === b.assetTag &&
+    a.name === b.name && a.categoryName === b.categoryName &&
+    a.result === b.result && a.printedAt === b.printedAt &&
+    ['qrMm', 'widthMm', 'heightMm', 'layout'].every(key =>
+      (a.labelSettings?.[key] ?? null) === (b.labelSettings?.[key] ?? null));
+}

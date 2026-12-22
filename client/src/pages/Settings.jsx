@@ -21,10 +21,7 @@ const Settings = () => {
     { name: 'Access history', path: '/settings/audit', icon: History, permissionKey: 'audit:read' },
   ];
 
-  const visibleTabs = tabs.filter(tab => {
-    if (!tab.permissionKey) return true;
-    return hasPermission(tab.permissionKey);
-  });
+  const visibleTabs = tabs.filter(tab => hasPermission(tab.permissionKey));
 
   // Unknown or bare /settings paths land on the tab that gave this user
   // access to Settings (everyone can read categories, so "first visible tab"
@@ -34,30 +31,30 @@ const Settings = () => {
     ['categories:manage', '/settings/categories'],
     ['locations:manage', '/settings/locations'],
     ['audit:read', '/settings/audit'],
-  ].find(([key]) => hasPermission(key));
+  ].find(([key, path]) => hasPermission(key) && visibleTabs.some(tab => tab.path === path));
   const defaultSettingsPath = preferredTab?.[1] || visibleTabs[0]?.path || '/';
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-10">
+    <div className="space-y-4 max-w-6xl mx-auto pb-10">
       <PageHeader
         icon={SettingsIcon}
         title="System Settings"
-        subtitle="Choose a section to review or update your workspace."
       />
-      <nav className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1 p-1 bg-surface border border-border rounded-2xl shadow-xs" aria-label="Settings sections">
+      <nav className="grid grid-cols-2 sm:flex sm:flex-wrap gap-x-2 sm:gap-x-6 border-b border-border" aria-label="Settings sections">
         {visibleTabs.map(({ icon: Icon, name, path }) => (
           <NavLink key={path} to={path} aria-label={name}
             className={({ isActive }) =>
-              `flex items-center justify-center gap-2 px-2 sm:px-4 min-h-11 rounded-xl font-medium text-sm transition-colors
-               ${isActive ? 'bg-accent text-on-accent' : 'text-secondary hover:text-primary hover:bg-raised'}`}>
+              `flex items-center justify-center gap-1.5 min-h-11 border-b-2 font-medium text-[13px] transition-colors
+               ${isActive ? 'text-accent border-accent' : 'border-transparent text-secondary hover:text-primary hover:border-border'}`}>
             <Icon className="size-4 shrink-0" aria-hidden="true" />
-            <span className="text-center">{name}</span>
+            <span className="hidden sm:inline">{name}</span>
+            <span className="sm:hidden">{path === '/settings/roles' ? 'Roles' : name}</span>
           </NavLink>
         ))}
       </nav>
 
       {/* Tab Content */}
-      <div className="mt-6">
+      <div className="min-w-0">
         <Routes>
           <Route element={<ProtectedRoute requiredPermission="roles:read" />}>
             <Route path="roles" element={<RolesTab />} />

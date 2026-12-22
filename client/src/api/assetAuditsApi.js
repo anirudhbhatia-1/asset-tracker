@@ -11,7 +11,7 @@ export const assetAuditsApi = {
 
   labels: signal => api.get('/asset-audits/labels', { signal }).then(res => res.data.data),
   confirmLabels: items => api.post('/asset-audits/labels', {
-    labels: items.map(({ id, assetId, serialNumber }) => ({ id, assetId, serialNumber })),
+    labels: items.map(({ id, assetId, serialNumber, result }) => ({ id, assetId, serialNumber, result })),
   }),
 
   // Totals plus one row per employee; `since` (YYYY-MM-DD) ignores older audits.

@@ -19,6 +19,7 @@ describe('ticket queue', () => {
     expect(filterTickets(tickets, { status: 'active' }).map((t) => t.id)).toEqual([1, 2, 4]);
     expect(filterTickets(tickets, { status: 'done' }).map((t) => t.id)).toEqual([3]);
     expect(filterTickets(tickets, { priority: 'urgent_high' }).map((t) => t.id)).toEqual([2, 3, 4]);
+    expect(filterTickets(tickets, { q: '  DEAD ravi  ' }).map(t => t.id)).toEqual([2]);
     expect(filterTickets(tickets, { q: 'asha' }).map((t) => t.id)).toEqual([1, 3]);
     expect(filterTickets(tickets, { q: 'tk-0004' }).map((t) => t.id)).toEqual([4]);
     expect(filterTickets([{ id: 9, current_admin_type: 'hr' }, { id: 8, current_admin_type: 'it' }], { queue: 'hr' }).map((t) => t.id)).toEqual([9]);

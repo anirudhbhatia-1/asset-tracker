@@ -16,7 +16,7 @@ const buildTicketListQuery = (user, filters = {}) => {
            e.name as employee_name,
            e.email as employee_email,
            e.department as employee_department,
-           'TK-' || LPAD(t.id::text, 4, '0') as human_readable_id{{total}}
+           'TK-' || LPAD(t.id::text, GREATEST(4, length(t.id::text)), '0') as human_readable_id{{total}}
     FROM tickets t 
     LEFT JOIN categories c ON t.category_id = c.id 
     LEFT JOIN assets a ON t.asset_id = a.id
@@ -85,7 +85,7 @@ const getTicketById = async (id, user) => {
            e.name as employee_name,
            e.email as employee_email,
            e.department as employee_department,
-           'TK-' || LPAD(t.id::text, 4, '0') as human_readable_id
+           'TK-' || LPAD(t.id::text, GREATEST(4, length(t.id::text)), '0') as human_readable_id
     FROM tickets t
     LEFT JOIN categories c ON t.category_id = c.id
     LEFT JOIN assets a ON t.asset_id = a.id
@@ -108,7 +108,7 @@ const getTicketsForAsset = async (assetId) => {
     SELECT t.id, t.type, t.title, t.status, t.created_at, t.updated_at,
            t.asset_id, t.resolved_asset_id, t.current_admin_type,
            e.name AS employee_name,
-           'TK-' || LPAD(t.id::text, 4, '0') AS human_readable_id
+           'TK-' || LPAD(t.id::text, GREATEST(4, length(t.id::text)), '0') AS human_readable_id
     FROM tickets t
     LEFT JOIN employees e ON t.employee_id = e.id
     WHERE t.asset_id = $1 OR t.resolved_asset_id = $1
@@ -216,30 +216,25 @@ const updateTicket = async (id, payload, adminUser) => {
 
     const newNotes = resolutionNotes !== undefined ? resolutionNotes : current.resolution_notes;
     const newAssetId = resolvedAssetId !== undefined ? resolvedAssetId : current.resolved_asset_id;
-    // The fulfilling asset is handed out at the moment of resolving; changing
-    // it afterwards would record a device the requester never received.
-    if (current.status === 'resolved' && newStatus === 'resolved'
-        && resolvedAssetId !== undefined && Number(resolvedAssetId || 0) !== Number(current.resolved_asset_id || 0)) {
-      const err = new Error('Reopen the ticket to change the asset it was fulfilled with.');
+    // The fulfilment link is a record of an actual handover. Only
+    // resolving a request can change it, never an unrelated ticket edit.
+    const isResolving = newStatus === 'resolved' && current.status !== 'resolved';
+    const changedAsset = Number(newAssetId || 0) !== Number(current.resolved_asset_id || 0);
+    if (changedAsset && (!isResolving || current.type !== 'request')) {
+      const err = new Error('Choose a device only when resolving an asset request.');
       err.statusCode = 400;
       throw err;
     }
     // Priority: changed by whoever works the ticket (checked above).
     const newPriority = priority || current.priority;
-    const isResolving = newStatus === 'resolved' && current.status !== 'resolved';
     const resolvedBy = isResolving ? adminUser.id : (newStatus === 'resolved' ? current.resolved_by : null);
-    // A rejected ticket hands nothing out, so it can't name a fulfilling asset.
-    if (newStatus === 'rejected' && resolvedAssetId !== undefined
-        && Number(resolvedAssetId || 0) !== Number(current.resolved_asset_id || 0)) {
-      const err = new Error('A rejected ticket cannot be fulfilled with an asset.');
-      err.statusCode = 400;
-      throw err;
-    }
 
     // Fulfilling a request hands the chosen asset to the requester, in the
     // same transaction: it must be in stock, and a failure fails the update.
-    if (isResolving && newAssetId) {
-      const { rows: [asset] } = await client.query('SELECT status, assigned_to, asset_type FROM assets WHERE id = $1', [newAssetId]);
+    // A reopened ticket retains its previous fulfilment for history. Never
+    // hand out a returned device again unless it was explicitly selected.
+    if (isResolving && current.type === 'request' && resolvedAssetId) {
+      const { rows: [asset] } = await client.query('SELECT status, assigned_to, asset_type FROM assets WHERE id = $1 FOR UPDATE', [newAssetId]);
       if (asset?.asset_type === 'client') {
         const err = new Error('Requests are fulfilled from company stock; a client-owned asset cannot be used.');
         err.statusCode = 400;

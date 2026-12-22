@@ -76,7 +76,7 @@ router.get('/:id/history', requirePermission('tickets:read'), async (req, res, n
 router.post('/', [
   requirePermission('tickets:create'),
   body('type').isIn(['issue', 'request']).withMessage('Invalid ticket type'),
-  body('title').notEmpty().withMessage('Title is required').trim().isLength({ max: 150 }),
+  body('title').isString().bail().trim().notEmpty().withMessage('Title is required').isLength({ max: 150 }),
   body('description').optional({ nullable: true, checkFalsy: true }).isString().trim()
     .isLength({ max: TEXT_LIMITS.description }).withMessage(`Description must be at most ${TEXT_LIMITS.description} characters`),
   body('assetId').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }),

@@ -48,19 +48,19 @@ export default function MetricCard({ title, subtitle, count = 0, icon: Icon, col
     <Wrapper
       onClick={onClick}
       type={onClick ? 'button' : undefined}
-      className={`bg-surface/95 rounded-2xl p-3.5 sm:p-5 min-w-0 border border-border/80 shadow-[0_3px_12px_rgba(20,33,58,0.035)] transition duration-200 flex flex-col justify-between text-left w-full
-        ${onClick ? 'hover:-translate-y-0.5 hover:border-accent/45 hover:shadow-[0_10px_24px_rgba(20,33,58,0.08)] hover:bg-raised/70 cursor-pointer active:translate-y-0' : 'hover:border-border'}`}
+      className={`bg-surface rounded-xl p-3.5 sm:p-4 min-w-0 border border-border transition-colors flex flex-col justify-between text-left w-full
+        ${onClick ? 'hover:border-accent/45 hover:bg-raised cursor-pointer' : 'hover:border-border'}`}
     >
       <div className="flex gap-2 justify-between">
-        <span className="text-xs sm:text-sm font-semibold wrap-anywhere text-secondary">{title}</span>
+        <span className="text-xs sm:text-sm font-medium wrap-anywhere text-secondary">{title}</span>
         {Icon && (
-          <div className={`size-8 sm:size-10 rounded-xl border flex items-center justify-center shrink-0 shadow-sm ${colorClass}`}>
+          <div className={`flex items-center justify-center shrink-0 bg-transparent! ${colorClass}`}>
             <Icon className="w-4.5 h-4.5" />
           </div>
         )}
       </div>
       <div className="flex flex-wrap items-baseline justify-between mt-3">
-        <span className="text-[1.8rem] sm:text-[2rem] leading-none font-bold text-primary tracking-[-0.04em] tabular-nums wrap-anywhere">{displayCount.toLocaleString()}</span>
+        <span className="text-2xl sm:text-[1.75rem] leading-none font-semibold text-primary tracking-[-0.04em] tabular-nums wrap-anywhere">{displayCount.toLocaleString()}</span>
       </div>
       {subtitle && (
         <div className="mt-2 text-xs text-secondary">{subtitle}</div>

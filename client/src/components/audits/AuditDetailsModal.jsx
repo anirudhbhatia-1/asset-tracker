@@ -5,6 +5,7 @@ import {
   ClipboardCheck, Package, Laptop, MessageSquare, PlayCircle, CheckCircle2, XCircle, RefreshCw, History, Pencil, QrCode, ScanLine,
 } from 'lucide-react';
 import { assetAuditsApi } from '../../api/assetAuditsApi';
+import { samePrintDetails } from '../../utils/labelSelection';
 import { useAuth } from '../../context/AuthContext';
 import QrLabelsModal from '../inventory/QrLabelsModal';
 import SegmentedControl from '../ui/SegmentedControl';
@@ -287,7 +288,7 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
     const current = new Map(fresh.items.filter(canLabelAuditItem).map(item => [item.id, item]));
     const valid = fresh.status !== 'cancelled' && selected.every(item => {
       const match = current.get(item.id);
-      return match && match.currentSerial === item.serialNumber && match.result === item.result;
+      return samePrintDetails(match, item) && match.currentSerial === item.serialNumber && fresh.employeeName === item.employeeName;
     });
     if (!valid) {
       setLabelSelection(null);
@@ -554,7 +555,15 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
               isSelected={labelSelection === 'all' ? item => item.result === 'verified' : undefined}
               validateLabels={validateLabels}
               onConfirm={hasPermission('asset_audits:perform') ? async items => {
-                await assetAuditsApi.confirmLabels(items);
+                try {
+                  await assetAuditsApi.confirmLabels(items);
+                } catch (err) {
+                  if (err.response?.status === 409) {
+                    setLabelSelection(null);
+                    await refreshAfterError();
+                  }
+                  throw err;
+                }
                 onChanged?.();
                 const ids = new Set(items.map(item => item.id));
                 setAudit(prev => ({ ...prev, items: prev.items.map(item =>

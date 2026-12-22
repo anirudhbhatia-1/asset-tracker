@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, Key } from 'lucide-react';
 import api from '../../api/axiosInstance';
+import { createPeopleMatcher } from '../../utils/peopleSearch';
 import { getInitials } from '../../utils/initials';
 import { roleLabel } from '../../utils/roleLabel';
 import Card, { CardHeader } from '../ui/Card';
@@ -33,9 +34,8 @@ export default function RoleManagementPanel({ employees = [], onRoleChange }) {
   const actorIsDirector = Boolean(user?.isDirector || user?.role === 'director');
   const mayAssign = role => actorIsDirector || (role.isSystem && role.name.toLowerCase() === 'employee')
     || (!role.isDirector && (role.permissions || []).every(perm => hasPermission(perm.key)));
-  const visible = loginUsers.filter(emp =>
-    [emp.name, emp.email, emp.department, emp.customRoleName || roleLabel(emp)]
-      .join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const matches = createPeopleMatcher(query);
+  const visible = loginUsers.filter(emp => matches(emp.name, emp.email, emp.department, emp.customRoleName || roleLabel(emp)));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -83,15 +83,15 @@ export default function RoleManagementPanel({ employees = [], onRoleChange }) {
           const original = roles?.find(r => emp.roleId != null
             ? String(r.id) === String(emp.roleId) : r.name.toLowerCase() === emp.role);
           return (
-            <li key={emp.id} className="grid items-center gap-3 p-4 @2xl:grid-cols-[1fr_auto_13rem] hover:bg-raised/40 transition-colors">
+            <li key={emp.id} className="grid items-center gap-3 p-4 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,10rem)_13rem] hover:bg-raised/40 transition-colors">
               <div className="flex gap-3 items-center min-w-0">
-                <span aria-hidden="true" className="size-9 shrink-0 grid place-items-center rounded-xl bg-accent/10 text-accent font-semibold text-xs">{getInitials(emp.name)}</span>
+                <span aria-hidden="true" className="size-9 shrink-0 grid place-items-center rounded-full bg-accent/10 text-accent font-semibold text-xs">{getInitials(emp.name)}</span>
                 <div className="min-w-0 wrap-anywhere">
                   <p className="font-semibold text-sm">{emp.name}</p>
                   <p className="text-xs text-secondary">{[emp.email, emp.department].filter(Boolean).join(' · ')}</p>
                 </div>
               </div>
-              <Pill tone={ROLE_TONES[emp.role] || 'neutral'} icon={Key} className="justify-self-start">{current}</Pill>
+              <Pill tone={ROLE_TONES[emp.role] || 'neutral'} icon={Key} className="justify-self-start max-w-full whitespace-normal! wrap-anywhere">{current}</Pill>
               <Select aria-label={`Change role for ${emp.name} (${emp.email})`}
                 disabled={!roles?.length || saving || (!actorIsDirector && isDirectorEmployee(emp))}
                 title={!actorIsDirector && isDirectorEmployee(emp) ? 'Only a Director can change a Director' : undefined}
