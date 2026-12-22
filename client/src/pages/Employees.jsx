@@ -207,7 +207,9 @@ export default function Employees() {
         icon: ShieldCheck,
         onSelect: () => openGrantAccess(emp),
       },
-      canGrantAccess && emp.hasLogin && mayManage(emp) && {
+      // Your own is changed from your profile; a reset would sign you out
+      // before you could read the new one.
+      canGrantAccess && emp.hasLogin && !isSelf && mayManage(emp) && {
         key: 'reset',
         label: 'Reset Password',
         ariaLabel: `Reset password for ${emp.name}`,

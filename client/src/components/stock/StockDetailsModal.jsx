@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Modal from '../ui/Modal';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
@@ -141,15 +141,20 @@ export default function StockDetailsModal({ isOpen, itemId, onClose, actions }) 
 
   const { getItem } = actions;
 
+  // An answer for an item no longer on screen is dropped.
+  const currentId = useRef(itemId);
+  useEffect(() => { currentId.current = itemId; }, [itemId]);
   const load = useCallback(async () => {
+    const isCurrent = () => currentId.current === itemId;
     setLoading(true);
     setLoadError(null);
     try {
-      setItem(await getItem(itemId));
+      const loaded = await getItem(itemId);
+      if (isCurrent()) setItem(loaded);
     } catch (err) {
-      setLoadError(err?.response?.data?.message || 'Could not load this bulk item.');
+      if (isCurrent()) setLoadError(err?.response?.data?.message || 'Could not load this bulk item.');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [getItem, itemId]);
 

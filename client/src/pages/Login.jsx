@@ -5,7 +5,7 @@ import { Mail, LockKeyhole, Loader2, Eye, EyeOff, ArrowRight, Sun, Moon, Chevron
 import { GoogleLogin, GoogleOAuthProvider } from '@react-oauth/google';
 import api from '../api/axiosInstance';
 import { getGoogleButtonWidth, getGoogleLoginError, isGoogleLoginConfigured } from '../utils/googleAuth';
-import { getPostLoginPath } from '../utils/redirect';
+import { getPostLoginPath, takeReturnPath } from '../utils/redirect';
 import { loginErrorMessage } from '../utils/authErrors';
 import { useTheme } from '../context/ThemeContext';
 import DeviceArtwork from '../components/login/DeviceArtwork';
@@ -44,6 +44,11 @@ const Login = ({ googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID }) => {
     window.addEventListener('resize', updateGoogleButtonWidth);
     return () => window.removeEventListener('resize', updateGoogleButtonWidth);
   }, []);
+  // Back to the page they opened or, after an expired session, were on.
+  const goAfterLogin = signedInUser => {
+    const remembered = takeReturnPath(signedInUser?.id);
+    navigate(from !== '/' ? from : remembered || '/', { replace: true });
+  };
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (busyRef.current) return;
@@ -58,7 +63,7 @@ const Login = ({ googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID }) => {
     setIsSubmitting(true);
     try {
       await login(email.trim(), password);
-      navigate(from, { replace: true });
+      goAfterLogin(JSON.parse(sessionStorage.getItem('user') || 'null'));
     } catch (err) {
       setFormError(loginErrorMessage(err));
     } finally {
@@ -76,7 +81,7 @@ const Login = ({ googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID }) => {
       const res = await api.post('/google/login', { credential }, { skipAuthRedirect: true });
       const { token, user } = res.data.data;
       loginWithToken(token, user);
-      navigate(from, { replace: true });
+      goAfterLogin(user);
     } catch (err) {
       setGoogleError(getGoogleLoginError(err.response?.status, err.response?.data?.message));
     } finally {

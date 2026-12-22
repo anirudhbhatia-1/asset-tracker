@@ -4,12 +4,13 @@ import { getCategories } from '../../api/categoriesApi';
 import { getDepartments } from '../../api/employeesApi';
 import { onboardingApi } from '../../api/onboardingApi';
 import useLocations from '../../hooks/useLocations';
-import Modal from '../ui/Modal';
+import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
 import Field, { Input, Select, Textarea } from '../ui/Field';
 import { toDateInputValue } from '../../utils/dates';
 
 const toFormItem = (item) => ({
+  id: item.id,
   categoryId: item.category_id,
   quantity: item.quantity,
   notes: item.notes || '',
@@ -31,6 +32,7 @@ const EditOnboardingModal = ({ isOpen, onClose, onUpdate, request }) => {
   // List rows carry no items, so they are loaded here. Until they are,
   // `items` is left out of the update so the server keeps them as they are.
   const [itemsLoaded, setItemsLoaded] = useState(false);
+  const [savedItems, setSavedItems] = useState([]);
   
   const [categories, setCategories] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -64,7 +66,9 @@ const EditOnboardingModal = ({ isOpen, onClose, onUpdate, request }) => {
         try {
           const full = request.items ? request : await onboardingApi.getById(request.id);
           if (!isCurrent()) return;
-          setItems((full.items || []).map(toFormItem));
+          const loadedItems = (full.items || []).map(toFormItem);
+          setItems(loadedItems);
+          setSavedItems(loadedItems);
           setItemsLoaded(true);
         } catch (err) {
           console.warn('Could not load onboarding items:', err.message);
@@ -73,6 +77,7 @@ const EditOnboardingModal = ({ isOpen, onClose, onUpdate, request }) => {
         }
       };
       setItems([]);
+      setSavedItems([]);
       setItemsLoaded(false);
       fetchData();
       
@@ -92,6 +97,7 @@ const EditOnboardingModal = ({ isOpen, onClose, onUpdate, request }) => {
       setJoiningDate('');
       setNotes('');
       setItems([]);
+      setSavedItems([]);
       setItemsLoaded(false);
       setLoadingContext(false);
       setSubmitting(false);
@@ -125,6 +131,7 @@ const EditOnboardingModal = ({ isOpen, onClose, onUpdate, request }) => {
     const cleanItems = items
       .filter(i => i.categoryId)
       .map(i => ({
+        id: i.id,
         categoryId: parseInt(i.categoryId, 10),
         quantity: parseInt(i.quantity, 10) || 1,
         notes: i.notes || undefined
@@ -154,6 +161,13 @@ const EditOnboardingModal = ({ isOpen, onClose, onUpdate, request }) => {
     }
   };
 
+  const dirty = Boolean(request) && (
+    newHireName !== (request.new_hire_name || '') || newHireEmail !== (request.new_hire_email || '')
+    || department !== (request.department || '') || location !== (request.location || '')
+    || address !== (request.address || '') || joiningDate !== toDateInputValue(request.joining_date)
+    || notes !== (request.notes || '') || JSON.stringify(items) !== JSON.stringify(savedItems)
+  );
+
   const idFor = (name) => `${fieldId}-${name}`;
   const parseAddresses = (loc) => {
     if (!loc?.addresses) return [];
@@ -162,14 +176,16 @@ const EditOnboardingModal = ({ isOpen, onClose, onUpdate, request }) => {
   };
 
   return (
-    <Modal
+    <DraftModal
+      busy={submitting}
+      dirty={dirty}
       isOpen={isOpen}
       onClose={onClose}
       title="Edit Onboarding Request"
       maxWidth="max-w-2xl"
-      footer={(
+      footer={requestClose => (
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={requestClose} disabled={submitting}>
             Cancel
           </Button>
           <Button type="submit" form="onboarding-form" loading={submitting}>
@@ -193,7 +209,7 @@ const EditOnboardingModal = ({ isOpen, onClose, onUpdate, request }) => {
                 onChange={(e) => setNewHireName(e.target.value)}
               />
             </Field>
-            <Field id={idFor('email')} label="Personal Email">
+            <Field id={idFor('email')} label="Work Email" hint="The email their employee record will have. Arranged assets are handed over by it.">
               <Input
                 type="email"
                 autoComplete="off"
@@ -216,7 +232,8 @@ const EditOnboardingModal = ({ isOpen, onClose, onUpdate, request }) => {
             <Field id={idFor('location')} label="Location">
               <Select
                 value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                // An address belongs to its location.
+                onChange={(e) => { setLocation(e.target.value); setAddress(''); }}
               >
                 <option value="">Select Location…</option>
                 {locations.map((loc) => (
@@ -349,7 +366,7 @@ const EditOnboardingModal = ({ isOpen, onClose, onUpdate, request }) => {
 
         </form>
       )}
-    </Modal>
+    </DraftModal>
   );
 };
 

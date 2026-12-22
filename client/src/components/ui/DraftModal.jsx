@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
+import { UNSAFE_DataRouterContext as DataRouterContext, useBlocker } from 'react-router-dom';
 import Modal from './Modal';
 import Button from './Button';
 
@@ -12,6 +13,18 @@ export function DiscardDialog({ open, keep, discard }) {
       <p className="text-sm text-secondary">Your unsaved changes will be lost.</p>
     </Modal>
   );
+}
+
+// Browser Back or a link to another page (search works over dialogs) asks
+// before dropping the draft. Mounted only while there is one: the router
+// allows a single blocker at a time.
+function LeaveGuard() {
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => (
+    currentLocation.pathname !== nextLocation.pathname
+      && nextLocation.pathname !== '/login'
+      && Boolean(sessionStorage.getItem('token'))
+  ));
+  return <DiscardDialog open={blocker.state === 'blocked'} keep={() => blocker.reset?.()} discard={() => blocker.proceed?.()} />;
 }
 
 // Save handlers call onClose directly. All dismissal paths share requestClose.
@@ -31,6 +44,7 @@ export default function DraftModal({ dirty, busy, isOpen, onClose, footer, ...pr
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [guarding]);
+  const inRouter = useContext(DataRouterContext);
   const requestClose = () => {
     if (busy) return;
     if (dirty) setConfirming(true);
@@ -41,6 +55,7 @@ export default function DraftModal({ dirty, busy, isOpen, onClose, footer, ...pr
       <Modal {...props} fitViewport isOpen={isOpen} onClose={requestClose} footer={footer(requestClose)} />
       <DiscardDialog open={isOpen && confirming} keep={() => setConfirming(false)}
         discard={() => { setConfirming(false); onClose(); }} />
+      {guarding && inRouter && <LeaveGuard />}
     </>
   );
 }

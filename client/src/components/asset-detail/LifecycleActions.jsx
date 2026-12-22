@@ -111,9 +111,9 @@ export default function LifecycleActions({ asset, backTo = '/inventory', canAssi
         <p className="text-xs text-secondary">Return the asset before permanently deleting it.</p>
       )}
       <div className="flex flex-wrap items-center gap-3">
-        {/* Assign / Reassign Button — a client-owned asset in use can only
-            be returned to the client, never passed straight to someone else. */}
-        {canAssign && !isRetired && !isReturnedToClient && !(isClientAsset && asset.status === 'in-use') && (
+        {/* Assign / Reassign Button — a client-owned asset can only be
+            returned to the client, never passed to someone else. */}
+        {canAssign && onAssign && !isRetired && !isClientAsset && (
           <Button
             variant="primary"
             onClick={() => setIsAssignModalOpen(true)}

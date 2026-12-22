@@ -109,7 +109,9 @@ export default function HistoryTimeline({ history = [], tickets = [], assetId = 
   };
 
   const entries = useMemo(() => buildAssetTimeline(history, tickets, assetId), [history, tickets, assetId]);
-  const clientReturn = returnedToClient && entries.find(entry => entry.kind === 'history' && entry.item.eventType === 'returned');
+  // Marked as returned by an edit instead: earlier returns were to stock.
+  const markedReturned = Array.isArray(history) && history.some(event => event.eventType === 'updated' && /marked as returned to client/i.test(event.note || ''));
+  const clientReturn = returnedToClient && !markedReturned && entries.find(entry => entry.kind === 'history' && entry.item.eventType === 'returned');
   const ticketCount = entries.length - (Array.isArray(history) ? history.length : 0);
 
   if (loading) {

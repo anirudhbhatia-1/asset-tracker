@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useId, useCallback } from 'react';
+import React, { useState, useEffect, useId, useCallback, useRef } from 'react';
 import { Loader2, Package, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { getAvailableAssets } from '../../api/assetsApi';
@@ -12,13 +12,14 @@ import { formatDate } from '../../utils/formatters';
 
 const errorMessage = (err, fallback) => err?.response?.data?.message || fallback;
 
-const OnboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, onUpdateStatus, onFulfillItem }) => {
+const OnboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, onUpdateStatus, onFulfillItem, onEdit }) => {
   const { hasPermission } = useAuth();
   const canUpdateStatus = hasPermission('onboarding:update');
   const canFulfillItems = hasPermission('onboarding:fulfill');
   
   const [fullData, setFullData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   
   const [status, setStatus] = useState('');
   const [updatingStatus, setUpdatingStatus] = useState(false);
@@ -32,18 +33,25 @@ const OnboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, o
   const [actionError, setActionError] = useState(null);
 
   const requestId = request?.id;
+  // Answers for a request that is no longer on screen are dropped.
+  const currentIdRef = useRef(null);
+  useEffect(() => { currentIdRef.current = isOpen ? requestId : null; }, [isOpen, requestId]);
 
   const loadFullDetails = useCallback(async () => {
     if (!requestId) return;
+    const isCurrent = () => currentIdRef.current === requestId;
     setLoading(true);
+    setLoadFailed(false);
     try {
       const data = await getRequestDetails(requestId);
+      if (!isCurrent()) return;
       setFullData(data);
       setStatus(data?.status || '');
     } catch (err) {
       console.error(err);
+      if (isCurrent()) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [requestId, getRequestDetails]);
 
@@ -61,17 +69,15 @@ const OnboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, o
   }, []);
 
   useEffect(() => {
+    // Never leave one request's details up while acting on another.
+    setFullData(null);
+    setStatus('');
+    setFulfillingItemId(null);
+    setSelectedAssetId('');
+    setActionError(null);
     if (isOpen && requestId) {
-      setActionError(null);
       loadFullDetails();
-      if (canFulfillItems) {
-        loadAvailableAssets();
-      }
-    } else {
-      setFullData(null);
-      setFulfillingItemId(null);
-      setSelectedAssetId('');
-      setActionError(null);
+      if (canFulfillItems) loadAvailableAssets();
     }
     // Keyed on the id, so a list refresh (new row objects) doesn't reload.
   }, [isOpen, requestId, canFulfillItems, loadFullDetails, loadAvailableAssets]);
@@ -142,6 +148,9 @@ const OnboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, o
             Save
           </Button>
         </div>
+      )}
+      {onEdit && canUpdateStatus && ['pending', 'in_progress'].includes(fullData?.status) && (
+        <Button variant="secondary" onClick={() => onEdit(fullData)} className="w-full sm:w-auto">Edit request</Button>
       )}
       <Button variant="secondary" onClick={onClose} className="w-full sm:w-auto">
         Close
@@ -217,7 +226,12 @@ const OnboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, o
                     
                     {/* Fulfillment Section */}
                     <div className="w-full sm:w-auto">
-                      {item.fulfilled_asset_id ? (
+                      {item.fulfilled_asset_id && item.needs_replacement && !itemsLocked && (
+                        <p className="text-xs text-warning mb-2 sm:max-w-72">
+                          {item.fulfilled_asset_name} is no longer available for this new hire.{canFulfillItems ? ' Link another asset.' : ''}
+                        </p>
+                      )}
+                      {item.fulfilled_asset_id && (!item.needs_replacement || itemsLocked) ? (
                         <Pill tone="success" size="md" icon={CheckCircle2}>
                           Arranged: {item.fulfilled_asset_name}
                         </Pill>
@@ -271,6 +285,11 @@ const OnboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, o
             )}
           </div>
 
+        </div>
+      ) : loadFailed ? (
+        <div role="alert" className="py-8 text-center space-y-3">
+          <p className="text-sm text-error">Could not load this onboarding request.</p>
+          <Button variant="secondary" onClick={loadFullDetails}>Try again</Button>
         </div>
       ) : null}
 

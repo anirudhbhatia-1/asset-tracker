@@ -100,7 +100,7 @@ describe('assigning from the employee page', () => {
     const person = await employeeService.createEmployee({ name: 'Gap Assignee', email: `gap.${unique()}@company.com` });
     created.employees.push(person.id);
     const clientAsset = await assetService.createAsset({
-      name: 'Gap Client Laptop', serialNumber: `GAPC-${unique()}`, categoryId: 1, assetType: 'client', clientName: 'Acme',
+      name: 'Gap Client Laptop', serialNumber: `GAPC-${unique()}`, categoryId: 1, assetType: 'client', clientName: 'Acme', status: 'returned',
     });
     created.assets.push(clientAsset.id);
     const res = await request(app).post(`/api/employees/${person.id}/assign-assets`).set(headers.director)

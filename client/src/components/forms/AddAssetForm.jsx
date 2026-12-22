@@ -39,6 +39,8 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
   const navigate = useNavigate();
   const { hasPermission } = useAuth();
   const canAssign = !isEdit && hasPermission('assets:assign') && hasPermission('employees:read');
+  // Scanning looks the serial up first; without either it could only fail.
+  const canCheckSerial = hasPermission('scanner:read') || hasPermission('assets:create');
   const canReadCategories = hasPermission('categories:read');
   const canReadLocations = hasPermission('locations:read');
   const { categories, loading: categoriesLoading, error: categoryError, refresh: retryCategories } = useCategories(canReadCategories);
@@ -50,7 +52,8 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
   const [name, setName] = useState(initialData?.name || '');
   const [categoryId, setCategoryId] = useState(initialData?.categoryId || '');
   const [model, setModel] = useState(initialData?.model || '');
-  const [assetType, setAssetType] = useState(initialData?.assetType || 'company');
+  // Registering a client's asset means handing it to someone, so it needs that permission.
+  const [assetType, setAssetType] = useState(isEdit || canAssign ? initialData?.assetType || 'company' : 'company');
   const lockedClientOwnership = isEdit && initialData?.assetType === 'client';
   const [location, setLocation] = useState(initialData?.location || '');
   const [address, setAddress] = useState(initialData?.address || '');
@@ -83,11 +86,14 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
 
   // Optional Immediate Allocation (Only for new registrations)
   const [assignImmediately, setAssignImmediately] = useState(false);
-  const { employees, loading: employeesLoading, error: employeeError, refresh: retryEmployees } = useEmployees(canAssign && assignImmediately);
+  // A client's asset is never kept in stock: it is registered with its holder.
+  const assigning = canAssign && (assignImmediately || assetType === 'client');
+  const { employees, loading: employeesLoading, error: employeeError, refresh: retryEmployees } = useEmployees(assigning);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [assignedDate, setAssignedDate] = useState(todayLocalISO);
   const [assignNote, setAssignNote] = useState('');
   const [employeeSearch, setEmployeeSearch] = useState('');
+  const [rechoosing, setRechoosing] = useState(false);
 
   // UI States
   const [generatingSerial, setGeneratingSerial] = useState(false);
@@ -101,9 +107,13 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
     setSubAssets(prev => prev.filter((_, idx) => idx !== i));
     setErrors(prev => Object.fromEntries(Object.entries(prev).filter(([key]) => !key.startsWith('accessory-'))));
   };
+  // Changing the owner or the handover can settle what these errors asked for.
+  const clearHolderErrors = () => setErrors(prev => Object.fromEntries(
+    Object.entries(prev).filter(([key]) => key !== 'selectedEmployeeId' && !key.startsWith('accessory-'))
+  ));
   const updateSubAsset = useCallback((i, field, val) => {
     setSubAssets(prev => prev.map((s, idx) => idx === i ? { ...s, [field]: val } : s));
-    if (field === 'serialNumber') setErrors(prev => ({ ...prev, [`accessory-${i}`]: null }));
+    if (['serialNumber', 'assetType'].includes(field)) setErrors(prev => ({ ...prev, [`accessory-${i}`]: null }));
   }, []);
 
   const [scanTarget, setScanTarget] = useState(null);
@@ -165,13 +175,16 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
       else if (isTag(code)) newErrors[key] = tagMessage;
       else if (seen.has(code)) newErrors[key] = 'Each device needs a different serial number.';
       else if (code.length > 100) newErrors[key] = 'Use 100 characters or fewer.';
+      if (!newErrors[key] && !isEdit && !assigning && sub.assetType === 'client') {
+        newErrors[key] = 'A client-owned accessory is not kept in stock. Assign this device to an employee, or leave it out.';
+      }
       seen.add(code);
     });
     if (purchaseDate && warrantyExpiryDate && warrantyExpiryDate < purchaseDate) {
       newErrors.warrantyExpiryDate = 'Warranty expiry cannot be before purchase.';
     }
-    if (canAssign && assignImmediately && !selectedEmployee) {
-      newErrors.selectedEmployeeId = 'Please select an employee for immediate assignment.';
+    if (assigning && !selectedEmployee) {
+      newErrors.selectedEmployeeId = isClient ? 'Select the employee receiving this client asset.' : 'Please select an employee for immediate assignment.';
     }
 
     setErrors(newErrors);
@@ -303,13 +316,22 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
       } else {
         setSubmitting(true);
         setWorking(true);
-        const createRes = await createAsset(assetPayload);
+        // A client's asset or accessory is never in stock, not even for a
+        // moment: such a kit is created already assigned, in one step.
+        const oneStep = isClient || (assigning && subAssets.some(sub => sub.assetType === 'client'));
+        const createRes = await createAsset(oneStep ? {
+          ...assetPayload,
+          status: 'in-use',
+          assignedTo: Number(selectedEmployeeId),
+          assignedDate: assignedDate || todayLocalISO(),
+          assignmentNote: assignNote.trim() || undefined,
+        } : assetPayload);
         const newAssetId = createRes.data?.data?.id || createRes.data.id;
 
-        // Immediate assignment is a separate request. The asset already exists at
+        // Otherwise immediate assignment is a separate request. The asset already exists at
         // this point, so a failed assign must not keep the user on the form
         // (resubmitting would hit the duplicate serial).
-        if (canAssign && assignImmediately && selectedEmployee) {
+        if (assigning && !oneStep && selectedEmployee) {
           try {
             await assignAssetApi(newAssetId, {
               revision: createRes.data?.data?.revision,
@@ -327,7 +349,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
 
         if (dirtyRef) dirtyRef.current = false;
         toast.success(
-          canAssign && assignImmediately
+          assigning
             ? 'Asset registered and allocated to employee!'
             : 'Hardware asset registered successfully!'
         );
@@ -435,7 +457,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
               <div className="flex bg-base border border-border p-1 rounded-xl">
                 <button
                   type="button"
-                  aria-pressed={assetType === 'company'} onClick={() => setAssetType('company')}
+                  aria-pressed={assetType === 'company'} onClick={() => { setAssetType('company'); clearHolderErrors(); }}
                   // A client's asset can't become company-owned (that would let
                   // it be retired or deleted); the server refuses it too.
                   disabled={lockedClientOwnership}
@@ -450,8 +472,10 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
                 </button>
                 <button
                   type="button"
-                  aria-pressed={assetType === 'client'} onClick={() => setAssetType('client')}
-                  className={`flex-1 text-sm font-medium py-1.5 rounded-lg transition-colors ${
+                  aria-pressed={assetType === 'client'} onClick={() => { setAssetType('client'); clearHolderErrors(); }}
+                  disabled={!isEdit && !canAssign}
+                  title={!isEdit && !canAssign ? 'Adding a client asset needs permission to assign assets' : undefined}
+                  className={`flex-1 text-sm font-medium py-1.5 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
                     assetType === 'client'
                       ? 'bg-accent text-on-accent shadow-sm'
                       : 'text-secondary hover:text-primary hover:bg-surface'
@@ -460,6 +484,13 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
                   Client
                 </button>
               </div>
+              {isClient && !lockedClientOwnership && (
+                <p className="mt-1.5 text-xs text-secondary">
+                  {!isEdit ? 'Client assets are not kept in stock. Choose who is receiving it below.'
+                    : initialData?.status === 'available' ? 'No employee has this asset, so saving marks it as returned to the client. This cannot be undone.'
+                      : 'Once saved, client ownership cannot be changed back.'}
+                </p>
+              )}
             </div>
 
             {/* Office location */}
@@ -483,9 +514,6 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
               </Select>
             </Field>
 
-              {isEdit && isClient && !lockedClientOwnership && (
-                <p className="sm:col-span-2 text-sm text-warning">Once saved, client ownership cannot be changed back.</p>
-              )}
               {isClient && (
                 <>
                   <Field id="clientName" label="Client Name">
@@ -539,7 +567,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
                   aria-describedby={errors.serialNumber ? 'serialNumber-error' : undefined}
                   className="sm:flex-1 min-w-0 font-mono"
                 />
-                <Button
+                {canCheckSerial && <Button
                   type="button"
                   variant="secondary"
                   size="md"
@@ -549,7 +577,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
                 >
                   <QrCode className="w-4 h-4 text-accent" />
                   <span className="text-xs sm:text-sm">Scan</span>
-                </Button>
+                </Button>}
                 {hasPermission('assets:create') && <Button
                   type="button"
                   variant="secondary"
@@ -723,39 +751,40 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
               <div>
                 <h2 className="text-sm font-semibold text-primary flex items-center gap-2">
                   <UserCheck className="w-5 h-5 text-accent" />
-                  <span id="allocation-label">Assign immediately</span>
+                  <span id="allocation-label">{isClient ? 'Assigned to' : 'Assign immediately'}</span>
                 </h2>
                 <p id="allocation-hint" className="text-xs text-secondary mt-1">
-                  {assignImmediately ? 'Select the person receiving this asset.' : 'Leave off to keep this asset available.'}
+                  {isClient ? 'Required. When it is returned, it goes back to the client.'
+                    : assignImmediately ? 'Select the person receiving this asset.' : 'Leave off to keep this asset available.'}
                 </p>
               </div>
-              <label htmlFor="assignImmediately" className="relative inline-flex items-center cursor-pointer shrink-0">
+              {!isClient && <label htmlFor="assignImmediately" className="relative inline-flex items-center cursor-pointer shrink-0">
                 <input
                   id="assignImmediately" aria-labelledby="allocation-label" aria-describedby="allocation-hint"
                   type="checkbox"
                   checked={assignImmediately}
                   onChange={e => {
                     setAssignImmediately(e.target.checked);
-                    setErrors(prev => ({ ...prev, selectedEmployeeId: null }));
+                    clearHolderErrors();
                   }}
                   className="sr-only peer"
                 />
                 <div className="w-11 h-6 bg-raised peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-accent rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-border after:border after:rounded-full after:h-5 after:w-5 after:transition peer-checked:bg-accent" />
-              </label>
+              </label>}
             </div>
 
-            {assignImmediately && (
+            {assigning && (
               <div className="bg-base/60 p-3 sm:p-5 rounded-xl border border-accent/30 space-y-5 animate-fadeIn">
                 {employeesLoading ? <p role="status">Loading employees…</p> : employeeError ? (
                   <button type="button" className="text-danger underline" onClick={retryEmployees}>Retry loading employees</button>
                 ) : selectedEmployee ? (
                   <div className="flex flex-wrap items-center gap-3">
                     <Identity person={selectedEmployee} />
-                    <Button variant="secondary" size="sm" onClick={() => setSelectedEmployeeId('')}>Change</Button>
+                    <Button variant="secondary" size="sm" onClick={() => { setSelectedEmployeeId(''); setRechoosing(true); }}>Change</Button>
                   </div>
                 ) : (
-                  <EmployeePicker inputId="employeeSearch" error={errors.selectedEmployeeId} people={safeEmployees}
-                    query={employeeSearch} setQuery={setEmployeeSearch} emptyHint="Add an employee or turn off immediate assignment."
+                  <EmployeePicker inputId="employeeSearch" focusOnOpen={!isClient || rechoosing} error={errors.selectedEmployeeId} people={safeEmployees}
+                    query={employeeSearch} setQuery={setEmployeeSearch} emptyHint={isClient ? 'Add the employee first, on the Employees page.' : 'Add an employee or turn off immediate assignment.'}
                     choose={id => {
                       setSelectedEmployeeId(id);
                       setErrors(prev => ({ ...prev, selectedEmployeeId: null }));
@@ -887,7 +916,7 @@ export default function AddAssetForm({ initialData, isEdit = false, onSaveSucces
             type="submit"
             variant="primary"
             size="lg"
-            disabled={conflict || generatingSerial || categoriesLoading || locationsLoading || (isEdit && !isDirty)} loading={submitting}
+            disabled={conflict || generatingSerial || (canReadCategories && categoriesLoading) || (canReadLocations && locationsLoading) || (isEdit && !isDirty)} loading={submitting}
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>{isEdit ? 'Save Changes' : 'Register Asset'}</span>

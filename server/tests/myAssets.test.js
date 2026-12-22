@@ -36,12 +36,10 @@ describe('my assets', () => {
     const company = await newAsset({ name: 'My Company Laptop', costCents: 5000000, processor: 'i5', ram: '16 GB' });
     const client = await newAsset({
       name: 'My Client Laptop', assetType: 'client', clientName: 'Acme', costCents: 12000000, storage: '512 GB',
+      status: 'in-use', assignedTo: me.id,
     });
-    const charger = await newAsset({ name: 'Charger', parentId: client.id });
-    // The charger follows its laptop.
-    for (const asset of [company, client]) {
-      await request(app).post(`/api/assets/${asset.id}/assign`).set(headers.director).send({ employeeId: me.id }).expect(200);
-    }
+    const charger = await newAsset({ name: 'Charger', parentId: client.id, status: 'in-use', assignedTo: me.id });
+    await request(app).post(`/api/assets/${company.id}/assign`).set(headers.director).send({ employeeId: me.id }).expect(200);
 
     const mine = (await request(app).get(`/api/employees/${me.id}/assets`).set(headers.employee)).body.data;
     const ownCompany = mine.find((a) => a.id === company.id);

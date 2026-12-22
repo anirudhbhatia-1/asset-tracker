@@ -154,7 +154,8 @@ function AssetRecord({ id }) {
               backTo={inventoryBackTo}
               canAssign={canAssignAsset}
               canDelete={canDeleteAsset}
-              onAssign={canAssignAsset ? assignToEmployee : undefined}
+              // Choosing a person needs the employee list; returning doesn't.
+              onAssign={canAssignAsset && hasPermission('employees:read') ? assignToEmployee : undefined}
               onReturn={canAssignAsset ? returnToStock : undefined}
               onRetire={canDeleteAsset ? retireAsset : undefined}
               onDelete={canDeleteAsset ? deleteAsset : undefined}

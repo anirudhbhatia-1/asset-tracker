@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useId, useCallback } from 'react';
 import { Loader2, Pencil, CheckCircle2, Ban, AlertTriangle, Info } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import Modal from '../ui/Modal';
+import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
 import Field, { Input, Select, Textarea } from '../ui/Field';
 import OffboardingStatusBadge from './OffboardingStatusBadge';
@@ -31,6 +32,13 @@ const urgencyClass = {
   upcoming: 'text-secondary',
 };
 
+const editFormOf = (request) => ({
+  lastWorkingDate: toDateInputValue(request?.lastWorkingDate),
+  reason: request?.reason || '',
+  notes: request?.notes || '',
+  revokeAccess: request?.revokeAccess !== false,
+});
+
 /**
  * Details of one offboarding request: summary, editable fields, the asset
  * checklist and the complete / cancel actions. The hook callbacks show the
@@ -47,6 +55,7 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
 
   const [fullData, setFullData] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Edit form
   const [editing, setEditing] = useState(false);
@@ -77,21 +86,21 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
   const loadFullDetails = useCallback(async () => {
     if (!requestId) return;
     setLoading(true);
+    setLoadFailed(false);
     try {
       showIfCurrent(await getRequestDetails(requestId));
     } catch {
       // The hook showed a toast.
+      if (currentIdRef.current === requestId) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (currentIdRef.current === requestId) setLoading(false);
     }
   }, [requestId, getRequestDetails]);
 
   useEffect(() => {
-    if (isOpen && requestId) {
-      loadFullDetails();
-    } else {
-      setFullData(null);
-    }
+    // Never leave one person's details up while acting on another's exit.
+    setFullData(null);
+    if (isOpen && requestId) loadFullDetails();
     setEditing(false);
     setMissingItem(null);
     setConfirmCancel(false);
@@ -107,17 +116,13 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
   const isOpenRequest = isOpenOffboarding(data?.status);
   const canEdit = canUpdate && isOpenRequest;
   const items = fullData?.items || [];
+  const heldBulkItems = isOpenRequest ? fullData?.heldBulkItems || [] : [];
   const progress = getChecklistProgress(fullData ? items : data);
   const completeBlocker = fullData ? getCompleteBlocker(fullData) : 'Loading…';
   const urgency = data ? getLastDayUrgency(data.lastWorkingDate, data.status) : null;
 
   const startEditing = () => {
-    setForm({
-      lastWorkingDate: toDateInputValue(fullData?.lastWorkingDate),
-      reason: fullData?.reason || '',
-      notes: fullData?.notes || '',
-      revokeAccess: fullData?.revokeAccess !== false,
-    });
+    setForm(editFormOf(fullData));
     setEditing(true);
   };
 
@@ -216,10 +221,9 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
 
   if (!isOpen || !request) return null;
 
-  const missingIsClient = missingItem?.assetType === 'client';
 
   // Footer: cancel / complete on the left, Close on the right.
-  const footer = (
+  const footer = requestClose => (
     <>
       {canEdit && fullData && (
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto sm:mr-auto">
@@ -238,7 +242,7 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
           </Button>
         </div>
       )}
-      <Button variant="secondary" onClick={onClose} className="w-full sm:w-auto">
+      <Button variant="secondary" onClick={requestClose} className="w-full sm:w-auto">
         Close
       </Button>
       {canEdit && fullData && completeBlocker && (
@@ -249,8 +253,10 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
 
   return (
     <>
-      <Modal fitViewport
+      <DraftModal
         isOpen={isOpen}
+        busy={saving}
+        dirty={editing && JSON.stringify(form) !== JSON.stringify(editFormOf(fullData))}
         onClose={onClose}
         title={`Offboarding: ${data.employeeName || `#${request.id}`}`}
         headerExtra={data.status && <OffboardingStatusBadge status={data.status} />}
@@ -388,7 +394,13 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
                   <span>Returned assets go back to stock (client assets go back to the client); accessories return with their asset. Missing assets are retired.</span>
                 </p>
               )}
-              <OffboardingChecklist
+              {heldBulkItems.length > 0 && (
+                <p className="flex items-start gap-2 text-sm text-warning mb-3">
+                  <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>Also has bulk items to return: {heldBulkItems.join(', ')}. Take them back from their Assets on the Employees page.</span>
+                </p>
+              )}
+              {(items.length > 0 || !heldBulkItems.length) && <OffboardingChecklist
                 items={items}
                 canCollect={canCollect && isOpenRequest}
                 canReturn={canReturnAssets}
@@ -396,11 +408,16 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
                 busyItemId={busyItemId}
                 onReturn={handleReturn}
                 onRequestMissing={openMissing}
-              />
+              />}
             </div>
           </div>
+        ) : loadFailed ? (
+          <div role="alert" className="py-8 text-center space-y-3">
+            <p className="text-sm text-error">Could not load this offboarding.</p>
+            <Button variant="secondary" onClick={loadFullDetails}>Try again</Button>
+          </div>
         ) : null}
-      </Modal>
+      </DraftModal>
 
       {/* Missing confirmation */}
       <Modal fitViewport
@@ -414,10 +431,7 @@ const OffboardingDetailsModal = ({ isOpen, onClose, request, getRequestDetails, 
             <p className="text-sm text-secondary">
               Report <strong className="text-primary">{missingItem.assetName}</strong>
               {missingItem.serialNumber ? ` (${missingItem.serialNumber})` : ''} as not returned?
-              {missingIsClient
-                ? ' The client asset will be marked missing and retired.'
-                : ' The asset will be retired and removed from available stock.'}
-              {' '}Accessories attached to it stay on the checklist. This can't be undone from the checklist.
+              {' '}The asset will be retired and removed from available stock. Accessories attached to it stay on the checklist. This can't be undone from the checklist.
             </p>
             <Field id={field('missing-notes')} label="Note (optional)">
               <Textarea

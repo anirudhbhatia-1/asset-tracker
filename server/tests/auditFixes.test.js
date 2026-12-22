@@ -112,9 +112,9 @@ describe('client assets handed back', () => {
     const person = await newPerson();
     const asset = await assetService.createAsset({
       name: 'Fix Client Laptop', serialNumber: `FIX-${unique()}`, categoryId: 1, assetType: 'client', clientName: 'Acme',
+      status: 'in-use', assignedTo: person.id,
     });
     created.assets.push(asset.id);
-    await request(app).post(`/api/assets/${asset.id}/assign`).set(headers.director).send({ employeeId: person.id }).expect(200);
     await request(app).post(`/api/assets/${asset.id}/return`).set(headers.director).send({}).expect(200);
     const again = await request(app).post(`/api/assets/${asset.id}/assign`).set(headers.director).send({ employeeId: person.id });
     expect(again.status).toBe(409);

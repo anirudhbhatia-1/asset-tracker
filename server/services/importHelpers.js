@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { APP_TIMEZONE } = require('../utils/dates');
 
 // Shared by the Excel (importExportService) and CSV (csvImportService)
 // importers: cell unwrapping, header normalization, strict money/date parsing,
@@ -198,9 +199,9 @@ const loadImportLookups = async (databasePool) => {
         a.assigned_date::text AS assigned_date, r.last_released_on
       FROM assets a
       LEFT JOIN (
-        SELECT asset_id, MAX(event_at)::date::text AS last_released_on
+        SELECT asset_id, (MAX(event_at) AT TIME ZONE $1)::date::text AS last_released_on
         FROM asset_history WHERE event_type IN ('returned', 'retired') GROUP BY asset_id
-      ) r ON r.asset_id = a.id`),
+      ) r ON r.asset_id = a.id`, [APP_TIMEZONE]),
   ]);
 
   const employeesByEmail = new Map();
@@ -247,6 +248,32 @@ const loadImportLookups = async (databasePool) => {
   };
 };
 
+// The asset as it is now, locked: it may have changed since the lookups were
+// loaded (someone used the app meanwhile, or its laptop earlier in the same
+// file took it along).
+const lockExistingAsset = async (client, id) => {
+  const { rows: [asset] } = await client.query(
+    `SELECT a.id, a.status, a.asset_type, a.assigned_to, a.assigned_date::text AS assigned_date,
+       (SELECT (MAX(h.event_at) AT TIME ZONE $2)::date::text FROM asset_history h
+        WHERE h.asset_id = a.id AND h.event_type IN ('returned', 'retired')) AS last_released_on
+     FROM assets a WHERE a.id = $1 FOR UPDATE OF a`, [id, APP_TIMEZONE]
+  );
+  if (!asset) throw new Error('it was just deleted in the app');
+  return asset;
+};
+
+// Accessories go one level deep (assigning or returning a device takes only
+// its own accessories along), the same rule as adding one in the app.
+const linkAccessory = async (client, parentId, childId) => {
+  const { rowCount } = await client.query(
+    `UPDATE assets SET parent_id = $1 WHERE id = $2
+       AND NOT EXISTS (SELECT 1 FROM assets p WHERE p.id = $1 AND p.parent_id IS NOT NULL)
+       AND NOT EXISTS (SELECT 1 FROM assets c WHERE c.parent_id = $2)`,
+    [parentId, childId]
+  );
+  if (rowCount === 0) throw new Error('an accessory cannot have accessories of its own; link it to the main device');
+};
+
 // Runs one row's writes inside a SAVEPOINT so a database error (e.g. a
 // constraint violation) is reported for that row instead of aborting the
 // whole import transaction.
@@ -278,4 +305,6 @@ module.exports = {
   EMPLOYEE_IMPORT_EMAIL_ALIASES,
   loadImportLookups,
   withRowSavepoint,
+  lockExistingAsset,
+  linkAccessory,
 };

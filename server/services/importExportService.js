@@ -3,6 +3,7 @@ const { checkXlsxStructure, createRowCounter, tooManyRowsError, MAX_DATA_ROWS_PE
 const { pool, withTransaction } = require('../db');
 const historyService = require('./historyService');
 const { assetTagAsSerialProblem } = require('../utils/assetTag');
+const { todayISO } = require('../utils/dates');
 const {
   unwrapExcelValue,
   optionalExcelText,
@@ -16,6 +17,8 @@ const {
   EMPLOYEE_IMPORT_EMAIL_ALIASES,
   loadImportLookups,
   withRowSavepoint,
+  lockExistingAsset,
+  linkAccessory,
 } = require('./importHelpers');
 
 // Lenient wrappers kept for callers that want "no value" instead of an error;
@@ -188,17 +191,15 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
   const remainingDays = (expiry) => {
     const expiryStr = exportDate(expiry);
     if (!expiryStr) return '';
-    const expiryDate = new Date(expiryStr);
-    const today = new Date();
-    today.setHours(0,0,0,0);
-    expiryDate.setHours(0,0,0,0);
-    return Math.round((expiryDate - today) / (1000 * 60 * 60 * 24));
+    // Both are calendar days (parsed as UTC midnight), today being the company's.
+    return Math.round((new Date(expiryStr.slice(0, 10)) - new Date(todayISO())) / (1000 * 60 * 60 * 24));
   };
 
   const holderEmail = (a) => a.assignee_email || '';
   // An in-use asset whose holder record is gone can't be re-imported as
-  // in-use; export it as available (the note in Comments keeps the history).
-  const exportStatus = (a) => (a.status === 'in-use' && !a.assignee_email ? 'available' : a.status);
+  // in-use; export it as released (the note in Comments keeps the history).
+  const exportStatus = (a) => (a.status === 'in-use' && !a.assignee_email
+    ? (a.asset_type === 'client' ? 'returned' : 'available') : a.status);
   const comments = (a) => [
     a.notes,
     a.assignee_deleted_at && a.assignee_email ? departedHolderNote(a.assignee_email) : null,
@@ -484,6 +485,9 @@ const parseSheetRow = (excelRow, rowNum, sheetName, layout, lookups, nextSerial)
     if (lifecycle === undefined) problems.push(`Status "${statusText}" must be available, in-use, assigned, retired or returned`);
     if (lifecycle === 'returned' && config.assetType !== 'client') problems.push('Status returned is only for client-owned assets (Client Laptops sheet)');
     if (lifecycle === 'retired' && config.assetType === 'client') problems.push('Client-owned assets cannot be retired (use Status returned once it goes back to the client)');
+    if (lifecycle === 'available' && config.assetType === 'client') {
+      problems.push('Client-owned assets are not kept in stock: use Status in-use with the employee who has it, or returned if it went back to the client');
+    }
     if (lifecycle === 'in-use' && !issuedTo) problems.push(`Status in-use needs ${labels.issuedTo || labels.holderEmail || 'Issued To'}`);
   } else {
     // Legacy layout: lifecycle is free text in the status cell or comments.
@@ -500,7 +504,7 @@ const parseSheetRow = (excelRow, rowNum, sheetName, layout, lookups, nextSerial)
     const emailLabel = labels.holderEmail || 'Issued To Email';
     const returnLabel = labels.returnDate || 'Return Date';
     const issueLabel = labels.issueDate || 'Date of Issue';
-    if (!statusText) problems.push('Status is empty; choose available, in-use, retired or returned');
+    if (!statusText) problems.push(`Status is empty; choose ${config.assetType === 'client' ? 'in-use or returned' : 'available, in-use or retired'}`);
     if (holderEmailText && !holderEmail) {
       problems.push(`${emailLabel} "${holderEmailText}" is not an email address; pick the employee's email from the list`);
     }
@@ -911,8 +915,13 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
         if (status === 'returned') return 'returned to client';
         return status === 'retired' ? 'retired' : 'stock';
       };
-      const syncExistingAsset = async (pending, existing, { item, finalRow, status, assignedTo, unresolvedHolder }) => {
+      const syncExistingAsset = async (pending, listed, { item, finalRow, status, assignedTo, unresolvedHolder }) => {
         const label = `${finalRow.sheetName}, serial ${item.serial}`;
+        const matchesSheet = (asset) => (status === 'in-use'
+          ? asset.status === 'in-use' && Number(asset.assigned_to) === Number(assignedTo)
+          : asset.status === status);
+        // Most rows match already; only one about to change is read again and locked.
+        const existing = unresolvedHolder || matchesSheet(listed) ? listed : await lockExistingAsset(client, listed.id);
         const heldBy = existing.status === 'in-use' ? existing.assigned_to : null;
         const appState = stateText(existing.status, heldBy);
 
@@ -924,10 +933,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
           pending.unchanged += 1;
           return;
         }
-        const sameHolder = status === 'in-use'
-          ? heldBy && Number(heldBy) === Number(assignedTo)
-          : existing.status === status;
-        if (sameHolder) {
+        if (matchesSheet(existing)) {
           pending.unchanged += 1;
           return;
         }
@@ -938,6 +944,9 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
             + `the app ${heldBy ? `with ${appState}` : `as ${appState}`}; ${why}`);
           pending.unchanged += 1;
         };
+        if (existing.asset_type !== finalRow.fields.assetType) {
+          return keep(`it is ${existing.asset_type}-owned in the app but on a ${finalRow.fields.assetType} sheet, so it was not changed.`);
+        }
         if (existing.status === 'retired') return keep('it is retired in the app, so it was not changed.');
         if (existing.asset_type === 'client' && existing.status === 'returned') {
           return keep('it has already gone back to the client, so it was not changed.');
@@ -978,6 +987,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
 
       const history = [];
       const prepared = [];
+      const leftOutSerials = new Set();
       for (const item of items) {
         const finalRow = item.rows[item.rows.length - 1];
         const { fields } = finalRow;
@@ -985,27 +995,31 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
         const rowLabel = `${finalRow.sheetName}, serial ${item.serial}`;
         const warnings = [];
 
+        // Nobody has it: company assets are in stock, a client's asset is back
+        // with the client.
+        const releasedStatus = fields.assetType === 'client' ? 'returned' : 'available';
         let status;
         if (finalRow.strictStatus) {
-          status = lifecycle || (finalRow.issuedTo ? 'in-use' : 'available');
+          status = lifecycle || (finalRow.issuedTo ? 'in-use' : releasedStatus);
         } else if (lifecycle === 'retired' || lifecycle === 'available') {
           // A released client asset went back to the client, not into stock —
           // and is never retired (a legacy note saying so means it went back).
           status = fields.assetType === 'client' ? 'returned' : lifecycle;
         } else {
-          status = finalRow.issuedTo ? 'in-use' : 'available';
+          status = finalRow.issuedTo ? 'in-use' : releasedStatus;
         }
 
         // A holder who left (soft-deleted) or is not in the directory cannot
-        // hold the asset: import it as available and say who had it.
+        // hold the asset: import it as available (a client's asset as returned
+        // to the client) and say who had it.
         let previousHolder = null;
         let unresolvedHolder = null;
         if (status === 'in-use' && !finalRow.employeeId) {
           previousHolder = finalRow.issuedTo;
           unresolvedHolder = { name: finalRow.issuedTo, inactive: finalRow.holderInactive };
-          status = 'available';
+          status = releasedStatus;
           warnings.push(finalRow.holderInactive
-            ? `Employee ${finalRow.issuedTo} is no longer active (${rowLabel}); imported as available`
+            ? `Employee ${finalRow.issuedTo} is no longer active (${rowLabel}); imported as ${status === 'returned' ? 'returned to client' : status}`
             : `Employee not found: ${finalRow.issuedTo} (${rowLabel}); imported as available`);
         }
         const assignedTo = status === 'in-use' ? finalRow.employeeId : null;
@@ -1022,12 +1036,20 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
 
         // Categories are created outside the row savepoint so a failed row
         // cannot roll back a category a later row still refers to.
-        const categoryId = finalRow.category ? finalRow.category.id : await resolveCategory(finalRow.categoryType);
+        // Assets already in inventory keep theirs, so none is created for them.
+        const known = (serial) => lookups.assetIdsBySerial.has(serial.toLowerCase());
+        let categoryId = finalRow.category?.id ?? null;
+        if (!finalRow.category && !known(item.serial)) categoryId = await resolveCategory(finalRow.categoryType);
         const adaptorText = finalRow.adaptorSerial;
         const adaptorSerial = adaptorText && (withoutPlaceholder(adaptorText) || generatedAdaptorSerialFor(item.serial));
         // An adaptor with its own row (new exports) is created from that row.
         const adaptorHasOwnRow = Boolean(adaptorSerial) && serialsWithOwnRow.has(adaptorSerial.toLowerCase());
-        const adaptorCategoryId = adaptorSerial && !adaptorHasOwnRow ? await resolveCategory('Adaptor') : null;
+        const adaptorCategoryId = adaptorSerial && !adaptorHasOwnRow && !known(adaptorSerial) ? await resolveCategory('Adaptor') : null;
+
+        // Returned to client is final, so a name that may just be misspelt
+        // must not decide it: such a row is left out, with its accessories.
+        const leftOut = status === 'returned' && unresolvedHolder && !unresolvedHolder.inactive && !known(item.serial);
+        if (leftOut) leftOutSerials.add(item.serial.toLowerCase());
 
         const work = async (pending) => {
           const existing = lookups.existingAssetsBySerial.get(item.serial.toLowerCase());
@@ -1041,7 +1063,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
                 name: `Adaptor for ${item.serial}`,
                 categoryId: adaptorCategoryId,
                 serialNumber: adaptorSerial,
-                status: now.status === 'in-use' ? 'in-use' : 'available',
+                status: now.status === 'in-use' ? 'in-use' : releasedStatus,
                 assignedTo: now.status === 'in-use' ? now.assigned_to : null,
                 assignedDate: now.status === 'in-use' ? now.assigned_date : null,
                 parentId: existing.id,
@@ -1050,6 +1072,15 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
                 createdNote: `Adaptor linked to laptop ${item.serial} via Excel upload`,
               }, pending);
             }
+            return;
+          }
+          if (finalRow.parentSerial && leftOutSerials.has(finalRow.parentSerial.toLowerCase())) {
+            pending.skipped.push(`${rowLabel}: not imported, because its main device ${finalRow.parentSerial} was not. Correct that row and import both again.`);
+            return;
+          }
+          if (leftOut) {
+            pending.skipped.push(`Employee not found: ${unresolvedHolder.name} (${rowLabel}); not imported. Correct the name or add them `
+              + 'under Employees, or set the Status to returned if it went back to the client');
             return;
           }
           const assetId = await insertAsset({
@@ -1148,10 +1179,12 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
       for (const { item, finalRow, parentSerial } of links) {
         const childId = idsBySerial.get(item.serial.toLowerCase());
         const parentId = idsBySerial.get(parentSerial.toLowerCase());
-        if (!childId || !parentId || childId === parentId) continue;
-        const outcome = await withRowSavepoint(client, () => (
-          client.query('UPDATE assets SET parent_id = $1 WHERE id = $2', [parentId, childId])
-        ));
+        if (!childId || childId === parentId) continue;
+        if (!parentId) {
+          results.warnings.push(`${finalRow.sheetName}, serial ${item.serial}: imported without its main device ${parentSerial}, which could not be imported`);
+          continue;
+        }
+        const outcome = await withRowSavepoint(client, () => linkAccessory(client, parentId, childId));
         if (!outcome.ok) {
           results.errors.push({
             row: finalRow.rowNum, sheet: finalRow.sheetName, serial: item.serial,

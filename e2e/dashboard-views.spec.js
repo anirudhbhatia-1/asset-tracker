@@ -15,7 +15,7 @@ async function workspace(page, user = director, failures = new Set()) {
     const data = {
       'auth/me': user,
       'dashboard/attention': { items: [{key: 'queue', title: 'Overdue tickets', severity: 'high', count: 3, link: '/tickets'}] },
-      assets: url.searchParams.get('assetType') === 'client' ? [{id: 8, status:'available'}, {id: 9, status:'returned'}] : [
+      assets: url.searchParams.get('assetType') === 'client' ? [{id: 8, status:'in-use'}, {id: 9, status:'returned'}] : [
         { id: 1, status:'in-use', categoryId: 7, categoryName: 'Notebooks' },
         { id: 2, status:'available', categoryId: 7, categoryName: 'Notebooks' },
         { id: 3, status:'retired', categoryId: 7, categoryName: 'Notebooks' },
@@ -38,7 +38,8 @@ test('director can compare ownership, refresh, and open each dashboard', async (
   const calls = await workspace(page);
   await expect(page.locator('a[href="/inventory?ownership=client&status=returned"]')).toContainText('Returned');
   await expect(page.getByText('33% in use')).toBeVisible();
-  await expect(page.locator('a[href="/inventory?ownership=client&status=available"]')).toContainText('1');
+  await expect(page.locator('a[href="/inventory?ownership=client&status=in-use"]')).toContainText('1');
+  await expect(page.locator('a[href="/inventory?ownership=client&status=available"]')).toHaveCount(0);
   await expect(page.getByRole('heading', { name:'Overdue tickets' })).toBeVisible();
   await page.getByRole('button', {name:'Refresh dashboard'}).click();
   await expect.poll(() => calls.filter(call => call === 'assets').length).toBe(4);

@@ -1,5 +1,10 @@
 const { pool } = require('../db');
 const { hasPermission } = require('../middleware/validateSession');
+const { todayISO, APP_TIMEZONE } = require('../utils/dates');
+
+// What the leaver of exit `o` still has: assets and bulk items (bags, cables).
+const STILL_HELD_SQL = `((SELECT COUNT(*) FROM assets a WHERE a.assigned_to = o.employee_id AND a.status = 'in-use')
+  + (SELECT COALESCE(SUM(s.quantity), 0) FROM stock_holdings s WHERE s.employee_id = o.employee_id))::int`;
 
 /**
  * Returns notifications for an employee role user.
@@ -82,10 +87,9 @@ const getEmployeeNotifications = async (employeeId) => {
 };
 
 /**
- * Returns notifications for an admin role user.
- * Scoped by their admin_type (it or hardware).
+ * New and transferred tickets in the person's own queue (admin_type).
  */
-const getAdminNotifications = async (adminEmployee) => {
+const getTicketQueueNotifications = async (adminEmployee) => {
   const notifications = [];
   const adminType = adminEmployee.adminType;
 
@@ -140,7 +144,12 @@ const getAdminNotifications = async (adminEmployee) => {
     }
   }
 
-  // 3. New onboarding requests pending (last 7 days) — all admins see this
+  return notifications;
+};
+
+/** New onboarding requests (last 7 days) for whoever arranges the hardware. */
+const getOnboardingQueueNotifications = async () => {
+  const notifications = [];
   const { rows: onboarding } = await pool.query(
     `SELECT id, new_hire_name, created_at
      FROM onboarding_requests
@@ -238,15 +247,17 @@ const getOffboardingNotifications = async (user, { collector, requester, accessM
 
   if (collector) {
     const { rows } = await pool.query(
-      `SELECT o.id, o.last_working_date, o.created_at, e.name, COUNT(a.id) AS pending
+      // Dated from when it starts to matter (a week before the last day), so
+      // it arrives unread even if the exit was planned long before.
+      `SELECT o.id, o.last_working_date, e.name, ${STILL_HELD_SQL} AS pending,
+         GREATEST(o.created_at, (o.last_working_date - 7)::timestamp AT TIME ZONE $2) AS created_at
        FROM offboarding_requests o
        JOIN employees e ON e.id = o.employee_id
-       JOIN assets a ON a.assigned_to = o.employee_id AND a.status = 'in-use'
-       WHERE o.status IN ('pending', 'in_progress')
-         AND o.last_working_date <= CURRENT_DATE + 7
-       GROUP BY o.id, e.name
+       WHERE o.status IN ('pending', 'in_progress') AND ${STILL_HELD_SQL} > 0
+         AND o.last_working_date <= $1::date + 7
        ORDER BY o.last_working_date
-       LIMIT 10`
+       LIMIT 10`,
+      [todayISO(), APP_TIMEZONE]
     );
     for (const row of rows) {
       notifications.push({
@@ -305,11 +316,9 @@ const getOffboardingNotifications = async (user, { collector, requester, accessM
   }
 
   const { rows: own } = await pool.query(
-    `SELECT o.id, o.last_working_date, o.created_at, COUNT(a.id) AS pending
+    `SELECT o.id, o.last_working_date, o.created_at, ${STILL_HELD_SQL} AS pending
      FROM offboarding_requests o
-     JOIN assets a ON a.assigned_to = o.employee_id AND a.status = 'in-use'
-     WHERE o.employee_id = $1 AND o.status IN ('pending', 'in_progress')
-     GROUP BY o.id`,
+     WHERE o.employee_id = $1 AND o.status IN ('pending', 'in_progress') AND ${STILL_HELD_SQL} > 0`,
     [user.id]
   );
   for (const row of own) {
@@ -384,14 +393,17 @@ const getNotifications = async (user) => {
   if (isDirector) {
     // One after another: a check (every 30 s per open tab) holds one
     // database connection, not three.
-    const adminNotifs = await getAdminNotifications(user);
+    const ticketNotifs = await getTicketQueueNotifications(user);
+    const onboardingNotifs = await getOnboardingQueueNotifications();
     const hrNotifs = await getHrNotifications(user.id);
     const empNotifs = await getEmployeeNotifications(user.id);
-    allNotifications = [...adminNotifs, ...hrNotifs, ...empNotifs];
+    allNotifications = [...ticketNotifs, ...onboardingNotifs, ...hrNotifs, ...empNotifs];
   } else {
+    if (hasPermission(user, 'tickets:resolve')) {
+      allNotifications = allNotifications.concat(await getTicketQueueNotifications(user));
+    }
     if (hasPermission(user, 'onboarding:fulfill')) {
-      const adminNotifs = await getAdminNotifications(user);
-      allNotifications = allNotifications.concat(adminNotifs);
+      allNotifications = allNotifications.concat(await getOnboardingQueueNotifications());
     }
     if (hasPermission(user, 'onboarding:create') && !hasPermission(user, 'onboarding:fulfill')) {
       const hrNotifs = await getHrNotifications(user.id);

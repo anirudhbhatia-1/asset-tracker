@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { useOnboarding } from '../hooks/useOnboarding';
 import { onboardingApi } from '../api/onboardingApi';
 import CreateOnboardingModal from '../components/forms/CreateOnboardingModal';
+import EditOnboardingModal from '../components/forms/EditOnboardingModal';
 import OnboardingDetailsModal from '../components/hr/OnboardingDetailsModal';
 import { onActivateKey } from '../utils/a11y';
 import PageHeader from '../components/ui/PageHeader';
@@ -19,10 +20,11 @@ import OnboardingStatusBadge from '../components/hr/OnboardingStatusBadge';
 
 const Onboarding = () => {
   const { hasPermission } = useAuth();
-  const { requests, loading, error, fetchRequests, createRequest, updateStatus, fulfillItem, getRequestDetails } = useOnboarding({ initialLoad: true });
+  const { requests, loading, error, fetchRequests, createRequest, updateStatus, updateRequestDetails, fulfillItem, getRequestDetails } = useOnboarding({ initialLoad: true });
   
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const [requestToEdit, setRequestToEdit] = useState(null);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('active'); // pending, in_progress, arranged
   const [requestsLoaded, setRequestsLoaded] = useState(false);
@@ -228,6 +230,14 @@ const Onboarding = () => {
         getRequestDetails={getRequestDetails}
         onUpdateStatus={updateStatus}
         onFulfillItem={fulfillItem}
+        onEdit={request => { closeRequestDetails(); setRequestToEdit(request); }}
+      />
+
+      <EditOnboardingModal
+        isOpen={!!requestToEdit}
+        onClose={() => setRequestToEdit(null)}
+        onUpdate={updateRequestDetails}
+        request={requestToEdit}
       />
     </div>
   );

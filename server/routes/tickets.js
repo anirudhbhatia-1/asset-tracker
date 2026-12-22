@@ -1,7 +1,7 @@
 const express = require('express');
 const { body, param } = require('express-validator');
 const validateRequest = require('../middleware/validateRequest');
-const { validateSession, requireRole, requirePermission } = require('../middleware/validateSession');
+const { validateSession, requirePermission } = require('../middleware/validateSession');
 const ticketService = require('../services/ticketService');
 const { parsePagination } = require('../utils/pagination');
 

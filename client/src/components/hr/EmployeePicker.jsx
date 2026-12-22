@@ -23,9 +23,10 @@ export function Identity({ person }) {
 
 const PAGE_SIZE = 50;
 
-export default function EmployeePicker({ people, query, setQuery, choose, renderMeta, emptyHint, inputId, error }) {
+export default function EmployeePicker({ people, query, setQuery, choose, renderMeta, emptyHint, inputId, error, focusOnOpen = true }) {
   const generated = useId();
   const id = inputId || generated;
+  const openFocused = useRef(focusOnOpen);
   const input = useRef(null);
   const list = useRef(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -36,7 +37,7 @@ export default function EmployeePicker({ people, query, setQuery, choose, render
   }, [people, query]);
 
   useEffect(() => {
-    if (!window.matchMedia('(pointer: coarse)').matches) input.current?.focus();
+    if (openFocused.current && !window.matchMedia('(pointer: coarse)').matches) input.current?.focus();
   }, []);
 
   useEffect(() => {

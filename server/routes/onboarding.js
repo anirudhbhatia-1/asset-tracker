@@ -1,7 +1,7 @@
 const express = require('express');
 const { body, param } = require('express-validator');
 const validateRequest = require('../middleware/validateRequest');
-const { validateSession, requireRole, requirePermission } = require('../middleware/validateSession');
+const { validateSession, requirePermission } = require('../middleware/validateSession');
 const onboardingService = require('../services/onboardingService');
 
 const router = express.Router();
@@ -106,6 +106,7 @@ router.put('/:id', [
   body('notes').optional({ nullable: true, checkFalsy: true }).isString(),
   body('items').optional().isArray({ max: 50 }),
   body('items.*').isObject().withMessage('Each item must be an object'),
+  body('items.*.id').optional({ nullable: true }).isInt({ min: 1 }),
   body('items.*.categoryId').optional({ nullable: true, checkFalsy: true }).isInt({ min: 1 }),
   body('items.*.quantity').optional().isInt({ min: 1 }),
   body('items.*.notes').optional().isString(),
@@ -120,7 +121,7 @@ router.put('/:id', [
       return res.status(400).json({ error: true, message: 'Only pending requests can be edited', code: 400 });
     }
     
-    const request = await onboardingService.updateRequestDetails(req.params.id, req.body);
+    const request = await onboardingService.updateRequestDetails(req.params.id, req.body, req.user);
     res.status(200).json({
       data: request,
       message: 'Onboarding request updated'

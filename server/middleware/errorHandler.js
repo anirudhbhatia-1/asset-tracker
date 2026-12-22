@@ -11,6 +11,7 @@ const PG_ERROR_RESPONSES = {
   22008: [400, 'A date or time value is out of range.'],
   22003: [400, 'A number is out of range.'],
   22001: [400, 'A value is too long.'],
+  22021: [400, 'Text contains a character that is not allowed.'],
   // Two changes collided (deadlock / serialization failure); nothing was
   // saved, and doing it again normally works.
   '40P01': [409, 'Someone else changed this at the same moment. Nothing was saved — please try again.'],

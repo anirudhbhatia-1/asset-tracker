@@ -166,23 +166,6 @@ const validateSession = async (req, res, next) => {
   }
 };
 
-const requireRole = (...roles) => {
-  return (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({ error: true, message: 'Unauthorized', code: 401 });
-    }
-    if (
-      req.user.role === 'director' ||
-      req.user.isDirector ||
-      req.user.permissions?.includes('*') ||
-      roles.includes(req.user.role)
-    ) {
-      return next();
-    }
-    return res.status(403).json({ error: true, message: 'Forbidden - Insufficient permissions', code: 403 });
-  };
-};
-
 const requirePermission = (permissionKey) => {
   return (req, res, next) => {
     if (!req.user) {
@@ -197,7 +180,6 @@ const requirePermission = (permissionKey) => {
 
 module.exports = {
   validateSession,
-  requireRole,
   requirePermission,
   hasPermission,
   DEFAULT_ROLE_PERMISSIONS,

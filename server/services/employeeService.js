@@ -428,6 +428,7 @@ const updateEmployee = async (id, data, actingUser) => {
       throw forbidden("Forbidden - Requires 'employees:grant-access' to change the email of an account that can log in");
     }
     assertCanActOnRole(actingUser, await getCurrentRole(current), 'change the email of');
+    validateCorporateEmail(email);
   }
 
   if (isEmailChange) {
@@ -553,6 +554,8 @@ const assertNotLastDirector = async (client, employeeId, action) => {
     FROM employees e LEFT JOIN roles r ON r.id = e.role_id
     WHERE e.id = $1`, [employeeId]);
   if (!target?.is_director) return;
+  // One such change at a time, so two Directors can't remove each other at once.
+  await client.query("SELECT pg_advisory_xact_lock(hashtext('last_director_check'))");
   const { rows: [{ count }] } = await client.query(`
     SELECT COUNT(*)::int AS count
     FROM employees e LEFT JOIN roles r ON r.id = e.role_id
@@ -644,6 +647,10 @@ const grantEmployeeAccess = async (id, roleOrRoleId, passwordHash, actingUser) =
 // Issues a new temporary password (for a forgotten or leaked one); the user
 // must change it at next login and is signed out everywhere now.
 const resetEmployeePassword = async (id, passwordHash, actingUser) => {
+  if (Number(actingUser?.id) === Number(id)) {
+    // It would sign them out before the temporary password could be read.
+    throw Object.assign(new Error('Use Change password in your profile to change your own password'), { statusCode: 400 });
+  }
   const current = await getEmployeeById(id);
   if (current.deletedAt || !current.role) {
     const err = new Error('This employee has no login access to reset');

@@ -101,7 +101,7 @@ describe('POST /api/assets/bulk/assign', () => {
   it('is all or nothing: a client-owned or in-use asset fails the batch', async () => {
     const person = await newPerson();
     const free = await newAsset();
-    const client = await newAsset({ assetType: 'client' });
+    const client = await newAsset({ assetType: 'client', status: 'returned' });
     const res = await request(app).post('/api/assets/bulk/assign').set(auth.admin)
       .send({ assetIds: [free.id, client.id], employeeId: person.id });
     expect(res.status).toBe(409);
@@ -128,11 +128,10 @@ describe('POST /api/assets/bulk/return', () => {
     const laptop = await newAsset({ name: 'Bulk Laptop' });
     const charger = await newAsset({ name: 'Bulk Charger', parentId: laptop.id });
     const loanerOnly = await newAsset({ name: 'Bulk Mouse' });
-    const clientBox = await newAsset({ name: 'Bulk Client Box', assetType: 'client' });
+    const clientBox = await newAsset({ name: 'Bulk Client Box', assetType: 'client', status: 'in-use', assignedTo: person.id });
     const idle = await newAsset({ name: 'Bulk Idle' });
     await assetService.assignAsset(laptop.id, person.id, null, null);
     await assetService.assignAsset(loanerOnly.id, person.id, null, null);
-    await assetService.assignAsset(clientBox.id, person.id, null, null);
 
     const res = await request(app).post('/api/assets/bulk/return').set(auth.admin)
       .send({ assetIds: [laptop.id, charger.id, clientBox.id, idle.id], note: 'Bulk return' });
@@ -223,7 +222,7 @@ describe('GET /api/assets/export?ids=', () => {
 
   it('exports only the selected assets and records the selection size', async () => {
     const laptop = await newAsset({ name: 'Export Laptop' });
-    const clientBox = await newAsset({ name: 'Export Client', assetType: 'client' });
+    const clientBox = await newAsset({ name: 'Export Client', assetType: 'client', status: 'returned' });
     await newAsset({ name: 'Not Selected' });
     const before = (await pool.query('SELECT COALESCE(MAX(id), 0) AS id FROM access_audit')).rows[0].id;
 
@@ -263,13 +262,19 @@ describe('GET /api/assets/export?ids=', () => {
   it("never hands out a client-owned accessory selected together with its company parent", async () => {
     const dir = await login('admin@company.com');
     const person = await newPerson();
-    const laptop = await newAsset({ name: 'Company Parent' });
-    const clientCharger = await newAsset({ name: 'Client Charger', parentId: laptop.id, assetType: 'client', clientName: 'Acme' });
+    // Handed out together, then returned: the charger went back to its client.
+    const holder = { status: 'in-use', assignedTo: (await newPerson()).id };
+    const laptop = await newAsset({ name: 'Company Parent', ...holder });
+    const clientCharger = await newAsset({ name: 'Client Charger', parentId: laptop.id, assetType: 'client', clientName: 'Acme', ...holder });
+    await assetService.returnAsset(laptop.id, null);
     const res = await request(app).post('/api/assets/bulk/assign').set(dir)
       .send({ assetIds: [laptop.id, clientCharger.id], employeeId: person.id });
     expect(res.status).toBe(409);
     expect((await statusOf(laptop.id)).status).toBe('available');
-    expect((await statusOf(clientCharger.id)).status).toBe('available');
+    expect((await statusOf(clientCharger.id)).status).toBe('returned');
+    // Handing out the laptop alone leaves the client's charger where it is.
+    await assetService.assignAsset(laptop.id, person.id, null, null);
+    expect((await statusOf(clientCharger.id)).status).toBe('returned');
   });
 
   it('runs overlapping bulk and single actions without deadlocking', async () => {

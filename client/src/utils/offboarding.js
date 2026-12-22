@@ -147,6 +147,7 @@ export const getCompleteBlocker = (request) => {
   if (pending > 0) {
     return `${pending} asset${pending === 1 ? ' is' : 's are'} still pending. Mark each one returned or missing first.`;
   }
+  if (request.heldBulkItems?.length) return `Take back their bulk items first: ${request.heldBulkItems.join(', ')}.`;
   return null;
 };
 

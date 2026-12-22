@@ -196,6 +196,60 @@ test('registration survives a failed handover without creating a duplicate', asy
   expect(requests.filter(req => req.method() === 'POST' && req.url().endsWith('/assets'))).toHaveLength(1);
 });
 
+test('a client asset is registered with its holder, never into stock', async ({page}) => {
+  const requests = await openEntry(page);
+  await fillDetails(page);
+  await button(page, 'Client').click();
+  await expect(page.locator('#employeeSearch')).toBeVisible();
+  // The picker further down must not pull the page away from the details.
+  await expect(page.locator('#employeeSearch')).not.toBeFocused();
+  await expect(page.locator('#assignImmediately')).toHaveCount(0);
+  await register(page);
+  await expect(page.getByText('Select the employee receiving this client asset.')).toBeVisible();
+  expect(requests.filter(r => r.method() === 'POST')).toHaveLength(0);
+  await page.getByRole('option', {name: /Alex Morgan/}).click();
+  await register(page);
+  await expect(page).toHaveURL(/inventory\/77$/);
+  const posts = requests.filter(r => r.method() === 'POST');
+  expect(posts).toHaveLength(1);
+  expect(posts[0].postDataJSON()).toMatchObject({ assetType: 'client', status: 'in-use', assignedTo: 9 });
+});
+
+test('a client accessory needs its device assigned', async ({page}) => {
+  const requests = await openEntry(page);
+  await fillDetails(page);
+  await button(page, 'Add accessory').click();
+  await page.locator('#accessory-0').fill('SN-2');
+  await page.getByLabel('Accessory 1 ownership').selectOption('client');
+  await register(page);
+  await expect(page.getByText(/A client-owned accessory is not kept in stock/)).toBeVisible();
+  expect(requests.filter(r => r.method() === 'POST')).toHaveLength(0);
+});
+
+test('a company device with a client accessory is created with its holder in one step', async ({page}) => {
+  const requests = await openEntry(page);
+  await fillDetails(page);
+  await button(page, 'Add accessory').click();
+  await page.locator('#accessory-0').fill('SN-2');
+  await page.getByLabel('Accessory 1 ownership').selectOption('client');
+  await register(page);
+  const problem = page.getByText(/A client-owned accessory is not kept in stock/);
+  await expect(problem).toBeVisible();
+  await page.locator('label[for=assignImmediately]').click();
+  await expect(problem).toHaveCount(0);
+  await page.getByRole('option', {name: /Alex Morgan/}).click();
+  await register(page);
+  await expect(page).toHaveURL(/inventory\/77$/);
+  const posts = requests.filter(r => r.method() === 'POST');
+  expect(posts).toHaveLength(1);
+  expect(posts[0].postDataJSON()).toMatchObject({ assetType: 'company', status: 'in-use', assignedTo: 9 });
+});
+
+test('client ownership is unavailable without permission to assign', async ({page}) => {
+  await openEntry(page, ['assets:read','assets:create','locations:read','categories:read']);
+  await expect(button(page, 'Client')).toBeDisabled();
+});
+
 test('new client assets inherit ownership and cancel restores the filtered inventory', async ({page}) => {
   await openEntry(page);
   await page.goto('/inventory?ownership=client&q=Lenovo');

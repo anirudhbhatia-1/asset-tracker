@@ -198,7 +198,7 @@ const assign = async (id, employeeId, quantity, note, actor, assignedDate = null
   await withTransaction(async (client) => {
     const item = await lockItem(client, id);
     const { rows: [employee] } = await client.query(
-      'SELECT id, name FROM employees WHERE id = $1 AND deleted_at IS NULL', [employeeId]
+      'SELECT id, name FROM employees WHERE id = $1 AND deleted_at IS NULL FOR SHARE', [employeeId]
     );
     if (!employee) throw httpError(404, 'Employee not found');
     const inStock = item.total_quantity - item.givenOut;

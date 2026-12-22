@@ -92,7 +92,7 @@ describe('GET /api/search results', () => {
     const serial = `SRX-${token}`;
     const partial = await newAsset({ name: `Alpha ${token}`, serialNumber: `${serial}-2` });
     const exact = await newAsset({ name: `Zulu ${token}`, serialNumber: serial });
-    const client = await newAsset({ name: 'Client Box', serialNumber: `CLI-${unique()}`, assetType: 'client', brand: `Brand${token}` });
+    const client = await newAsset({ name: 'Client Box', serialNumber: `CLI-${unique()}`, assetType: 'client', status: 'returned', brand: `Brand${token}` });
     const byModel = await newAsset({ name: 'Model Box', model: `Mdl${token}` });
     const holder = await employeeService.createEmployee({ name: `Holder ${token}`, email: `holder.${token}@company.com` });
     created.employees.push(holder.id);

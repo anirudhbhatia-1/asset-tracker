@@ -33,7 +33,7 @@ export default function CategoryCard({ category, onEdit, onDelete, canManage }) 
           className="size-10 pointer-coarse:size-11 grid place-items-center rounded-lg text-secondary hover:text-accent hover:bg-raised cursor-pointer" title="Edit category">
           <Edit2 className="size-4" />
         </button>
-        {count === 0 && <button type="button" aria-label={`Delete category ${category.name}`} onClick={onDelete}
+        {count === 0 && !category.inUse && <button type="button" aria-label={`Delete category ${category.name}`} onClick={onDelete}
           className="size-10 pointer-coarse:size-11 grid place-items-center rounded-lg text-secondary hover:text-danger hover:bg-danger/10 cursor-pointer" title="Delete category">
           <Trash2 className="size-4" />
         </button>}

@@ -15,12 +15,17 @@ const mapCategory = (row) => {
     labelSettings: mapLabelSettings(row),
     createdAt: row.created_at,
     assetCount: row.asset_count !== undefined ? Number(row.asset_count) : undefined,
+    // Used by anything at all (client assets and bulk items too): not deletable.
+    inUse: row.in_use,
   };
 };
 
+const IN_USE_SQL = `(EXISTS (SELECT 1 FROM assets used WHERE used.category_id = c.id)
+             OR EXISTS (SELECT 1 FROM stock_items item WHERE item.category_id = c.id AND item.deleted_at IS NULL))`;
+
 const CATEGORY_LIST_SQL = `
     SELECT c.id, c.name, c.description, c.badge_char, c.color, c.created_at, c.tag_prefix, ${LABEL_COLUMNS},
-           COUNT(a.id) AS asset_count{{total}}
+           COUNT(a.id) AS asset_count, ${IN_USE_SQL} AS in_use{{total}}
     FROM categories c
     LEFT JOIN assets a ON c.id = a.category_id AND a.asset_type <> 'client'
     GROUP BY c.id
@@ -39,7 +44,7 @@ const getCategories = async (page = null) => {
 const getCategoryById = async (id) => {
   const result = await pool.query(`
     SELECT c.id, c.name, c.description, c.badge_char, c.color, c.created_at, c.tag_prefix, ${LABEL_COLUMNS},
-           COUNT(a.id) AS asset_count
+           COUNT(a.id) AS asset_count, ${IN_USE_SQL} AS in_use
     FROM categories c
     LEFT JOIN assets a ON c.id = a.category_id AND a.asset_type <> 'client'
     WHERE c.id = $1

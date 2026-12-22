@@ -292,6 +292,16 @@ const createAsset = async (data, actorUser = null) => {
     err.statusCode = 400;
     throw err;
   }
+  // A client-owned asset is with an employee or with its client, never in stock.
+  if (status === 'available' && assetType === 'client') {
+    throw Object.assign(new Error('Choose the employee receiving this client-owned asset; client assets are not kept in stock.'),
+      { statusCode: 400, details: { field: 'selectedEmployeeId' } });
+  }
+  const clientAccessory = status === 'in-use' ? -1 : (subAssets || []).findIndex(sub => (sub.assetType || assetType) === 'client');
+  if (clientAccessory >= 0) {
+    throw Object.assign(new Error('A client-owned accessory is not kept in stock. Assign this device to an employee, or leave the accessory out.'),
+      { statusCode: 400, details: { field: `accessory-${clientAccessory}` } });
+  }
   if (status === 'returned' && assetType !== 'client') {
     const err = new Error('Only client-owned assets can be marked returned to client');
     err.statusCode = 400;
@@ -359,7 +369,8 @@ const createAsset = async (data, actorUser = null) => {
     await historyService.logEvent(id, 'created', actorUser, null, `Initial registration: ${name}`, null, client);
 
     if (status === 'in-use' && finalAssignedTo) {
-      await historyService.logEvent(id, 'assigned', actorUser, finalAssignedTo, 'Assigned upon creation', null, client);
+      await historyService.logEvent(id, 'assigned', actorUser, finalAssignedTo,
+        data.assignmentNote || 'Assigned upon creation', null, client);
     }
 
     if (Array.isArray(subAssets) && subAssets.length > 0) {
@@ -435,11 +446,14 @@ const updateAsset = async (id, data, actorUser = null) => {
     const changed = Object.keys(metadataColumns).filter(key => patch[key] !== undefined && patch[key] !== fresh[key]);
     if (!changed.length) return;
     const assignments = changed.map((key, index) => `${metadataColumns[key]} = $${index + 2}`);
+    // Found to be the client's while in stock: it isn't ours to keep there.
+    const leavesStock = patch.assetType === 'client' && fresh.status === 'available';
+    if (leavesStock) assignments.push("status = 'returned'");
     await client.query(`UPDATE assets SET ${assignments.join(', ')}, updated_at = NOW() WHERE id = $1`,
       [id, ...changed.map(key => patch[key])]);
 
     const fields = changed.map(key => key === 'costCents' ? 'purchase cost' : key.replace(/[A-Z]/g, letter => ' ' + letter.toLowerCase()));
-    const summary = `Updated ${fields.join(', ')}`;
+    const summary = `Updated ${fields.join(', ')}${leavesStock ? '; marked as returned to client' : ''}`;
     await historyService.logEvent(id, 'updated', actorUser, fresh.assignedTo,
       data.note ? `${summary}. ${data.note}` : summary, null, client);
   });

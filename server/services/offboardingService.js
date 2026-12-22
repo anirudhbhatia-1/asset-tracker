@@ -184,7 +184,10 @@ const getRequestById = async (id) => {
     LEFT JOIN employees rb ON rb.id = i.resolved_by
     WHERE i.offboarding_request_id = $1
     ORDER BY i.asset_name, i.id`, [id]);
-  return { ...mapRequest(rows[0]), items: items.map(mapItem) };
+  // Bags, cables…: not on the checklist, but they too must be back.
+  const heldBulkItems = OPEN_STATUSES.includes(rows[0].status)
+    ? await employeeService.heldStockItems(pool, rows[0].employee_id) : [];
+  return { ...mapRequest(rows[0]), items: items.map(mapItem), heldBulkItems };
 };
 
 const createRequest = async (actingUser, { employeeId, lastWorkingDate, reason, notes, revokeAccess = true }) => {

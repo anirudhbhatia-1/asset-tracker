@@ -423,3 +423,63 @@ test('login keeps credentials when switching theme or opening help on a small sc
   await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
+
+const hire = (id, extra = {}) => ({ id, status: 'pending', new_hire_name: `Hire ${id}`, new_hire_email: `hire${id}@example.test`,
+  joining_date: '2026-12-22', items: [], ...extra });
+
+test('leaving a half-edited onboarding request asks first', async ({ page }) => {
+  await openWorkspace(page, '/tickets', { onboarding: [hire(2)], 'onboarding/2': hire(2) });
+  await page.locator('a[href="/onboarding"]').first().click();
+  await page.getByRole('row').filter({ hasText: 'Hire 2' }).click();
+  await page.getByRole('button', { name: 'Edit request' }).click();
+  await page.getByLabel('Work Email').fill('fixed@example.test');
+  const question = page.getByRole('button', { name: /^Discard/ });
+  await page.keyboard.press('Escape');
+  await expect(question).toBeVisible();
+  await page.getByRole('button', { name: /^Keep/ }).click();
+  await expect(page.getByLabel('Work Email')).toHaveValue('fixed@example.test');
+  await page.evaluate(() => history.back());
+  await expect(question).toBeVisible();
+  await expect(page).toHaveURL(/\/onboarding$/);
+  await question.click();
+  await expect(page).toHaveURL(/\/tickets$/);
+});
+
+test('an arranged asset that went to someone else can be replaced', async ({ page }) => {
+  const item = { id: 5, category_id: 1, category_name: 'Laptop', quantity: 1, fulfilled_asset_id: 70, fulfilled_asset_name: 'Old Dell', needs_replacement: true };
+  await openWorkspace(page, '/onboarding', { onboarding: [hire(2)], 'onboarding/2': hire(2, { items: [item] }) });
+  await page.getByRole('row').filter({ hasText: 'Hire 2' }).click();
+  await expect(page.getByText(/Old Dell is no longer available/)).toBeVisible();
+});
+
+test('a failed request details load can be retried', async ({ page }) => {
+  await openWorkspace(page, '/onboarding', { onboarding: [hire(2)], 'onboarding/2': hire(2) });
+  let fail = true;
+  await page.route('**/api/onboarding/2', route => (fail ? route.fulfill({ status: 500, json: { message: 'x' } }) : route.fallback()));
+  await page.getByRole('row').filter({ hasText: 'Hire 2' }).click();
+  await expect(page.getByText('Could not load this onboarding request.')).toBeVisible();
+  fail = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: 'Edit request' })).toBeVisible();
+});
+
+test('offboarding shows bulk items still to be returned', async ({ page }) => {
+  const exit = { id: 3, status: 'in_progress', employeeId: 8, employeeName: 'Aditi Rao', lastWorkingDate: '2026-12-30', items: [], heldBulkItems: ['Laptop Bag ×2'] };
+  await openWorkspace(page, '/offboarding', { offboarding: [exit], 'offboarding/3': exit });
+  await page.getByRole('row').filter({ hasText: 'Aditi Rao' }).click();
+  await expect(page.getByText(/Also has bulk items to return: Laptop Bag ×2/)).toBeVisible();
+  await expect(page.getByText(/holds no assets/)).toHaveCount(0);
+});
+
+test('an expired session comes back to the same page', async ({ page }) => {
+  const user = { id: 1, role: 'director', name: 'Test Director' };
+  await openWorkspace(page, '/tickets', { 'auth/login': { token: 'new', user } }, user);
+  await page.route('**/api/employees', route => route.fulfill({ status: 401, json: { message: 'Expired' } }));
+  await page.evaluate(() => { window.history.pushState({}, '', '/employees?q=rao'); window.dispatchEvent(new PopStateEvent('popstate')); });
+  await expect(page).toHaveURL(/\/login$/);
+  await page.unroute('**/api/employees');
+  await page.getByLabel(/email/i).first().fill('a@example.test');
+  await page.locator('input[type=password]').fill('password');
+  await page.locator('input[type=password]').press('Enter');
+  await expect(page).toHaveURL(/\/employees\?q=rao$/);
+});

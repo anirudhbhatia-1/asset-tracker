@@ -107,10 +107,11 @@ describe('assetService Unit Tests', () => {
         categoryId: 1,
         assetType: 'client',
         clientName: 'Salesforce',
-        status: 'available',
+        status: 'in-use',
+        assignedTo: 1,
+        assignedDate: '2026-07-22',
       });
       clientAssetId = created.id;
-      await assetService.assignAsset(clientAssetId, 1, '2026-07-22', 'Issued');
 
       const returned = await assetService.returnAsset(clientAssetId, null);
       expect(returned.status).toBe('returned');

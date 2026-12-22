@@ -48,6 +48,8 @@ app.use(pinoHttp({
   },
 }));
 app.use(express.json());
+// Express leaves body undefined when none is sent; routes read fields from it.
+app.use((req, res, next) => { req.body ??= {}; next(); });
 // Per-IP ceiling first (fake tokens can't dodge it), then per session.
 app.use('/api', createApiIpLimiter(), createApiLimiter());
 

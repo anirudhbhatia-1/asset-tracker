@@ -1,5 +1,9 @@
 const db = require('../db');
 const assetService = require('./assetService');
+const { APP_TIMEZONE } = require('../utils/dates');
+
+const failure = (statusCode, message) => Object.assign(new Error(message), { statusCode });
+const sameEmail = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 const getRequests = async () => {
   const query = `
@@ -27,12 +31,18 @@ const getRequestById = async (id) => {
     LEFT JOIN employees emp ON o.linked_employee_id = emp.id 
     WHERE o.id = $1
   `;
+  // needs_replacement: the arranged asset went to someone else (or was
+  // retired), so another one has to be chosen.
   const itemsQuery = `
-    SELECT i.*, c.name as category_name, a.name as fulfilled_asset_name
+    SELECT i.*, c.name as category_name, a.name as fulfilled_asset_name,
+      (a.id IS NOT NULL AND a.status <> 'available'
+        AND (o.linked_employee_id IS NULL OR a.assigned_to IS DISTINCT FROM o.linked_employee_id)) as needs_replacement
     FROM onboarding_request_items i
+    JOIN onboarding_requests o ON o.id = i.onboarding_request_id
     LEFT JOIN categories c ON i.category_id = c.id
     LEFT JOIN assets a ON i.fulfilled_asset_id = a.id
     WHERE i.onboarding_request_id = $1
+    ORDER BY i.id
   `;
 
   const { rows: reqRows } = await db.pool.query(reqQuery, [id]);
@@ -78,10 +88,63 @@ const createRequest = async (user, payload) => {
   }
 };
 
-const updateRequestDetails = async (id, payload) => {
+// Links a request to its new hire and hands over the assets reserved on it.
+// Returns messages about reserved assets that are no longer available.
+const handOverReservedAssets = async (client, requestId, employeeId, actorUser) => {
+  const warnings = [];
+  await client.query('UPDATE onboarding_requests SET linked_employee_id = $1, updated_at = NOW() WHERE id = $2',
+    [employeeId, requestId]);
+  const { rows: items } = await client.query(
+    `SELECT i.fulfilled_asset_id, a.name, a.status, a.assigned_to FROM onboarding_request_items i
+     JOIN assets a ON a.id = i.fulfilled_asset_id
+     WHERE i.onboarding_request_id = $1
+     ORDER BY i.id`,
+    [requestId]
+  );
+  for (const item of items) {
+    if (item.status === 'in-use' && Number(item.assigned_to) === Number(employeeId)) continue;
+    if (item.status !== 'available') {
+      warnings.push(`${item.name} was reserved on onboarding request #${requestId} but is now ${item.status}; choose another asset.`);
+      continue;
+    }
+    await assetService.assignAsset(item.fulfilled_asset_id, employeeId, null,
+      `Fulfilled via Onboarding Request #${requestId}`, actorUser, { requireAvailable: true, client });
+  }
+  return warnings;
+};
+
+const updateRequestDetails = async (id, payload, actorUser = null) => {
   const { newHireName, newHireEmail, department, location, address, joiningDate, notes, items } = payload;
 
   await db.withTransaction(async (client) => {
+    const { rows: [current] } = await client.query(
+      'SELECT status, new_hire_email, linked_employee_id FROM onboarding_requests WHERE id = $1 FOR UPDATE', [id]
+    );
+    if (!current) throw failure(404, 'Request not found');
+    if (!['pending', 'in_progress'].includes(current.status)) throw failure(400, 'Only pending requests can be edited');
+
+    // The email decides who receives the assets, so correcting it moves the
+    // request to that person's employee record.
+    let linkedEmployeeId = current.linked_employee_id;
+    if (!sameEmail(current.new_hire_email, newHireEmail)) {
+      const { rows: [match] } = newHireEmail ? await client.query(
+        'SELECT id FROM employees WHERE LOWER(email) = LOWER($1) AND deleted_at IS NULL', [String(newHireEmail).trim()]
+      ) : { rows: [] };
+      if (linkedEmployeeId && match?.id !== linkedEmployeeId) {
+        const { rows: held } = await client.query(
+          `SELECT a.name FROM onboarding_request_items i JOIN assets a ON a.id = i.fulfilled_asset_id
+           WHERE i.onboarding_request_id = $1 AND a.status = 'in-use' AND a.assigned_to = $2`,
+          [id, linkedEmployeeId]
+        );
+        if (held.length > 0) {
+          throw failure(409, `${held.map((asset) => asset.name).join(', ')} already went to the person with the current email. Return it before changing the email.`);
+        }
+        linkedEmployeeId = null;
+        await client.query('UPDATE onboarding_requests SET linked_employee_id = NULL WHERE id = $1', [id]);
+      }
+      if (!linkedEmployeeId && match) await handOverReservedAssets(client, id, match.id, actorUser);
+    }
+
     await client.query(
       `UPDATE onboarding_requests 
        SET new_hire_name = $1, new_hire_email = $2, department = $3, 
@@ -90,18 +153,23 @@ const updateRequestDetails = async (id, payload) => {
       [newHireName, newHireEmail || null, department || null, location || null, address || null, joiningDate, notes || null, id]
     );
 
-    // Items are matched to existing rows by category (the form sends no ids)
-    // so fulfilled items keep their assets; omitting `items` leaves them as is.
+    // Items are matched to existing rows by id, else by category, so
+    // fulfilled items keep their assets; omitting `items` leaves them as is.
     if (!Array.isArray(items)) return;
     const { rows: existing } = await client.query(
       'SELECT id, category_id, fulfilled_asset_id FROM onboarding_request_items WHERE onboarding_request_id = $1 ORDER BY id',
       [id]
     );
     const unmatched = [...existing];
-    for (const item of items) {
-      const index = unmatched.findIndex((row) => Number(row.category_id) === Number(item.categoryId));
-      if (index >= 0) {
-        const [row] = unmatched.splice(index, 1);
+    const take = (matches) => {
+      const index = unmatched.findIndex(matches);
+      return index >= 0 ? unmatched.splice(index, 1)[0] : undefined;
+    };
+    const sameCategory = (row, item) => Number(row.category_id) === Number(item.categoryId);
+    const byId = items.map((item) => (item.id ? take((row) => row.id === Number(item.id) && sameCategory(row, item)) : undefined));
+    for (const [position, item] of items.entries()) {
+      const row = byId[position] || take((candidate) => sameCategory(candidate, item));
+      if (row) {
         await client.query(
           'UPDATE onboarding_request_items SET quantity = $1, notes = $2 WHERE id = $3',
           [item.quantity || 1, item.notes || null, row.id]
@@ -138,7 +206,9 @@ const ALLOWED_REQUEST_STATUS_CHANGES = {
 };
 
 const updateRequestStatus = async (id, status, user) => {
-  const { rows: [current] } = await db.pool.query('SELECT status FROM onboarding_requests WHERE id = $1', [id]);
+  const { rows: [current] } = await db.pool.query(
+    'SELECT status, new_hire_email, linked_employee_id FROM onboarding_requests WHERE id = $1', [id]
+  );
   if (!current) {
     const err = new Error('Onboarding request not found');
     err.statusCode = 404;
@@ -148,6 +218,18 @@ const updateRequestStatus = async (id, status, user) => {
     const err = new Error(`A ${current.status.replace('_', ' ')} request cannot be moved to ${status.replace('_', ' ')}.`);
     err.statusCode = 400;
     throw err;
+  }
+  // Completed is final, so assets still waiting for the new hire's employee
+  // record would never be handed over.
+  if (status === 'completed' && current.status !== 'completed' && !current.linked_employee_id) {
+    const { rows: waiting } = await db.pool.query(
+      `SELECT a.name FROM onboarding_request_items i JOIN assets a ON a.id = i.fulfilled_asset_id
+       WHERE i.onboarding_request_id = $1 AND a.status = 'available' ORDER BY i.id`, [id]
+    );
+    if (waiting.length > 0) {
+      throw failure(409, `${waiting.map((asset) => asset.name).join(', ')} not handed over yet: no employee record uses `
+        + `${current.new_hire_email || 'this request (it has no email)'}. Add the employee with that email, or move the request back to In Progress and correct its email.`);
+    }
   }
   // Only applies if nobody changed the status since it was checked.
   const { rows } = await db.pool.query(
@@ -199,16 +281,17 @@ const fulfillItem = async (requestId, itemId, assetId, actorUser = null) => {
     err.statusCode = 404;
     throw err;
   }
+  const linkedEmployeeId = await resolveLinkedEmployee(req);
   if (itemRow.fulfilled_asset_id && itemRow.fulfilled_asset_id !== assetId) {
-    const { rows: [previous] } = await db.pool.query('SELECT status FROM assets WHERE id = $1', [itemRow.fulfilled_asset_id]);
-    if (previous?.status === 'in-use') {
+    // Only the new hire's own device blocks a swap; one that meanwhile went
+    // to somebody else must be replaceable.
+    const { rows: [previous] } = await db.pool.query('SELECT status, assigned_to FROM assets WHERE id = $1', [itemRow.fulfilled_asset_id]);
+    if (previous?.status === 'in-use' && linkedEmployeeId && Number(previous.assigned_to) === Number(linkedEmployeeId)) {
       const err = new Error('The asset already handed out for this item must be returned before choosing another');
       err.statusCode = 409;
       throw err;
     }
   }
-
-  const linkedEmployeeId = await resolveLinkedEmployee(req);
 
   return db.withTransaction(async (client) => {
     // Lock the request and item, then re-check what was read above: two people
@@ -293,15 +376,14 @@ const getHrMetrics = async () => {
   const query = `
     SELECT
       (SELECT COUNT(*) FROM onboarding_requests WHERE status = 'pending') as pending_onboardings,
-      (SELECT COUNT(*) FROM onboarding_requests WHERE status = 'arranged' AND date_trunc('month', arranged_at) = date_trunc('month', NOW())) as arranged_this_month,
+      (SELECT COUNT(*) FROM onboarding_requests WHERE status = 'arranged'
+        AND date_trunc('month', arranged_at AT TIME ZONE $1) = date_trunc('month', NOW() AT TIME ZONE $1)) as arranged_this_month,
       (SELECT COUNT(*) FROM assets WHERE status = 'in-use' AND assigned_to IS NOT NULL AND asset_type <> 'client') as assets_allocated
   `;
-  const { rows } = await db.pool.query(query);
+  const { rows } = await db.pool.query(query, [APP_TIMEZONE]);
   return rows[0];
 };
 
-// Called when an employee record is created: links open onboarding requests
-// for that email and assigns any assets already fulfilled on them.
 // Called when an employee record is created: links open onboarding requests
 // for that email and hands over the assets reserved on them, in one
 // transaction. Returns messages about reserved assets that are no longer
@@ -317,22 +399,7 @@ const assignFulfilledItemsToEmployee = async (employee, actorUser = null) => {
       [employee.email]
     );
     for (const request of requests) {
-      await client.query('UPDATE onboarding_requests SET linked_employee_id = $1, updated_at = NOW() WHERE id = $2',
-        [employee.id, request.id]);
-      const { rows: items } = await client.query(
-        `SELECT i.fulfilled_asset_id, a.name, a.status FROM onboarding_request_items i
-         JOIN assets a ON a.id = i.fulfilled_asset_id
-         WHERE i.onboarding_request_id = $1`,
-        [request.id]
-      );
-      for (const item of items) {
-        if (item.status !== 'available') {
-          warnings.push(`${item.name} was reserved on onboarding request #${request.id} but is now ${item.status}; choose another asset.`);
-          continue;
-        }
-        await assetService.assignAsset(item.fulfilled_asset_id, employee.id, null,
-          `Fulfilled via Onboarding Request #${request.id}`, actorUser, { requireAvailable: true, client });
-      }
+      warnings.push(...await handOverReservedAssets(client, request.id, employee.id, actorUser));
     }
   });
   return warnings;

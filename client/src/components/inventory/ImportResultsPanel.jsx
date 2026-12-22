@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { CheckCircle2, AlertTriangle, ChevronDown, ChevronRight, Download, FileSpreadsheet, Upload, XCircle } from 'lucide-react';
 import Button from '../ui/Button';
 import { buildSkippedRowsCsv, downloadCsv } from '../../utils/csv';
+import { todayLocalISO } from '../../utils/dates';
 import { formatImportError, importProblemReasons } from '../../utils/importResults';
 
 function Stat({ label, value, tone = 'text-primary' }) {
@@ -57,7 +58,7 @@ export default function ImportResultsPanel({ result, onDismiss, onConfirm, onCan
   const hasProblems = skipped.length > 0 || errors.length > 0 || warnings.length > 0;
 
   const handleDownload = () => {
-    const stamp = new Date().toISOString().substring(0, 10);
+    const stamp = todayLocalISO();
     downloadCsv(`AssetTrack_import_problems_${stamp}.csv`, buildSkippedRowsCsv(importProblemReasons(result)));
   };
 

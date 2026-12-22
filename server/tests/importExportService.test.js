@@ -410,6 +410,16 @@ describe('Excel import: bringing existing assets in line with the sheet', () => 
     expect(result.unchanged).toBe(2);
   });
 
+  it('leaves an asset with another owner than the sheet alone', async () => {
+    const { db, result } = await run(
+      [row('OLD-1', 'B Person', { email: 'b@x.com', issued: '07/12/2026' })],
+      [{ serial_number: 'OLD-1', status: 'returned', asset_type: 'client' }],
+    );
+    expect(db.assetActions.assign).not.toHaveBeenCalled();
+    expect(db.bySerial('OLD-1').status).toBe('returned');
+    expect(result.warnings).toEqual([expect.stringContaining('client-owned in the app')]);
+  });
+
   it('creates an adaptor added to the sheet for a laptop already in inventory, with its holder', async () => {
     const { db, result } = await run(
       [row('OLD-1', 'A Person', { email: 'a@x.com', issued: '07/12/2026', adaptor: 'ADP-NEW' })],
@@ -535,6 +545,36 @@ describe('Excel import: rows', () => {
     ]);
     expect(db.bySerial('LAP-UNMAPPED')).toMatchObject({ status: 'available', assigned_to: null });
     expect(db.bySerial('LAP-GONE').notes).toContain('Previously held by gone@x.com');
+  });
+
+  it('never puts a client laptop in stock: a departed holder means returned, an unknown name is left out', async () => {
+    const filePath = await writeWorkbook({
+      'Client Laptops': [['Client Name', 'Serial Number', 'Issued To', 'Brand', 'Status'],
+        { 'Client Name': 'Salesforce', 'Serial Number': 'CL-GONE', 'Issued To': 'gone@x.com', Brand: 'Dell', Status: 'In-use' },
+        { 'Client Name': 'Salesforce', 'Serial Number': 'CL-TYPO', 'Issued To': 'Abhay Deewan', Brand: 'Dell', Status: 'In-use' },
+        { 'Client Name': 'Salesforce', 'Serial Number': 'CL-IDLE', Brand: 'Dell' },
+      ],
+    });
+    const db = testDb();
+
+    const result = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies);
+
+    expect(result.warnings).toEqual(['Employee gone@x.com is no longer active (Client Laptops, serial CL-GONE); imported as returned to client']);
+    expect(result.skipped).toEqual([expect.stringMatching(/^Employee not found: Abhay Deewan \(Client Laptops, serial CL-TYPO\); not imported/)]);
+    expect(db.bySerial('CL-GONE')).toMatchObject({ status: 'returned', assigned_to: null });
+    expect(db.bySerial('CL-IDLE')).toMatchObject({ status: 'returned', assigned_to: null });
+    expect(db.bySerial('CL-TYPO')).toBeUndefined();
+  });
+
+  it('rejects a client laptop marked available in the template layout', async () => {
+    const filePath = await writeWorkbook({
+      'Client Laptops': [['Serial Number', 'Status', 'Issued To Email', 'Category', 'Client Name'],
+        { 'Serial Number': 'CL-STOCK', Status: 'available', Category: 'Laptop', 'Client Name': 'Acme' }],
+    });
+    const db = testDb();
+    const outcome = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies).catch((err) => err);
+    expect(JSON.stringify(outcome.errors || outcome.message)).toMatch(/Client-owned assets are not kept in stock/);
+    expect(db.state.assets).toEqual([]);
   });
 
   it('maps zero and empty cells to safe insert values across every supported sheet', async () => {

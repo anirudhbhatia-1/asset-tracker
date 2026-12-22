@@ -57,9 +57,6 @@ export const resolveRequestedItem = (text, categories = []) => {
   return match ? { categoryId: Number(match.id), requestedItem: undefined } : { categoryId: undefined, requestedItem: typed };
 };
 
-/** What a request ticket asks for: the category name, or the typed-in item. */
-export const requestedThing = (ticket) => ticket?.category_name || ticket?.requested_item || null;
-
 // Timeline heading for a ticket_history row. performed_by is empty for the
 // automatic escalation steps.
 const EVENT_LABELS = {

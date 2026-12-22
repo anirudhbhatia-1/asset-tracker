@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { getEmployees, createEmployee, deleteEmployeeApi, updateEmployeeRole, updateEmployeeDetails, grantEmployeeAccess, grantEmployeeGoogleAccess, resetEmployeePassword, revokeEmployeeAccess, unlockEmployeeSignIn } from '../api/employeesApi';
+import { getEmployees, createEmployee, updateEmployeeRole, updateEmployeeDetails, grantEmployeeAccess, grantEmployeeGoogleAccess, resetEmployeePassword, revokeEmployeeAccess, unlockEmployeeSignIn } from '../api/employeesApi';
 import { invalidateQueries, setQueryData } from '../utils/queryCache';
 import useQuery, { errorMessageOf } from './useQuery';
 import { listOf } from './useAssets';
@@ -69,19 +69,6 @@ export default function useEmployees(enabled = true) {
       return res.data;
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || 'Failed to add employee');
-      throw err;
-    }
-  };
-
-  const deleteEmployee = async (id) => {
-    try {
-      await deleteEmployeeApi(id);
-      setQueryData(EMPLOYEES_KEY, (prev) => prev.filter((e) => e.id !== id));
-      reloadEmployees();
-      toast.success('Employee profile deleted');
-      return true;
-    } catch (err) {
-      toast.error(err.response?.data?.message || err.message || 'Failed to delete employee');
       throw err;
     }
   };
@@ -184,7 +171,6 @@ export default function useEmployees(enabled = true) {
     addEmployee,
     updateEmployee,
     changeRoleInline,
-    deleteEmployee,
     changeRole,
     grantAccess,
     grantGoogleAccess,

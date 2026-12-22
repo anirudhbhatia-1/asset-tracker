@@ -106,6 +106,11 @@ describe('getCompleteBlocker', () => {
     expect(getCompleteBlocker({ status: 'pending', items: [] })).toBeNull();
   });
 
+  it('blocks while bulk items are still out', () => {
+    expect(getCompleteBlocker({ status: 'in_progress', items: [], heldBulkItems: ['Laptop Bag ×2'] }))
+      .toBe('Take back their bulk items first: Laptop Bag ×2.');
+  });
+
   it('blocks closed requests', () => {
     expect(getCompleteBlocker({ status: 'completed', items: [] })).toBe('This offboarding is closed.');
   });

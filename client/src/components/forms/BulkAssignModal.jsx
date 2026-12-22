@@ -138,7 +138,7 @@ export default function BulkAssignModal({ isOpen, onClose, employee, onSuccess }
           <div className="relative">
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-secondary" />
             <input
-              type="text"
+              type="text" aria-label="Search assets"
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search by name, serial number, or model…"
@@ -243,7 +243,7 @@ export default function BulkAssignModal({ isOpen, onClose, employee, onSuccess }
         {/* Note + Submit */}
         <div className="px-6 py-4 border-t border-border bg-base/50 space-y-3 shrink-0">
           <Textarea
-            value={note}
+            value={note} maxLength={500} aria-label="Assignment note"
             onChange={e => setNote(e.target.value)}
             placeholder="Assignment note (e.g., Standard onboarding kit)…"
             rows={2}

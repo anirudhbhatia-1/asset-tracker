@@ -14,6 +14,7 @@ const {
   createSerialGenerator,
   loadImportLookups,
   withRowSavepoint,
+  linkAccessory,
 } = require('./importHelpers');
 
 // Column order of the downloadable template (client/public/asset-import-template.csv).
@@ -40,7 +41,14 @@ const readCsvRows = async (filePath) => {
   const workbook = new ExcelJS.Workbook();
   // Identity map: keep every cell as text so serials like "0244515680" keep
   // their leading zeros and dates are parsed by our day-first rules.
-  const sheet = await workbook.csv.readFile(filePath, { map: (value) => value });
+  let sheet;
+  try {
+    sheet = await workbook.csv.readFile(filePath, { map: (value) => value });
+  } catch (cause) {
+    if (!/^Parse Error/i.test(cause.message)) throw cause;
+    throw Object.assign(new Error('This CSV could not be read: a quotation mark (") is out of place. Remove stray quotes (e.g. write 15.6 in, not 15.6") and upload it again.'),
+      { statusCode: 400, cause });
+  }
   const rows = [];
   let headers = null;
   const countRow = createRowCounter('CSV file');
@@ -165,6 +173,9 @@ const importAssetsFromCsv = async (filePath, actorUser, { dryRun = false } = {},
     const assetType = ownershipText || (clientName ? 'client' : 'company');
     if (!['company', 'client'].includes(assetType)) problems.push(`ownership "${record.ownership}" must be company or client`);
     if (status === 'returned' && assetType !== 'client') problems.push('status returned is only for client-owned assets (set ownership to client)');
+    if (status === 'available' && assetType === 'client') {
+      problems.push('client-owned assets are not kept in stock: fill assigned_to_email (status in-use), or use status returned if it went back to the client');
+    }
     if (status === 'retired' && assetType === 'client') problems.push('client-owned assets cannot be retired (use status returned once it goes back to the client)');
 
     const assignedDate = date('assigned_date');
@@ -287,10 +298,12 @@ const importAssetsFromCsv = async (filePath, actorUser, { dryRun = false } = {},
         // The parent row may itself have been skipped as an existing serial;
         // parentId then comes from inventory. Never link an asset to itself.
         const parentId = idsBySerial.get(asset.parentSerial.toLowerCase());
-        if (!parentId || parentId === childId) continue;
-        const outcome = await withRowSavepoint(client, () => (
-          client.query('UPDATE assets SET parent_id = $1 WHERE id = $2', [parentId, childId])
-        ));
+        if (parentId === childId) continue;
+        if (!parentId) {
+          results.errors.push({ row: rowNum, serial: asset.serialNumber, messages: [`Imported, but its main device ${asset.parentSerial} was not, so they are not linked`] });
+          continue;
+        }
+        const outcome = await withRowSavepoint(client, () => linkAccessory(client, parentId, childId));
         if (!outcome.ok) {
           results.errors.push({ row: rowNum, serial: asset.serialNumber, messages: [`Imported, but could not be linked to parent ${asset.parentSerial}: ${outcome.error.message}`] });
         }

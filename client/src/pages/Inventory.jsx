@@ -145,7 +145,7 @@ export default function Inventory() {
   const handleSearchChange = useCallback(q => updateParams({ q }), [updateParams]);
   const choose = key => value => updateParams({ [key]: value === 'all' ? null : value });
   const handleSelectOwnership = value => {
-    const incompatible = (value === 'client' && selectedStatus === 'retired') ||
+    const incompatible = (value === 'client' && ['available', 'retired'].includes(selectedStatus)) ||
       (value === 'company' && selectedStatus === 'returned');
     updateParams({ ownership: value === 'company' ? null : value, ...(incompatible && { status: null }) });
   };
@@ -547,7 +547,8 @@ export default function Inventory() {
       <BulkActionBar
         selectedAssets={selectedAssets}
         otherPages={selectedAssets.length - visibleAssets.filter(asset => selectedIds.has(asset.id)).length}
-        permissions={{ assign: canAssignAssets, update: canUpdateAssets, export: canExportAssets }}
+        // Choosing a person needs the employee list; returning doesn't.
+        permissions={{ assign: canAssignAssets && hasPermission('employees:read'), return: canAssignAssets, update: canUpdateAssets, export: canExportAssets }}
         exporting={bulkExporting}
         onAssign={() => setBulkDialog('assign')}
         onReturn={() => setBulkDialog('return')}

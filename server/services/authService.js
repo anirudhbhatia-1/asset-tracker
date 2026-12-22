@@ -33,8 +33,8 @@ const buildSessionUser = (user) => {
   };
 };
 
-const getSessionUser = async (employeeId) => {
-  const { rows } = await db.pool.query(`
+const getSessionUser = async (employeeId, client = db.pool) => {
+  const { rows } = await client.query(`
     SELECT e.id, e.name, e.email, e.role, e.role_id, e.admin_type, e.must_change_password,
            r.name as role_name, r.is_director,
            ARRAY_AGG(p.key) FILTER (WHERE p.key IS NOT NULL) as permissions
@@ -58,12 +58,12 @@ const getSessionUser = async (employeeId) => {
 // A sign-in lasts this long (password and Google alike), then the person signs in again.
 const SESSION_HOURS = 12;
 
-const createSessionForEmployee = async (employeeId) => {
-  const user = await getSessionUser(employeeId);
+const createSessionForEmployee = async (employeeId, client = db.pool) => {
+  const user = await getSessionUser(employeeId, client);
   const token = crypto.randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + SESSION_HOURS * 60 * 60 * 1000);
 
-  await db.pool.query(
+  await client.query(
     'INSERT INTO sessions (token, employee_id, expires_at) VALUES ($1, $2, $3)',
     [hashSessionToken(token), user.id, expiresAt]
   );
@@ -218,20 +218,31 @@ const login = async (email, password, { ip } = {}) => {
   } catch {
     upgradedHash = null;
   }
-  const { rowCount } = await db.pool.query(`
-    UPDATE employees
-    SET failed_login_count = 0, last_failed_login_at = NULL, locked_until = NULL,
-        password_hash = COALESCE($2, password_hash)
-    WHERE id = $1 AND (locked_until IS NULL OR locked_until <= NOW())`,
-  [employee.id, upgradedHash]);
-  if (rowCount === 0) {
+  // One transaction, and only while the password just checked is still the
+  // account's: access revoked or a password reset meanwhile must win.
+  const session = await db.withTransaction(async (client) => {
+    const { rowCount } = await client.query(`
+      UPDATE employees
+      SET failed_login_count = 0, last_failed_login_at = NULL, locked_until = NULL,
+          password_hash = COALESCE($2, password_hash)
+      WHERE id = $1 AND password_hash = $3 AND deleted_at IS NULL
+        AND (locked_until IS NULL OR locked_until <= NOW())`,
+    [employee.id, upgradedHash, employee.password_hash]);
+    return rowCount === 0 ? null : createSessionForEmployee(employee.id, client);
+  });
+  if (!session) {
+    const { rows: [now] } = await db.pool.query('SELECT password_hash, deleted_at FROM employees WHERE id = $1', [employee.id]);
+    if (!now || now.deleted_at || now.password_hash !== employee.password_hash) {
+      logger.warn(`[auth] Sign-in refused for ${maskEmail(email)}: access or password changed during sign-in`);
+      throw invalidCredentialsError();
+    }
     logger.warn(`[auth] Sign-in refused for ${maskEmail(email)}: account locked (correct password)`);
     throw lockedError((await currentLock(employee.id)) || new Date(Date.now() + LOCKOUT_MINUTES * 60000));
   }
 
   // Housekeeping: expired sessions are otherwise never removed.
   await db.pool.query('DELETE FROM sessions WHERE expires_at < NOW()');
-  return createSessionForEmployee(employee.id);
+  return session;
 };
 
 const logout = async (token) => {

@@ -14,7 +14,7 @@ const DATA_ROWS = 1000;
 const LAST_ROW = DATA_ROWS + 1;
 
 const COMPANY_STATUSES = ['available', 'in-use', 'retired'];
-const CLIENT_STATUSES = ['available', 'in-use', 'returned'];
+const CLIENT_STATUSES = ['in-use', 'returned']; // never in our stock
 
 // Column kinds: text, serial (stored as text), date, money, status, category,
 // location, email. `required` only changes the header colour and note.
@@ -22,13 +22,13 @@ const COMMON_HOLDING = (statuses) => [
   { header: 'Serial Number', kind: 'serial', required: true, width: 26,
     note: 'Required, unique. Type it exactly as printed on the device. Write NA only if it really has none (a serial is generated).' },
   { header: 'Status', kind: 'status', statuses, required: true, width: 12,
-    note: `Required. ${statuses.join(' / ')}.\nin-use = someone has it now (fill Issued To Email and Date of Issue).\navailable = in stock.` },
+    note: `Required. ${statuses.join(' / ')}.\nin-use = someone has it now (fill Issued To Email and Date of Issue).\n${statuses.includes('available') ? 'available = in stock' : 'returned = back with the client'}.` },
   { header: 'Issued To Email', kind: 'email', width: 32,
-    note: 'Who has it (in-use), or who gave it back (available + Return Date). Pick from the list; add new employees in AssetTrack first. Leave empty for stock that nobody had.' },
+    note: 'Who has it (in-use), or who gave it back (with a Return Date). Pick from the list; add new employees in AssetTrack first. Leave empty if nobody had it.' },
   { header: 'Date of Issue', kind: 'date', width: 14,
     note: 'Date it was handed to the employee in Issued To Email.' },
   { header: 'Return Date', kind: 'date', width: 14,
-    note: 'Date it came back. Needed when Status is available/retired and Issued To Email is filled. Leave empty while the employee still has it.' },
+    note: `Date it came back. Needed when Status is ${statuses.filter((status) => status !== 'in-use').join('/')} and Issued To Email is filled. Leave empty while the employee still has it.` },
 ];
 
 const PURCHASE = [
@@ -98,7 +98,7 @@ const SHEETS = [
     name: 'Client Laptops',
     columns: [
       ...COMMON_HOLDING(CLIENT_STATUSES).map((column) => (column.header === 'Return Date'
-        ? { ...column, header: 'Returned On', note: 'Date it came back from the employee, or went back to the client (Status returned).' }
+        ? { ...column, header: 'Returned On', note: 'Date it went back to the client (Status returned).' }
         : column)),
       { header: 'Client Name', kind: 'text', width: 18, note: 'The client that owns it.' },
       { header: 'Received On', kind: 'date', width: 14, note: 'Date we received it from the client.' },
@@ -118,7 +118,7 @@ const EXAMPLES = [
   ['Mouse the employee gave back (stays on their history)', 'available', 'employee@yourcompany.com', '01-Nov-2026', '03-Dec-2026', 'Working, back in stock'],
   ['Mouse handed to someone else after it came back', 'in-use', 'new.person@yourcompany.com', '05-Dec-2026', '', 'Write only the latest holder'],
   ['Broken mouse an employee returned', 'retired', 'employee@yourcompany.com', '01-Nov-2026', '03-Dec-2026', 'Scroll wheel broken'],
-  ['Client laptop given back to the client', 'returned', '', '', '10-Dec-2026', 'Client Laptops sheet only'],
+  ['Client laptop given back to the client', 'returned', 'employee@yourcompany.com', '01-Nov-2026', '10-Dec-2026', 'Client Laptops sheet only'],
 ];
 
 const RULES = [
@@ -128,6 +128,7 @@ const RULES = [
   'in-use: Issued To Email and Date of Issue are filled, Return Date is empty.',
   'available / retired after an employee had it: keep their email in Issued To Email and fill Return Date. The return is then recorded on their history.',
   'available / retired and nobody had it: leave Issued To Email, Date of Issue and Return Date empty.',
+  'Client laptops are never in our stock: in-use while an employee has one, returned once it is given back. A returned one cannot be issued again.',
   'Dates: type them as dates (e.g. 03-Dec-2026). They show as DD-MMM-YYYY so you can see at once if Excel read the day and month the wrong way round. No future dates.',
   'Serial Number is stored as text, so long numbers keep every digit. Paste with "Paste Special → Values" so the formatting stays.',
   'Asset IDs (TV-LAP-0001, CLI-LAP-0001) are given out automatically on import. Serial Number is always the manufacturer’s serial, never an Asset ID.',

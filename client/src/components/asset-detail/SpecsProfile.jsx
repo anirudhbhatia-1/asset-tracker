@@ -90,7 +90,9 @@ function EditDetails({ asset, save, close }) {
         <fieldset disabled={saving} className="space-y-4 min-w-0">
           <legend className="text-sm font-semibold wrap-anywhere mb-3">{asset.name}</legend>
           {initial.assetType === 'company' && (
-            <Field id="asset-owner" label="Ownership" hint={draft.assetType === 'client' ? 'Once saved, client ownership cannot be changed back.' : undefined}>
+            <Field id="asset-owner" label="Ownership" hint={draft.assetType !== 'client' ? undefined
+              : asset.status === 'available' ? 'No employee has this asset, so saving marks it as returned to the client. This cannot be undone.'
+                : 'Once saved, client ownership cannot be changed back.'}>
               <Select {...field('assetType')}>
                 <option value="company">Company</option>
                 <option value="client">Client</option>

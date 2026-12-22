@@ -91,15 +91,6 @@ export const useTickets = (initialFilters = null) => {
     }
   }, [mergeTicket, refreshTickets]);
 
-  const fetchTicketHistory = useCallback(async (id) => {
-    try {
-      return await ticketsApi.getHistory(id);
-    } catch {
-      toast.error('Failed to load ticket history');
-      return [];
-    }
-  }, []);
-
   const confirmCloseTicket = useCallback(async (id) => {
     try {
       const updatedTicket = await ticketsApi.confirmClose(id);
@@ -140,7 +131,6 @@ export const useTickets = (initialFilters = null) => {
     createTicket,
     updateTicket,
     transferTicket,
-    fetchTicketHistory,
     confirmCloseTicket,
     reopenTicket
   };

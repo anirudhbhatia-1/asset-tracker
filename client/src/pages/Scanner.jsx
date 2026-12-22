@@ -192,7 +192,8 @@ export default function Scanner() {
           onClear={resetScan}
           canOpenDetails={canReadAssets}
           canAssign={canAssignAssets}
-          onAssign={() => setIsAssignOpen(true)}
+          // Choosing a person needs the employee list; returning doesn't.
+          onAssign={hasPermission('employees:read') ? () => setIsAssignOpen(true) : undefined}
           onReturn={() => setIsReturnOpen(true)}
           actionBusy={actionBusy}
         />

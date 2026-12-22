@@ -54,8 +54,8 @@ describe('permanent Asset IDs', () => {
     const monitor = await newAsset({ categoryId: 2 });
     const next = await newAsset();
     const uncategorised = await newAsset({ categoryId: null });
-    const client = await newAsset({ assetType: 'client', clientName: 'Acme' });
-    const nextClient = await newAsset({ assetType: 'client', clientName: 'Acme' });
+    const client = await newAsset({ assetType: 'client', clientName: 'Acme', status: 'returned' });
+    const nextClient = await newAsset({ assetType: 'client', clientName: 'Acme', status: 'returned' });
     // Client-owned assets have their own series and use up no company numbers.
     expect(client.assetTag).toMatch(/^CLI-LAP-\d{4,}$/);
     expect(numberOf(nextClient.assetTag)).toBe(numberOf(client.assetTag) + 1);

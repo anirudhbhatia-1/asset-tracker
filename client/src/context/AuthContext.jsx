@@ -162,8 +162,8 @@ export const AuthProvider = ({ children }) => {
   };
 
   const logout = async () => {
-    // Nothing loaded for this user may show for the next one.
-    clearQueryCache();
+    // Nothing loaded for this user may show for the next one (setUser below
+    // forgets the cached lists once no page is left to reload them).
     clearRecentItems();
     try {
       if (sessionStorage.getItem('token')) {

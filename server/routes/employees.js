@@ -8,7 +8,7 @@ const crypto = require('crypto');
 const { hashPassword } = require('../services/passwordPolicy');
 const logger = require('../logger');
 
-const { validateSession, requireRole, requirePermission, hasPermission } = require('../middleware/validateSession');
+const { validateSession, requirePermission, hasPermission } = require('../middleware/validateSession');
 
 const router = express.Router();
 
@@ -124,7 +124,7 @@ const linkOnboarding = async (employee, actorUser) => {
 router.post('/', [
   requirePermission('employees:create'),
   body('name').isString().bail().trim().notEmpty().withMessage('Employee name is required').isLength({ max: 150 }),
-  body('email').notEmpty().withMessage('Email is required').isEmail().withMessage('Must be a valid email').normalizeEmail(),
+  body('email').notEmpty().withMessage('Email is required').isEmail().withMessage('Must be a valid email'),
   body('department').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 100 }),
   body('location').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 100 }),
   body('address').optional({ nullable: true, checkFalsy: true }).isString().trim().isLength({ max: 500 }),

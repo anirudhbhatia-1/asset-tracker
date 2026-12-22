@@ -185,7 +185,7 @@ describe('GET /api/dashboard/attention', () => {
   it('counts company warranties expiring in 60 days (same window as the Inventory filter) and low bulk stock, for inventory readers only', async () => {
     const before = await attention('admin');
     await newAsset({ name: 'Warranty Soon', warrantyExpiryDate: addDays(today, 10) });
-    await newAsset({ name: 'Warranty Client', assetType: 'client', warrantyExpiryDate: addDays(today, 10) });
+    await newAsset({ name: 'Warranty Client', assetType: 'client', status: 'returned', warrantyExpiryDate: addDays(today, 10) });
     await newAsset({ name: 'Warranty Later', warrantyExpiryDate: addDays(today, 70) });
     await newAsset({ name: 'Warranty Past', warrantyExpiryDate: addDays(today, -1) });
     const retired = await newAsset({ name: 'Warranty Retired', warrantyExpiryDate: addDays(today, 3) });

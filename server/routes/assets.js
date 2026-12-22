@@ -4,7 +4,7 @@ const validateRequest = require('../middleware/validateRequest');
 const assetService = require('../services/assetService');
 const historyService = require('../services/historyService');
 const ticketService = require('../services/ticketService');
-const { validateSession, requireRole, requirePermission, hasPermission } = require('../middleware/validateSession');
+const { validateSession, requirePermission, hasPermission } = require('../middleware/validateSession');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -50,6 +50,7 @@ const csvUpload = multer({
     }
   }
 });
+const { todayISO } = require('../utils/dates');
 
 const router = express.Router();
 
@@ -164,7 +165,7 @@ router.get('/export', requirePermission('assets:export'), async (req, res, next)
       count: workbook.exportedAssetCount ?? null,
     });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=AssetTrack_Export_${new Date().toISOString().substring(0,10)}.xlsx`);
+    res.setHeader('Content-Disposition', `attachment; filename=AssetTrack_Export_${todayISO()}.xlsx`);
     await workbook.xlsx.write(res);
     res.end();
   } catch (err) {
@@ -398,6 +399,7 @@ router.post('/', [
   ...metadataFields(),
   dateField('assignedDate'),
   body('assignedTo').optional({ nullable: true }).custom(isPositiveId),
+  body('assignmentNote').optional({ nullable: true }).isString().bail().trim().isLength({ max: 500 }),
   body('parentId').optional({ nullable: true }).custom(isPositiveId),
   // Accessories registered with the asset (charger, bag…).
   body('subAssets').optional({ nullable: true }).isArray({ max: 20 }).withMessage('subAssets must be a list of at most 20 items'),

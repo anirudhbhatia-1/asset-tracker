@@ -60,9 +60,16 @@ export const createImportTestDb = ({
         return { rows: [{ id: asset.id }] };
       }
       if (/UPDATE assets SET parent_id/.test(text)) {
-        const asset = state.assets.find((row) => row.id === params[1]);
-        if (asset) asset.parent_id = params[0];
-        return { rows: [] };
+        const [parentId, childId] = params;
+        const parent = state.assets.find((row) => row.id === parentId);
+        const asset = state.assets.find((row) => row.id === childId);
+        if (!asset || parent?.parent_id || state.assets.some((row) => row.parent_id === childId)) return { rows: [], rowCount: 0 };
+        asset.parent_id = parentId;
+        return { rows: [], rowCount: 1 };
+      }
+      if (/^SELECT a\.id, a\.status/.test(text)) {
+        const asset = state.assets.find((row) => row.id === params[0]);
+        return { rows: asset ? [{ status: 'available', asset_type: 'company', assigned_to: null, assigned_date: null, last_released_on: null, ...asset }] : [] };
       }
       if (/^SELECT status, assigned_to/.test(text)) {
         const asset = state.assets.find((row) => row.id === params[0]);

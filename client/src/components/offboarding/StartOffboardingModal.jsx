@@ -5,7 +5,7 @@ import { getEmployees } from '../../api/employeesApi';
 import { getExistingOffboardingId } from '../../hooks/useOffboarding';
 import { todayLocalISO } from '../../utils/dates';
 import { OFFBOARDING_REASONS, getOffboardableEmployees } from '../../utils/offboarding';
-import Modal from '../ui/Modal';
+import DraftModal from '../ui/DraftModal';
 import Button from '../ui/Button';
 import Field, { Input, Select, Textarea } from '../ui/Field';
 import EmployeePicker, { Identity } from '../hr/EmployeePicker';
@@ -98,15 +98,18 @@ function StartOffboarding({ onClose, onSubmit, onCreated, onOpenExisting, presel
   const field = (name) => `${idPrefix}-${name}`;
 
   return (
-    <Modal fitViewport
+    <DraftModal
       isOpen
       // Can't be closed while the request is being sent.
-      onClose={submitting ? () => {} : onClose}
+      busy={submitting}
+      // Once an open exit turns up, this draft can't be sent any more.
+      dirty={!existingId && Boolean(reason || notes.trim())}
+      onClose={onClose}
       title="Start Offboarding"
       maxWidth="max-w-xl"
-      footer={selectedEmployee && (
+      footer={requestClose => selectedEmployee && (
         <>
-          <Button variant="ghost" onClick={onClose} disabled={submitting}>
+          <Button variant="ghost" onClick={requestClose} disabled={submitting}>
             Cancel
           </Button>
           <Button
@@ -211,6 +214,6 @@ function StartOffboarding({ onClose, onSubmit, onCreated, onOpenExisting, presel
           )}
         </form>
       )}
-    </Modal>
+    </DraftModal>
   );
 }

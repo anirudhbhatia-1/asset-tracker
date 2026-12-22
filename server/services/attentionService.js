@@ -152,8 +152,8 @@ const offboardingSoon = async (today, includeDirectors = true) => {
     FROM offboarding_requests o
     JOIN employees e ON e.id = o.employee_id
     CROSS JOIN LATERAL (
-      SELECT COUNT(*)::int AS count FROM assets a
-      WHERE a.assigned_to = o.employee_id AND a.status = 'in-use'
+      SELECT (SELECT COUNT(*) FROM assets a WHERE a.assigned_to = o.employee_id AND a.status = 'in-use')::int
+        + (SELECT COALESCE(SUM(s.quantity), 0) FROM stock_holdings s WHERE s.employee_id = o.employee_id)::int AS count
     ) held
     WHERE o.status IN ('pending', 'in_progress')
       AND o.last_working_date <= $1::date

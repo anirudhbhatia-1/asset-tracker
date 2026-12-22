@@ -2,7 +2,7 @@ import React from 'react';
 import Pill from '../ui/Pill';
 import { getTicketAge } from '../../utils/ticketAge';
 import { TICKET_STATUS_LABELS } from '../../utils/ticketStatus';
-import { TICKET_TYPE_LABELS, priorityLabel, priorityTone, ticketStatusTone } from '../../utils/ticketMeta';
+import { priorityLabel, priorityTone, ticketStatusTone } from '../../utils/ticketMeta';
 
 // The only ticket status/priority/type/age chips: every screen uses these.
 export default function TicketStatusBadge({ status }) {
@@ -11,10 +11,6 @@ export default function TicketStatusBadge({ status }) {
 
 export function PriorityBadge({ priority }) {
   return <Pill tone={priorityTone(priority)} srSuffix=" priority">{priorityLabel(priority)}</Pill>;
-}
-
-export function TicketTypeBadge({ type }) {
-  return <Pill>{TICKET_TYPE_LABELS[type] || type}</Pill>;
 }
 
 const AGE_TONES = { normal: 'neutral', warning: 'warning', critical: 'danger' };

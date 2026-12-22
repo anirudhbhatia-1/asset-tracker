@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { priorityLabel, priorityTone, ticketRef, ticketStatusTone, queueLabel, requestedThing, resolveRequestedItem } from './ticketMeta';
+import { priorityLabel, priorityTone, ticketRef, ticketStatusTone, queueLabel, resolveRequestedItem } from './ticketMeta';
 
 describe('ticket labels', () => {
   it('calls the hardware queue "Admin"', () => {
@@ -23,11 +23,6 @@ describe('what do you need', () => {
   it('keeps anything else as typed text', () => {
     expect(resolveRequestedItem('Ergonomic chair', categories)).toEqual({ categoryId: undefined, requestedItem: 'Ergonomic chair' });
     expect(resolveRequestedItem('   ', categories)).toEqual({ categoryId: undefined, requestedItem: undefined });
-  });
-  it('shows the category or the typed item', () => {
-    expect(requestedThing({ category_name: 'Monitor' })).toBe('Monitor');
-    expect(requestedThing({ requested_item: 'Chair' })).toBe('Chair');
-    expect(requestedThing({})).toBeNull();
   });
 });
 

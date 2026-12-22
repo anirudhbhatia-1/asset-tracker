@@ -40,6 +40,12 @@
     "supertest": "^7.2.2",
     "vitest": "^4.1.10"
   },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "^0.12.5",
+      "uuid": "^11.1.1"
+    }
+  },
   "nodemonConfig": {
     "ignore": [
       ".devdb/*",

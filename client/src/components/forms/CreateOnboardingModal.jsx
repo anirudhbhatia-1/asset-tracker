@@ -196,7 +196,7 @@ const CreateOnboardingModal = ({ isOpen, onClose, onSubmit }) => {
                 onChange={(e) => { setNewHireName(e.target.value); clearError('name'); }}
               />
             </Field>
-            <Field id="onb-new-email" label="Personal Email">
+            <Field id="onb-new-email" label="Work Email" hint="The email their employee record will have. Arranged assets are handed over by it.">
               <Input
                 type="email"
                 autoComplete="off"
@@ -219,7 +219,8 @@ const CreateOnboardingModal = ({ isOpen, onClose, onSubmit }) => {
             <Field id="onb-new-location" label="Location">
               <Select
                 value={location}
-                onChange={(e) => setLocation(e.target.value)}
+                // An address belongs to its location.
+                onChange={(e) => { setLocation(e.target.value); setAddress(''); }}
               >
                 <option value="">Select Location…</option>
                 {locations.map((loc) => (

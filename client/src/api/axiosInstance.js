@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { clearRecentItems } from '../utils/searchPalette';
+import { rememberReturnPath } from '../utils/redirect';
 
 export const shouldRedirectForUnauthorized = (error) => (
   error.response?.status === 401 && !error.config?.skipAuthRedirect
@@ -62,6 +63,7 @@ axiosInstance.interceptors.response.use(
   (error) => {
     if (axios.isCancel(error)) return Promise.reject(error);
     if (shouldRedirectForUnauthorized(error)) {
+      rememberReturnPath();
       sessionStorage.removeItem('token');
       sessionStorage.removeItem('user');
       // Same forgetting as AuthContext's sign-out: the palette's recently

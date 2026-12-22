@@ -20,7 +20,7 @@ export default function FilterToolbar({
   const canLocations = hasPermission('locations:read');
   const { locations, error, refresh } = useLocations(canLocations);
   const statuses = STATUS_OPTIONS.filter(option => !(ownership === 'company' && option.value === 'returned')
-    && !(ownership === 'client' && option.value === 'retired'));
+    && !(ownership === 'client' && ['available', 'retired'].includes(option.value)));
   const safeCategories = Array.isArray(categories) ? categories : [];
 
   return (

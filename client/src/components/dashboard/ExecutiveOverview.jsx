@@ -46,7 +46,8 @@ function Fleet({ client = false }) {
   const statusUrl = status => to + (client ? '&' : '?') + 'status=' + status;
   const segments = [
     { name: 'In use', value: inUse, color: 'bg-accent', to: statusUrl('in-use') },
-    { name: 'Available', value: available, color: 'bg-success', to: statusUrl('available') },
+    // Client assets are with an employee or with the client, never in stock.
+    ...(client ? [] : [{ name: 'Available', value: available, color: 'bg-success', to: statusUrl('available') }]),
     total === inUse + available + inactive
       ? { name: client ? 'Returned' : 'Retired', value: inactive, color: 'bg-secondary/50', to: statusUrl(finalStatus) }
       : { name: 'Other', value: total - inUse - available, color: 'bg-secondary/50' },
@@ -65,7 +66,7 @@ function Fleet({ client = false }) {
           ))}
         </div>
       </div>
-      <div className="grid grid-cols-3 gap-1">
+      <div className={`grid gap-1 ${client ? 'grid-cols-2' : 'grid-cols-3'}`}>
         {segments.map(part => {
           const Tag = part.to ? Link : 'div';
           return (

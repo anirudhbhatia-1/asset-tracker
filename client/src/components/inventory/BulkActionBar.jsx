@@ -26,6 +26,8 @@ export default function BulkActionBar({
   const count = selectedAssets.length;
   if (count === 0) return null;
 
+  // Returning needs no employee list, so it can be allowed without assigning.
+  const canReturn = permissions.return ?? permissions.assign;
   const overLimit = count > BULK_SELECTION_LIMIT;
   const blocker = assignBlocker(selectedAssets);
   const returnable = returnableCount(selectedAssets);
@@ -38,7 +40,7 @@ export default function BulkActionBar({
   const notes = [];
   if (overLimit) notes.push({ id: overLimitId, tone: 'warning', text: `Bulk actions handle up to ${BULK_SELECTION_LIMIT} assets at a time. Narrow the selection to continue.` });
   else if (permissions.assign && blocker && count > 0) notes.push({ id: blockerId, tone: 'muted', text: blocker });
-  if (permissions.assign && noReturnable) notes.push({ id: returnReasonId, tone: 'muted', text: 'None of the selected assets are assigned, so there is nothing to return.' });
+  if (canReturn && noReturnable) notes.push({ id: returnReasonId, tone: 'muted', text: 'None of the selected assets are assigned, so there is nothing to return.' });
   const describedBy = (disabled, reasonId) => (disabled ? (overLimit ? overLimitId : reasonId) : undefined);
 
   return (
@@ -75,7 +77,7 @@ export default function BulkActionBar({
                 Assign to…
               </Button>
             )}
-            {permissions.assign && (
+            {canReturn && (
               <Button
                 variant="secondary"
                 size="sm"

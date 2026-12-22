@@ -13,7 +13,7 @@ const COLUMN_GUIDE = [
   ['category', 'Required. Must match an existing category, e.g. Laptop, Monitor, Keyboard & Mouse, Audio & Headset, Adaptor.'],
   ['serial_number', 'Use a unique serial or leave it blank to generate one. Format long numbers as text to prevent rounding in Excel.'],
   ['name', 'Optional when brand and model are filled (name becomes "brand model").'],
-  ['status', 'available, in-use, retired, or returned (client assets handed back to the client). Empty means in-use when assigned, otherwise available.'],
+  ['status', 'available, in-use, retired, or returned (client assets handed back to the client). Empty means in-use when assigned, otherwise available. Client-owned assets are never available: assigned (in-use) or returned.'],
   ['assigned_to_email', 'Use an existing employee’s email. Only for in-use assets. An item someone gave back is available with this column empty (put "Returned by … on …" in notes). To keep the return on their history, use the Excel template instead.'],
   ['location', 'Must match an office location, e.g. Bangalore, Mumbai, Delhi, Hyderabad.'],
   ['ownership', 'company (default) or client. Filling client_name implies client.'],
