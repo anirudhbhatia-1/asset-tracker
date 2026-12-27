@@ -421,7 +421,7 @@ test('login keeps credentials when switching theme or opening help on a small sc
   await expect(password).toHaveValue('test-only');
   await expect(password).toHaveAttribute('type', 'password');
   await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeEnabled();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 const hire = (id, extra = {}) => ({ id, status: 'pending', new_hire_name: `Hire ${id}`, new_hire_email: `hire${id}@example.test`,

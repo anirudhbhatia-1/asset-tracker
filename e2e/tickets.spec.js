@@ -162,7 +162,7 @@ test('director can return from personal tickets and read long text on a small sc
   await page.keyboard.press('Escape');
   await page.getByLabel('Ticket queue', { exact: true }).selectOption('all');
   await expect(page.getByText('3 tickets shown')).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test('HR can retry a failed update without losing the entered notes', async ({ page }) => {
@@ -194,6 +194,6 @@ test('ticket filters stay together at phone, tablet and desktop widths', async (
     }));
     expect(bounds).toHaveLength(3);
     expect(Math.max(...bounds)).toBeLessThan(180);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   }
 });
