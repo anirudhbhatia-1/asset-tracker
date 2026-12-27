@@ -117,6 +117,29 @@ const getTicketQueueNotifications = async (adminEmployee) => {
       });
     }
 
+    // Resolved, but the employee says it isn't: back in the queue (48 hours)
+    const { rows: reopened } = await pool.query(
+      `SELECT th.id AS event_id, th.created_at, t.id, t.title
+       FROM ticket_history th
+       JOIN tickets t ON t.id = th.ticket_id
+       WHERE th.event_type = 'reopened'
+         AND t.current_admin_type = $1 AND t.status = 'open'
+         AND th.created_at > NOW() - INTERVAL '48 hours'
+       ORDER BY th.created_at DESC
+       LIMIT 10`,
+      [adminType]
+    );
+    for (const row of reopened) {
+      notifications.push({
+        id: `admin-ticket-reopened-${row.event_id}`,
+        type: 'warning',
+        title: 'Ticket Reopened',
+        message: `"${row.title}" was reopened and is waiting for action.`,
+        link: `/tickets?ticket=${row.id}`,
+        createdAt: row.created_at,
+      });
+    }
+
     // 2. Tickets transferred to them (from ticket_history, last 24 hours)
     const { rows: transfers } = await pool.query(
       `SELECT th.created_at, th.performed_by, t.title, t.id
@@ -124,6 +147,8 @@ const getTicketQueueNotifications = async (adminEmployee) => {
        JOIN tickets t ON th.ticket_id = t.id
        WHERE th.event_type = 'transferred'
          AND th.to_admin_type = $1
+         -- Still theirs to do: not moved on or finished meanwhile.
+         AND t.current_admin_type = $1 AND t.status IN ('open', 'in_progress')
          AND th.created_at > NOW() - INTERVAL '24 hours'
        ORDER BY th.created_at DESC
        LIMIT 10`,
@@ -399,7 +424,7 @@ const getNotifications = async (user) => {
     const empNotifs = await getEmployeeNotifications(user.id);
     allNotifications = [...ticketNotifs, ...onboardingNotifs, ...hrNotifs, ...empNotifs];
   } else {
-    if (hasPermission(user, 'tickets:resolve')) {
+    if (hasPermission(user, 'tickets:resolve') || hasPermission(user, 'tickets:update')) {
       allNotifications = allNotifications.concat(await getTicketQueueNotifications(user));
     }
     if (hasPermission(user, 'onboarding:fulfill')) {

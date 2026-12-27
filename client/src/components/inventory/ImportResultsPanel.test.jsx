@@ -44,7 +44,7 @@ describe('ImportResultsPanel', () => {
     expect(html).not.toContain('Nothing to import');
     expect(html).toContain('PF3ZP0KN: Prateek Jain → Sunny Nehra');
     expect(html).toContain('304');
-    expect(html).toContain('Already up to date');
+    expect(html).toContain('Already in inventory');
   });
 
   it('shows a finished import with dismiss and the download of problem rows', () => {

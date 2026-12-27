@@ -59,7 +59,7 @@ test.describe('Dynamic RBAC Sync Loop End-to-End', () => {
 
     // f. Asserts: root dashboard renders without any error banners (no 403 / error banners)
     await expect(page.getByText('IT Asset Dashboard')).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Company assets' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Company assets', exact: true })).toBeVisible();
     await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
 
     // g. Asserts: no "New Asset", "Edit", "Delete", or "Import" write buttons are present

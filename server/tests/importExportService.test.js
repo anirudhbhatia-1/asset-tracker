@@ -410,6 +410,34 @@ describe('Excel import: bringing existing assets in line with the sheet', () => 
     expect(result.unchanged).toBe(2);
   });
 
+  it('says that changed details of an existing asset are not applied', async () => {
+    const { db, result } = await run([row('OLD-1', 'A Person', { email: 'a@x.com', issued: '07/12/2026' })],
+      [{ ...held('OLD-1', 1, '2023-01-10'), model: 'IdeaPad 3', brand: 'lenovo' }]);
+    expect(result).toMatchObject({ unchanged: 1, warnings: [expect.stringContaining('1 asset(s) already in inventory have a different')] });
+    expect(db.bySerial('OLD-1').model).toBe('IdeaPad 3');
+  });
+
+  it('puts an accessory back with its holder when its laptop row returned both', async () => {
+    const assets = [{ id: 501, ...held('OLD-1', 1, '2023-01-10') }, { id: 502, ...held('ADP-9', 1, '2023-01-10'), parent_id: 501 }];
+    const filePath = await writeWorkbook({
+      Laptops: [[...HEADERS, 'Return Date'], { ...row('OLD-1', 'In-Stock Office', { issued: '01/01/2023' }), 'Return Date': '07/12/2026' }],
+      'Keyboard Mouse': [['Issued To', 'Issued To Email', 'Hardware Type', 'Brand', 'Serial Number', 'Date of Issue'],
+        { 'Issued To': 'A Person', 'Issued To Email': 'a@x.com', 'Hardware Type': 'Adaptor', Brand: 'Lenovo', 'Serial Number': 'ADP-9', 'Date of Issue': '08/12/2026' }],
+    });
+    const db = testDb({ assets });
+    // The app takes a laptop's accessories along.
+    const back = db.assetActions.return.getMockImplementation();
+    db.assetActions.return.mockImplementation(async (id, ...rest) => {
+      await back(id, ...rest);
+      for (const child of db.state.assets.filter((asset) => asset.parent_id === id)) await back(child.id, ...rest);
+    });
+    const result = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies);
+    expect(result.errors).toEqual([]);
+    expect(db.assetActions.return).toHaveBeenCalledWith(501, expect.any(String), { id: 1 }, expect.objectContaining({ returnDate: '2026-12-07' }));
+    expect(db.bySerial('OLD-1').status).toBe('available');
+    expect(db.bySerial('ADP-9')).toMatchObject({ status: 'in-use', assigned_to: 1 });
+  });
+
   it('leaves an asset with another owner than the sheet alone', async () => {
     const { db, result } = await run(
       [row('OLD-1', 'B Person', { email: 'b@x.com', issued: '07/12/2026' })],
@@ -593,7 +621,7 @@ describe('Excel import: rows', () => {
     expect(result.errors).toEqual([]);
     for (const asset of db.state.assets) {
       expect(asset).toMatchObject({
-        purchase_date: null, assigned_date: null, cost_cents: 0, notes: null,
+        purchase_date: null, assigned_date: null, cost_cents: asset.asset_type === 'client' ? null : 0, notes: null,
         warranty_expiry_date: null, return_date: null, received_on: null,
       });
     }
@@ -700,7 +728,7 @@ describe('Excel import: rows', () => {
 
     expect(result.imported).toBe(300);
     expect(db.pool.query).toHaveBeenCalledTimes(4);
-    const selects = db.client.query.mock.calls.filter(([sql]) => /^\s*SELECT/i.test(sql));
+    const selects = db.client.query.mock.calls.filter(([sql]) => /^\s*SELECT(?! pg_try)/i.test(sql));
     expect(selects).toEqual([]);
   });
 
@@ -821,6 +849,25 @@ describe('Excel import: template consistency rules', () => {
     // An older return followed by a new issue is fine.
     expect(Object.keys(messages)).not.toContain('M-OK');
     expect(db.bySerial('M-OK')).toMatchObject({ status: 'in-use', assigned_to: 1 });
+  });
+
+  it('refuses a serial listed twice instead of inventing a second asset', async () => {
+    const filePath = await writeWorkbook({
+      'Keyboard Mouse': [HEADERS,
+        row({ 'Serial Number': 'M-TWICE', Status: 'in-use', 'Issued To Email': 'a@x.com', 'Date of Issue': '2026-01-05' }),
+        row({ 'Serial Number': 'm-twice', Status: 'in-use', 'Issued To Email': 'b@x.com', 'Date of Issue': '2026-03-05' }),
+      ],
+    });
+    const db = testDb();
+    const result = await importAssetsFromExcel(filePath, { id: 1 }, db.dependencies);
+    expect(db.state.assets.map((asset) => asset.serial_number)).toEqual(['M-TWICE']);
+    expect(result.errors).toEqual([expect.objectContaining({ row: 3, messages: [expect.stringContaining('is also on Keyboard Mouse row 2')] })]);
+  });
+
+  it('refuses to run beside another import', async () => {
+    const filePath = await writeWorkbook({ 'Keyboard Mouse': [HEADERS, row({ 'Serial Number': 'M-1', Status: 'available' })] });
+    await expect(importAssetsFromExcel(filePath, { id: 1 }, testDb({ importRunning: true }).dependencies))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('Another import is running') });
   });
 
   it('warns about an in-use row whose comments mention a return', async () => {
@@ -1007,16 +1054,19 @@ describe('Excel export → import round trip', () => {
       {
         ...base, id: 6, category_id: 2, category_name: 'Monitor', serial_number: 'MON-1', name: 'Lenovo L27i',
         brand: 'Lenovo', status: 'retired', cost_cents: 1251099, purchase_date: '2023-09-29', location: 'Mumbai', notes: 'Cracked panel',
+        warranty_expiry_date: '2026-09-28', color: 'Black', screen_size: '27 in',
       },
       {
         ...base, id: 7, category_id: 1, category_name: 'Laptop', serial_number: 'CL-1', name: 'HP ZBook', brand: 'HP',
         asset_type: 'client', status: 'returned', client_name: 'Salesforce', received_on: '2023-09-08', return_date: '2024-01-10',
-        hardware_type: 'Laptop',
+        hardware_type: 'Laptop', purchase_date: '2023-08-01', cost_cents: null, processor: 'i7', ram: '32 GB', vendor: 'Client IT',
+        warranty_expiry_date: '2026-08-01',
       },
       {
         ...base, id: 8, category_id: 4, category_name: 'Audio & Headset', serial_number: 'HP-9', name: 'Boat Rockerz',
         brand: 'Boat', hardware_type: 'Headphone', status: 'in-use', assignee_email: 'gone@x.com',
         assignee_deleted_at: '2026-01-01T00:00:00Z', purchase_date: '2022-11-20', cost_cents: 199900,
+        warranty_expiry_date: '2023-11-19', return_date: '2025-05-05',
       },
     ];
     const workbook = await exportAssetsToExcel({ pool: { query: vi.fn().mockResolvedValue({ rows: exportedRows }) } });
@@ -1052,14 +1102,17 @@ describe('Excel export → import round trip', () => {
     expect(db.bySerial('MON-1')).toMatchObject({
       status: 'retired', category_id: categoryId('Monitor'), location: 'Mumbai', cost_cents: 1251099,
       purchase_date: '2023-09-29', notes: 'Cracked panel', asset_type: 'company',
+      warranty_expiry_date: '2026-09-28', color: 'Black', screen_size: '27 in',
     });
     expect(db.bySerial('CL-1')).toMatchObject({
       status: 'returned', asset_type: 'client', client_name: 'Salesforce', received_on: '2023-09-08',
       return_date: '2024-01-10', category_id: categoryId('Laptop'),
+      purchase_date: '2023-08-01', cost_cents: null, processor: 'i7', ram: '32 GB', vendor: 'Client IT', warranty_expiry_date: '2026-08-01',
     });
     const headphone = db.bySerial('HP-9');
     expect(headphone).toMatchObject({
       status: 'available', assigned_to: null, category_id: categoryId('Audio & Headset'), cost_cents: 199900, purchase_date: '2022-11-20',
+      warranty_expiry_date: '2023-11-19',
     });
     expect(headphone.notes).toBe('Previously held by gone@x.com');
 

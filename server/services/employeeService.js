@@ -216,6 +216,45 @@ const validateCorporateEmail = (email) => {
   }
 };
 
+// What an account without access looks like (revoked, removed or restored).
+const NO_ACCESS_SQL = `password_hash = NULL, role = NULL, role_id = NULL, admin_type = NULL, google_id = NULL,
+  must_change_password = false, failed_login_count = 0, last_failed_login_at = NULL, locked_until = NULL`;
+
+// Someone who left keeps their record, so a returning person is brought back
+// rather than added twice.
+const assertEmailFree = async (email) => {
+  const { rows: [existing] } = await pool.query('SELECT id, name, deleted_at FROM employees WHERE LOWER(email) = $1', [email]);
+  if (!existing) return;
+  const err = new Error(existing.deleted_at
+    ? `${existing.name} used this email before and was removed. Restore them to bring back their record.`
+    : 'Employee email already exists');
+  err.statusCode = 409;
+  if (existing.deleted_at) {
+    err.reason = 'EMPLOYEE_REMOVED';
+    err.details = { employeeId: existing.id, name: existing.name };
+  }
+  throw err;
+};
+
+// Brings a removed employee back into the directory with the details given
+// now. They return without a login; access is granted again separately.
+const restoreEmployee = async (id, data, actingUser) => {
+  await withTransaction(async (client) => {
+    const { rows: [current] } = await client.query('SELECT id, name, email, deleted_at FROM employees WHERE id = $1 FOR UPDATE', [id]);
+    if (!current) throw Object.assign(new Error('Employee not found'), { statusCode: 404 });
+    if (!current.deleted_at) throw Object.assign(new Error('This employee is already in the directory'), { statusCode: 409 });
+    await client.query(`
+      UPDATE employees
+      SET deleted_at = NULL, name = COALESCE($2, name), department = COALESCE($3, department),
+          location = COALESCE($4, location), address = COALESCE($5, address), work_mode = COALESCE($6, work_mode),
+          ${NO_ACCESS_SQL}
+      WHERE id = $1`,
+    [id, data.name || null, data.department || null, data.location || null, data.address || null, data.workMode || null]);
+    await auditEmployee(client, actingUser, 'employee.created', current, { details: { restored: true, withLogin: false } });
+  });
+  return getEmployeeById(id);
+};
+
 // Directory entry only: no role means no login until access is granted.
 // googleId is deliberately not accepted from callers.
 const createEmployee = async (data, actingUser = null) => {
@@ -223,12 +262,7 @@ const createEmployee = async (data, actingUser = null) => {
   const workMode = data.workMode || 'office';
   const email = String(data.email).trim().toLowerCase();
 
-  const existing = await pool.query('SELECT id FROM employees WHERE LOWER(email) = $1', [email]);
-  if (existing.rows.length > 0) {
-    const err = new Error('Employee email already exists');
-    err.statusCode = 409;
-    throw err;
-  }
+  await assertEmailFree(email);
 
   const result = await pool.query(`
     INSERT INTO employees (name, email, department, location, address, avatar_url, work_mode, is_google_synced, role, role_id, created_at)
@@ -345,12 +379,7 @@ const createEmployeeWithAccess = async (data, actingUser) => {
 
   validateCorporateEmail(email);
 
-  const existing = await pool.query('SELECT id FROM employees WHERE LOWER(email) = $1', [email]);
-  if (existing.rows.length > 0) {
-    const err = new Error('Employee email already exists');
-    err.statusCode = 409;
-    throw err;
-  }
+  await assertEmailFree(email);
 
   const targetRole = await resolveRole(roleId || role || 'employee');
   assertCanActOnRole(actingUser, targetRole, 'assign');
@@ -536,7 +565,8 @@ const deleteEmployee = async (id, actingUser, options = {}) => {
     }
     const stock = await heldStockItems(client, id);
     if (stock.length > 0) throw stockStillHeldError(stock);
-    await client.query('UPDATE employees SET deleted_at = NOW() WHERE id = $1', [id]);
+    // Without their role too, or a custom role could never be deleted again.
+    await client.query(`UPDATE employees SET deleted_at = NOW(), ${NO_ACCESS_SQL} WHERE id = $1`, [id]);
     await client.query('DELETE FROM sessions WHERE employee_id = $1', [id]);
     await auditEmployee(client, actingUser, 'employee.removed', current, {
       oldValue: { ...employeeRoleSnapshot(current), hasLogin: current.hasLogin },
@@ -690,8 +720,7 @@ const revokeEmployeeAccess = async (id, actingUser, options = {}) => {
     await assertNotLastDirector(client, id, 'revoke access for');
     await client.query(`
       UPDATE employees
-      SET password_hash = NULL, role = NULL, role_id = NULL, admin_type = NULL, google_id = NULL, must_change_password = false,
-          failed_login_count = 0, last_failed_login_at = NULL, locked_until = NULL
+      SET ${NO_ACCESS_SQL}
       WHERE id = $1`, [id]);
     await client.query('DELETE FROM sessions WHERE employee_id = $1', [id]);
     await auditEmployee(client, actingUser, 'employee.access_revoked', current, {
@@ -749,6 +778,7 @@ const unlockEmployee = async (id, actingUser) => {
 };
 
 module.exports = {
+  restoreEmployee,
   resetEmployeePassword,
   revokeEmployeeAccess,
   getLoginEmailDomains,

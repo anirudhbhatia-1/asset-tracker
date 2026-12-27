@@ -9,6 +9,7 @@ export const createImportTestDb = ({
   locations = [],
   assets = [],
   failInsertFor = [],
+  importRunning = false,
 } = {}) => {
   const state = {
     categories: categories.map((category, index) => ({ id: index + 1, ...category })),
@@ -30,7 +31,8 @@ export const createImportTestDb = ({
         return {
           rows: state.assets.map(({
             id, serial_number, status = 'available', asset_type = 'company', assigned_to = null, assigned_date = null, last_released_on = null,
-          }) => ({ id, serial_number, status, asset_type, assigned_to, assigned_date, last_released_on })),
+            parent_id = null, name, model, brand, location, cost_cents,
+          }) => ({ id, serial_number, status, asset_type, assigned_to, assigned_date, last_released_on, parent_id, name, model, brand, location, cost_cents })),
         };
       }
       throw new Error(`Unexpected pool query: ${sql}`);
@@ -40,6 +42,7 @@ export const createImportTestDb = ({
   const client = {
     query: vi.fn(async (sql, params = []) => {
       const text = sql.trim();
+      if (/pg_try_advisory_xact_lock/.test(text)) return { rows: [{ claimed: !importRunning }] };
       if (/^SAVEPOINT/.test(text)) { savepoint = snapshot(); return { rows: [] }; }
       if (/^RELEASE SAVEPOINT/.test(text)) { savepoint = null; return { rows: [] }; }
       if (/^ROLLBACK TO SAVEPOINT/.test(text)) { restore(savepoint); savepoint = null; return { rows: [] }; }

@@ -3,7 +3,7 @@
 // parallel.
 const { pool } = require('../db');
 const { hasPermission } = require('../middleware/validateSession');
-const { canSeeAllTickets } = require('./ticketService');
+const { canSeeAllTickets, ownQueue } = require('./ticketService');
 
 const { escapeLike } = require('../utils/like');
 
@@ -78,12 +78,12 @@ const searchEmployees = async (pattern, limit) => {
 
 const searchTickets = async (user, pattern, q, limit) => {
   const params = [`%${pattern}%`, ticketIdFrom(q), limit];
-  // Same visibility as the ticket list and detail: non-resolvers see only
-  // their own tickets.
+  // Same visibility as the ticket list and detail: non-resolvers see their
+  // own tickets and those of the team they work for.
   let visibility = '';
   if (!canSeeAllTickets(user)) {
-    params.push(user.id);
-    visibility = `AND t.employee_id = $${params.length}`;
+    params.push(user.id, ownQueue(user));
+    visibility = `AND (t.employee_id = $${params.length - 1} OR t.current_admin_type = $${params.length}::text)`;
   }
   const { rows } = await pool.query(`
     SELECT t.id, t.title, t.status, t.type, t.created_at, e.name AS employee_name

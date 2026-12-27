@@ -656,7 +656,9 @@ const assignAsset = async (id, employeeId, assignedDate, note, actorUser = null,
 
 // options.client — run inside the caller's transaction (returns null).
 const returnAsset = async (id, note, actorUser = null, options = {}) => {
-  const { client: outerClient = null } = options;
+  // options.returnDate: when it came back, if that wasn't today (imports).
+  const { client: outerClient = null, returnDate = null } = options;
+  const returnedOn = returnDate || todayISO();
   await inTransaction(outerClient, async (client) => {
     await lockAssetsWithAccessories(client, [id]);
     const current = await lockAsset(client, id, options.revision);
@@ -683,7 +685,7 @@ const returnAsset = async (id, note, actorUser = null, options = {}) => {
           assigned_date = NULL,
           updated_at = NOW()
       WHERE id = $1
-    `, [id, isClientAsset ? 'returned' : 'available', todayISO()]);
+    `, [id, isClientAsset ? 'returned' : 'available', returnedOn]);
 
     await historyService.logEvent(id, 'returned', actorUser, previousAssignee,
       note || (isClientAsset ? 'Returned to client' : 'Returned to stock'), null, client);
@@ -695,7 +697,7 @@ const returnAsset = async (id, note, actorUser = null, options = {}) => {
            return_date = $3, assigned_to = NULL, assigned_date = NULL, updated_at = NOW()
        WHERE parent_id = $1 AND status = 'in-use' AND assigned_to = $2
        RETURNING id`,
-      [id, previousAssignee, todayISO()]
+      [id, previousAssignee, returnedOn]
     );
     for (const sub of released) {
       await historyService.logEvent(sub.id, 'returned', actorUser, previousAssignee, `Cascaded from parent asset #${id}`, null, client);

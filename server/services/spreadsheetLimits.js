@@ -8,8 +8,10 @@ const zlib = require('zlib');
 const JSZip = require('jszip');
 
 const MAX_SHEETS = 20;
-const MAX_DATA_ROWS_PER_SHEET = 10000;
-// Generous for 20 sheets of 10,000 rows; stops "zip bombs".
+// Reading a sheet takes about 35 MB of memory per 1,000 rows; more than this
+// could take the API down on a small server.
+const MAX_DATA_ROWS_PER_SHEET = 5000;
+// Generous for 20 such sheets; stops "zip bombs".
 const MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024;
 
 const badRequest = (message) => {

@@ -101,6 +101,7 @@ router.post('/', [
 router.patch('/:id', [
   requirePermission('tickets:update'),
   body('status').optional().isIn(['open', 'in_progress', 'resolved', 'rejected']).withMessage('Invalid status'),
+  body('expectedStatus').optional().isString(),
   body('resolutionNotes').optional({ nullable: true }).isString().trim()
     .isLength({ max: TEXT_LIMITS.resolutionNotes }).withMessage(`Resolution notes must be at most ${TEXT_LIMITS.resolutionNotes} characters`),
   body('resolvedAssetId').optional({ nullable: true }).isInt({ min: 1 }),

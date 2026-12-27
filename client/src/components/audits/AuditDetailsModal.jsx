@@ -15,7 +15,7 @@ import Pill from '../ui/Pill';
 import Field, { Input, Textarea } from '../ui/Field';
 import { formatDateTime } from '../../utils/formatters';
 import {
-  AUDIT_STATUS, ITEM_RESULTS, RESULT_CHOICES, canLabelAuditItem, describeAuditEvent, describeAuditProgress, describeFindings, findAuditItem, findingProblem, serialChanged,
+  AUDIT_STATUS, ITEM_RESULTS, RESULT_CHOICES, canLabelAuditItem, describeAuditEvent, describeAuditProgress, describeFindings, findAuditItem, findingProblem, expectedNow, serialChanged,
 } from '../../utils/assetAudits';
 
 const errorMessage = (err, fallback) => err?.response?.data?.message || fallback;
@@ -34,15 +34,16 @@ const ResultPill = ({ result }) => {
 function AuditItemRow({ item, editable, editing, closed, onEdit, editorRef, showHolding, canOpenAsset, onLabel, onSave }) {
   const [result, setResult] = useState(item.result === 'pending' ? 'verified' : item.result);
   const [remarks, setRemarks] = useState(item.remarks || '');
-  const [found, setFound] = useState(String(item.foundQuantity ?? item.expectedQuantity));
-  const idBase = useId();
   const isStock = item.kind === 'stock';
+  const expected = expectedNow(item);
+  const [found, setFound] = useState(String(Math.min(item.foundQuantity ?? expected, expected)));
+  const idBase = useId();
   const [reviewed, setReviewed] = useState(item);
   const changed = reviewed.revision !== item.revision || reviewed.expectedQuantity !== item.expectedQuantity
     || reviewed.stillHeld !== item.stillHeld || reviewed.currentSerial !== item.currentSerial
     || reviewed.heldQuantity !== item.heldQuantity;
   const needsRemark = result !== 'verified';
-  const problem = findingProblem(item, { result, remarks, found });
+  const problem = findingProblem({ ...item, expectedQuantity: expected }, { result, remarks, found });
 
   useEffect(() => {
     if (editing) {
@@ -184,12 +185,12 @@ function AuditItemRow({ item, editable, editing, closed, onEdit, editorRef, show
               </div>
             </fieldset>
             {isStock && (
-              <Field id={`${idBase}-found`} label={`Quantity found (of ${item.expectedQuantity})`} className="max-w-[12rem]">
+              <Field id={`${idBase}-found`} label={`Quantity found (of ${expected})`} className="max-w-[12rem]">
                 <Input
                   type="number"
                   inputMode="numeric"
                   min="0"
-                  max={item.expectedQuantity}
+                  max={expected}
                   step="1"
                   value={found}
                   onChange={(e) => setFound(e.target.value)}
@@ -627,6 +628,8 @@ export default function AuditDetailsModal({ isOpen, audit: initial, onClose, onC
                   throw err;
                 }
                 onChanged?.();
+                // The server's print time is what the next print is checked against.
+                if (await refreshAfterError()) return;
                 const ids = new Set(items.map(item => item.id));
                 setAudit(prev => ({ ...prev, items: prev.items.map(item =>
                   ids.has(item.id) ? { ...item, printedAt: new Date().toISOString() } : item) }));

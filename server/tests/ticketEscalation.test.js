@@ -80,6 +80,31 @@ describe('unattended urgent tickets', () => {
     expect(await notificationIds('director')).not.toContain(`ticket-escalated-${t.id}`);
   });
 
+  it('starts fresh in the queue a started ticket is transferred to', async () => {
+    const t = await raise({});
+    await request(app).patch(`/api/tickets/${t.id}`).set(headers.it).send({ status: 'in_progress' }).expect(200);
+    await request(app).patch(`/api/tickets/${t.id}/transfer`).set(headers.it).send({ targetAdminType: 'hardware', note: 'Yours' }).expect(200);
+    expect(await ticket(t.id)).toMatchObject({ status: 'open', current_admin_type: 'hardware' });
+    await wait(t.id, 11);
+    expect(await escalate(t.id)).toEqual([{ id: t.id, action: 'directors_alerted' }]);
+  });
+
+  it('refuses an update from a stale screen, and announces a reopened ticket', async () => {
+    const t = await raise({ priority: 'low' });
+    await pool.query("UPDATE tickets SET created_at = NOW() - INTERVAL '5 days' WHERE id = $1", [t.id]);
+    const update = (body) => request(app).patch(`/api/tickets/${t.id}`).set(headers.it).send(body);
+    await update({ status: 'resolved', resolutionNotes: 'Replaced battery', expectedStatus: 'open' }).expect(200);
+    const stale = await update({ status: 'in_progress', expectedStatus: 'open' });
+    expect(stale.status).toBe(409);
+    expect(await ticket(t.id)).toMatchObject({ status: 'resolved' });
+
+    await request(app).patch(`/api/tickets/${t.id}/reopen`).set(headers.employee).send({ note: 'Still dead' }).expect(200);
+    expect(await notificationIds('it')).toEqual(expect.arrayContaining([expect.stringContaining('admin-ticket-reopened-')]));
+    await update({ status: 'in_progress', expectedStatus: 'open' }).expect(200);
+    const { rows: [last] } = await pool.query("SELECT note FROM ticket_history WHERE ticket_id = $1 ORDER BY id DESC LIMIT 1", [t.id]);
+    expect(last.note).toBe('Status updated to in_progress');
+  });
+
   it('moves Admin -> IT Admin too', async () => {
     const t = await raise({ targetAdminType: 'hardware', priority: 'high' });
     await wait(t.id, 11);

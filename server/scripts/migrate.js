@@ -139,7 +139,8 @@ const main = async () => {
         if (!managesOwnTransaction) await client.query('COMMIT');
       } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
-        throw new Error(`${file} failed and was rolled back: ${err.message}`);
+        // A file with its own BEGIN/COMMIT may have been saved before the error.
+        throw new Error(`${file} failed${managesOwnTransaction ? ' (it manages its own transaction: check whether it was applied)' : ' and was rolled back'}: ${err.message}`);
       }
       console.log(`applied    ${file}`);
     }

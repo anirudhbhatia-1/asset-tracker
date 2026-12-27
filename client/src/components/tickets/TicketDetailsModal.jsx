@@ -41,6 +41,9 @@ const TicketDetails = ({ isOpen, onClose, ticket, onUpdate, onTransfer, onConfir
   // Someone who may transfer but not edit only gets the transfer form.
   const transferOnly = canTransfer && !canUpdate;
 
+  // What this person is looking at; the server refuses the save if somebody
+  // else has moved the ticket since.
+  const [openedStatus] = useState(ticket.status);
   const [status, setStatus] = useState(ticket.status);
   const [resolutionNotes, setResolutionNotes] = useState(ticket.resolution_notes || '');
   const [resolvedAssetId, setResolvedAssetId] = useState('');
@@ -144,7 +147,9 @@ const TicketDetails = ({ isOpen, onClose, ticket, onUpdate, onTransfer, onConfir
 
   // The person who raised the ticket confirms or reopens it once resolved,
   // even when they could also work it (e.g. a Director's own ticket).
-  const showOwnerActions = ticket.status === 'resolved' && isTicketOwner;
+  // Nobody is left to do it when that person has gone, so a Director may.
+  const forLeaver = Boolean(ticket.employee_left) && (user?.role === 'director' || user?.isDirector);
+  const showOwnerActions = ticket.status === 'resolved' && (isTicketOwner || forLeaver);
   const ownerActions = (
     <div className="flex flex-wrap items-center justify-end gap-2 max-sm:w-full max-sm:[&>button]:grow max-sm:[&>button]:px-2!">
       {onReopen && (
@@ -187,7 +192,7 @@ const TicketDetails = ({ isOpen, onClose, ticket, onUpdate, onTransfer, onConfir
     if (showAssetPicker && resolvedAssetId) {
       payload.resolvedAssetId = parseInt(resolvedAssetId, 10);
     }
-    runAction(() => onUpdate(ticket.id, payload), 'Failed to update ticket');
+    runAction(() => onUpdate(ticket.id, { ...payload, expectedStatus: openedStatus }), 'Failed to update ticket');
   };
 
   const getEventIcon = (type) => {
@@ -276,7 +281,7 @@ const TicketDetails = ({ isOpen, onClose, ticket, onUpdate, onTransfer, onConfir
         {/* Owner confirm/reopen for a resolved ticket they can also work */}
         {isHandlingAdmin && showOwnerActions && (
           <div className="space-y-2 border-l-2 border-accent pl-3">
-            <h3 className="text-sm font-semibold text-accent">Review your resolution</h3>
+            <h3 className="text-sm font-semibold text-accent">{isTicketOwner ? 'Review your resolution' : `${requester || 'The requester'} has left: close it for them`}</h3>
             {ticket.resolution_notes && <p className="text-sm text-primary whitespace-pre-wrap">{ticket.resolution_notes}</p>}
             <p className="text-xs text-secondary">{dirty ? 'Save or discard your edits before reviewing the resolution.' : 'Confirm to close permanently, or reopen if you still need help.'}</p>
             {ownerActions}

@@ -4,6 +4,8 @@ export const getEmployees = (filters = {}) => api.get('/employees', { params: fi
 export const getDepartments = () => api.get('/employees/departments');
 export const getEmployeeAssets = (id) => api.get(`/employees/${id}/assets`);
 export const createEmployee = (payload) => api.post('/employees', payload);
+// Brings back someone who was removed (without a login).
+export const restoreEmployee = (id, payload) => api.post(`/employees/${id}/restore`, payload);
 export const updateEmployee = (id, payload) => api.patch(`/employees/${id}`, payload);
 // Roles are picked by id when GET /roles loaded, or by name as a fallback.
 // Send whichever the caller has so the server can resolve either.

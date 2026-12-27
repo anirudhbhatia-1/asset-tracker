@@ -21,7 +21,10 @@ const mapCategory = (row) => {
 };
 
 const IN_USE_SQL = `(EXISTS (SELECT 1 FROM assets used WHERE used.category_id = c.id)
-             OR EXISTS (SELECT 1 FROM stock_items item WHERE item.category_id = c.id AND item.deleted_at IS NULL))`;
+             OR EXISTS (SELECT 1 FROM stock_items item WHERE item.category_id = c.id AND item.deleted_at IS NULL)
+  OR EXISTS (SELECT 1 FROM onboarding_request_items oi JOIN onboarding_requests r ON r.id = oi.onboarding_request_id
+             WHERE oi.category_id = c.id AND r.status NOT IN ('completed', 'cancelled'))
+  OR EXISTS (SELECT 1 FROM tickets t WHERE t.category_id = c.id AND t.status IN ('open', 'in_progress')))`;
 
 const CATEGORY_LIST_SQL = `
     SELECT c.id, c.name, c.description, c.badge_char, c.color, c.created_at, c.tag_prefix, ${LABEL_COLUMNS},
@@ -140,6 +143,17 @@ const deleteCategory = async (id) => {
   );
   if (Number(stockRes.rows[0].count) > 0) {
     const err = new Error(`Cannot delete category: used by ${stockRes.rows[0].count} bulk item(s)`);
+    err.statusCode = 409;
+    throw err;
+  }
+
+  // Deleting it would erase what these still ask for.
+  const { rows: [open] } = await pool.query(`
+    SELECT (SELECT COUNT(*) FROM onboarding_request_items i JOIN onboarding_requests r ON r.id = i.onboarding_request_id
+            WHERE i.category_id = $1 AND r.status NOT IN ('completed', 'cancelled'))::int AS onboarding,
+           (SELECT COUNT(*) FROM tickets WHERE category_id = $1 AND status IN ('open', 'in_progress'))::int AS tickets`, [id]);
+  if (open.onboarding + open.tickets > 0) {
+    const err = new Error('Cannot delete category: open onboarding requests or tickets still ask for it');
     err.statusCode = 409;
     throw err;
   }

@@ -395,22 +395,26 @@ const checkItem = async (auditId, itemId, data, actingUser) => {
       || (heldQuantity !== undefined && heldQuantity !== item.held_quantity)) {
       throw httpError(409, 'The quantity on record changed. Check the count again.');
     }
+    // Checked before, and they have handed some back since: what counts now
+    // is what they still hold.
+    const expected = item.item_kind === 'stock' && item.result !== 'pending'
+      && item.held_quantity > 0 && item.held_quantity < item.expected_quantity ? item.held_quantity : item.expected_quantity;
     let found = null;
     if (item.item_kind === 'stock') {
       if (foundQuantity === undefined || foundQuantity === null || foundQuantity === '') {
-        found = result === 'missing' ? 0 : item.expected_quantity;
+        found = result === 'missing' ? 0 : expected;
       } else {
         found = Number(foundQuantity);
         if (!Number.isInteger(found) || found < 0) throw httpError(400, 'foundQuantity must be a whole number, 0 or more');
-        if (found > item.expected_quantity) {
-          throw httpError(400, `Found more than the ${item.expected_quantity} on record; note the extra in a remark`);
+        if (found > expected) {
+          throw httpError(400, `Found more than the ${expected} on record; note the extra in a remark`);
         }
       }
-      if (found < item.expected_quantity && result === 'verified') {
-        throw httpError(400, `Only ${found} of ${item.expected_quantity} found: mark it missing (or damaged) and add a remark`);
+      if (found < expected && result === 'verified') {
+        throw httpError(400, `Only ${found} of ${expected} found: mark it missing (or damaged) and add a remark`);
       }
-      if (found >= item.expected_quantity && result === 'missing') {
-        throw httpError(400, `All ${item.expected_quantity} were found: mark it verified or damaged`);
+      if (found >= expected && result === 'missing') {
+        throw httpError(400, `All ${expected} were found: mark it verified or damaged`);
       }
       if (found === 0 && result === 'damaged') {
         throw httpError(400, 'None were found: mark it missing');
@@ -421,16 +425,18 @@ const checkItem = async (auditId, itemId, data, actingUser) => {
     }
 
     // Saving the same finding again changes nothing and adds nothing to the timeline.
-    if (item.result === result && (item.remarks || null) === remark && (item.found_quantity ?? null) === found) return;
+    if (item.result === result && (item.remarks || null) === remark && (item.found_quantity ?? null) === found
+      && expected === item.expected_quantity) return;
 
     await assertRevision(client, auditId, revision, itemId);
     await client.query(`
       UPDATE asset_audit_items
-      SET result = $2, remarks = $3, found_quantity = $4, checked_by = $5, checked_at = NOW()
+      SET result = $2, remarks = $3, found_quantity = $4, checked_by = $5, checked_at = NOW(),
+          expected_quantity = $6
       WHERE id = $1`,
-    [itemId, result, remark, found, actingUser.id]);
+    [itemId, result, remark, found, actingUser.id, expected]);
 
-    const quantityNote = item.item_kind === 'stock' ? `${found} of ${item.expected_quantity} found` : null;
+    const quantityNote = item.item_kind === 'stock' ? `${found} of ${expected} found` : null;
     await logEvent(client, auditId, actingUser, {
       type: item.result === 'pending' ? 'item_checked' : 'item_rechecked',
       itemId: item.id,

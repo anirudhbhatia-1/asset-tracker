@@ -28,6 +28,11 @@ const EMPLOYEE_STATUS_SQL = `
     FROM assets a
     LEFT JOIN latest l ON l.employee_id = a.assigned_to
     LEFT JOIN asset_audit_items i ON i.audit_id = l.id AND i.asset_id = a.id
+      -- Returned and handed to them again since: that check was about the
+      -- earlier handover.
+      AND (l.status = 'in_progress' OR NOT EXISTS (
+        SELECT 1 FROM asset_history h WHERE h.asset_id = a.id AND h.event_type = 'assigned'
+          AND h.employee_id = l.employee_id AND h.event_at > i.checked_at))
     WHERE a.status = 'in-use'
     UNION ALL
     SELECT sh.employee_id,
@@ -42,7 +47,9 @@ const EMPLOYEE_STATUS_SQL = `
          COUNT(*) FILTER (WHERE h.result = 'damaged')::int AS damaged,
          COUNT(*) FILTER (WHERE h.result = 'missing')::int AS missing,
          COUNT(*) FILTER (WHERE h.result = 'pending')::int AS pending,
-         l.id AS audit_id, l.status AS audit_status, l.completed_at, au.name AS auditor
+         l.id AS audit_id, l.status AS audit_status, l.completed_at, au.name AS auditor,
+         (SELECT MAX(done.completed_at) FROM asset_audits done
+          WHERE done.employee_id = e.id AND done.status = 'completed') AS last_completed_at
   FROM employees e
   LEFT JOIN held h ON h.employee_id = e.id
   LEFT JOIN latest l ON l.employee_id = e.id
@@ -95,6 +102,7 @@ const listEmployeeStatus = async (since, period = null) => {
     status: statusOf(row),
     auditId: row.audit_id || null,
     completedAt: row.completed_at || null,
+    lastCompletedAt: row.last_completed_at || row.completed_at || null,
     auditorName: row.auditor || null,
     counts: {
       total: row.total, verified: row.verified, damaged: row.damaged, missing: row.missing, pending: row.pending,
@@ -211,10 +219,12 @@ const latestFindingReport = (result, title, fileName) => async (filters) => {
     f AS (
       SELECT DISTINCT ON (
         CASE WHEN asset_id IS NOT NULL THEN 'asset-' || asset_id
+             WHEN asset_tag IS NOT NULL THEN 'tag-' || asset_tag -- since deleted
              WHEN stock_item_id IS NOT NULL THEN 'stock-' || stock_item_id || '-' || employee_id
              ELSE 'item-' || id END) *
       FROM findings
       ORDER BY CASE WHEN asset_id IS NOT NULL THEN 'asset-' || asset_id
+             WHEN asset_tag IS NOT NULL THEN 'tag-' || asset_tag -- since deleted
              WHEN stock_item_id IS NOT NULL THEN 'stock-' || stock_item_id || '-' || employee_id
              ELSE 'item-' || id END, checked_at DESC, id DESC
     )
@@ -272,7 +282,7 @@ const REPORTS = {
         status: STATUS_LABELS[person.status],
         ...person.counts,
         completion: person.completion === null ? '' : `${person.completion}%`,
-        completedAt: person.completedAt,
+        completedAt: person.lastCompletedAt,
         auditor: person.auditorName || '',
         auditId: person.auditId,
       })),

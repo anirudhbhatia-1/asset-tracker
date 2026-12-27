@@ -206,6 +206,10 @@ describe('invalidateAfterMutation', () => {
       ['delete', '/assets/7'],
       ['patch', '/assets/7'],
       ['post', '/assets/bulk/update'],
+      // These decide whether a category is still in use.
+      ['post', '/stock'],
+      ['delete', '/stock/4'],
+      ['post', '/onboarding'],
     ];
     for (const [method, url] of changes) {
       await fetchQuery('categories', () => Promise.resolve([2]));

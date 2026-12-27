@@ -162,6 +162,26 @@ router.post('/', [
   }
 });
 
+// POST /api/employees/:id/restore — bring back someone who left
+router.post('/:id/restore', [
+  requirePermission('employees:create'),
+  param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
+  body('name').optional({ nullable: true, checkFalsy: true }).isString().bail().trim().isLength({ max: 150 }),
+  body('department').optional({ nullable: true, checkFalsy: true }).isString().bail().trim().isLength({ max: 100 }),
+  body('location').optional({ nullable: true, checkFalsy: true }).isString().bail().trim().isLength({ max: 100 }),
+  body('address').optional({ nullable: true, checkFalsy: true }).isString().bail().trim().isLength({ max: 500 }),
+  body('workMode').optional({ nullable: true, checkFalsy: true }).isString().bail().isIn(['office', 'hybrid', 'remote']),
+  validateRequest,
+], async (req, res, next) => {
+  try {
+    const employee = await employeeService.restoreEmployee(Number(req.params.id), req.body, req.user);
+    const warnings = await linkOnboarding(employee, req.user);
+    res.status(200).json({ data: employee, warnings, message: 'Employee restored' });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // DELETE /api/employees/:id — soft delete employee
 router.delete('/:id', [
   requirePermission('employees:delete'),
@@ -303,9 +323,9 @@ router.patch('/:id', [
   param('id').isInt({ min: 1 }).withMessage('ID must be a positive integer'),
   body('name').optional().isString().bail().trim().notEmpty().withMessage('Name cannot be empty').isLength({ max: 150 }),
   body('email').optional().isEmail().withMessage('Invalid email format'),
-  body('department').optional().trim(),
-  body('location').optional().trim(),
-  body('address').optional().trim(),
+  body('department').optional({ nullable: true }).isString().bail().trim().isLength({ max: 100 }),
+  body('location').optional({ nullable: true }).isString().bail().trim().isLength({ max: 100 }),
+  body('address').optional({ nullable: true }).isString().bail().trim().isLength({ max: 500 }),
   body('avatarUrl').optional({ nullable: true, checkFalsy: true }).isURL({ protocols: ['http', 'https'], require_protocol: true }),
   body('workMode').optional({ nullable: true, checkFalsy: true }).isString().bail().isIn(['office', 'hybrid', 'remote']).withMessage('Work mode must be office, hybrid or remote'),
   validateRequest,

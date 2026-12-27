@@ -53,7 +53,7 @@ export default function Employees() {
   const canPerformAudits = hasPermission('asset_audits:perform');
   const navigate = useNavigate();
   const { createRequest: createOffboarding } = useOffboarding();
-  const { employees, loading, refreshing, error, refresh, addEmployee, updateEmployee, changeRole, grantAccess, grantGoogleAccess, changeRoleInline, resetPassword, revokeAccess, unlockSignIn } = useEmployees();
+  const { employees, loading, refreshing, error, refresh, addEmployee, restoreEmployee, updateEmployee, changeRole, grantAccess, grantGoogleAccess, changeRoleInline, resetPassword, revokeAccess, unlockSignIn } = useEmployees();
   const [tab, setActiveTab] = useState('directory');
   const activeTab = canManageRoles ? tab : 'directory'; // 'directory' | 'roles'
   const [searchTerm, setSearchTerm] = useState('');
@@ -420,6 +420,7 @@ export default function Employees() {
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         onAdd={addEmployee}
+        onRestore={restoreEmployee}
         departments={departments}
       />
 

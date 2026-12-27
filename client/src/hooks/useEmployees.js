@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { getEmployees, createEmployee, updateEmployeeRole, updateEmployeeDetails, grantEmployeeAccess, grantEmployeeGoogleAccess, resetEmployeePassword, revokeEmployeeAccess, unlockEmployeeSignIn } from '../api/employeesApi';
+import { getEmployees, createEmployee, restoreEmployee as restoreEmployeeApi, updateEmployeeRole, updateEmployeeDetails, grantEmployeeAccess, grantEmployeeGoogleAccess, resetEmployeePassword, revokeEmployeeAccess, unlockEmployeeSignIn } from '../api/employeesApi';
 import { invalidateQueries, setQueryData } from '../utils/queryCache';
 import useQuery, { errorMessageOf } from './useQuery';
 import { listOf } from './useAssets';
@@ -69,6 +69,19 @@ export default function useEmployees(enabled = true) {
       return res.data;
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || 'Failed to add employee');
+      throw err;
+    }
+  };
+
+  const restoreEmployee = async (id, data) => {
+    try {
+      const res = await restoreEmployeeApi(id, data);
+      await reloadEmployees();
+      toast.success(`${res.data?.data?.name || 'Employee'} is back in the directory`);
+      (res.data?.warnings || []).forEach((warning) => toast(warning, { icon: warningIcon(), duration: 8000 }));
+      return res.data;
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Failed to restore employee');
       throw err;
     }
   };
@@ -169,6 +182,7 @@ export default function useEmployees(enabled = true) {
     error: errorMessageOf(error, 'Failed to load employees'),
     refresh: refetch,
     addEmployee,
+    restoreEmployee,
     updateEmployee,
     changeRoleInline,
     changeRole,

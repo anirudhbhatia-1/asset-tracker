@@ -105,6 +105,12 @@ export const describeAuditEvent = (event) => {
  * The same rules the server applies to a finding; null when it is fine.
  * found: the quantity typed for a bulk item (string or number).
  */
+// How many of a bulk item to expect: what is on the checklist or, when some
+// were handed back after it was checked, what they still hold.
+export const expectedNow = ({ kind, result, expectedQuantity, heldQuantity }) => (
+  kind === 'stock' && result !== 'pending' && heldQuantity > 0 && heldQuantity < expectedQuantity ? heldQuantity : expectedQuantity
+);
+
 export const findingProblem = ({ kind, expectedQuantity }, { result, remarks, found }) => {
   if (kind === 'stock') {
     const qty = Number(found);

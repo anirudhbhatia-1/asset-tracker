@@ -63,10 +63,18 @@ const createSessionForEmployee = async (employeeId, client = db.pool) => {
   const token = crypto.randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + SESSION_HOURS * 60 * 60 * 1000);
 
-  await client.query(
-    'INSERT INTO sessions (token, employee_id, expires_at) VALUES ($1, $2, $3)',
+  // Only while they still have access: a revoke that landed since the check
+  // must not leave a session behind.
+  const { rowCount } = await client.query(
+    `INSERT INTO sessions (token, employee_id, expires_at)
+     SELECT $1, id, $3 FROM employees
+     WHERE id = $2 AND deleted_at IS NULL AND (role IS NOT NULL OR role_id IS NOT NULL OR password_hash IS NOT NULL)
+     FOR UPDATE`,
     [hashSessionToken(token), user.id, expiresAt]
   );
+  if (rowCount === 0) {
+    throw Object.assign(new Error('This account no longer has access'), { statusCode: 401 });
+  }
 
   return { token, user };
 };
@@ -171,7 +179,7 @@ const currentLock = async (employeeId) => {
 // doesn't know its password: unknown email, wrong password and wrong password
 // on a locked account all get the same 401 (and routes/auth.js pads them to
 // the same duration). Only the right password on a locked account gets 423.
-const login = async (email, password, { ip } = {}) => {
+const login = async (email, password, { ip, retried = false } = {}) => {
   const { rows } = await db.pool.query(`
     SELECT e.id, e.name, e.email, e.password_hash
     FROM employees e
@@ -232,6 +240,12 @@ const login = async (email, password, { ip } = {}) => {
   });
   if (!session) {
     const { rows: [now] } = await db.pool.query('SELECT password_hash, deleted_at FROM employees WHERE id = $1', [employee.id]);
+    // Signing in twice at once can upgrade the stored hash in between; the
+    // password is still right.
+    if (!retried && now?.password_hash && !now.deleted_at && now.password_hash !== employee.password_hash
+      && await bcrypt.compare(password, now.password_hash)) {
+      return login(email, password, { ip, retried: true });
+    }
     if (!now || now.deleted_at || now.password_hash !== employee.password_hash) {
       logger.warn(`[auth] Sign-in refused for ${maskEmail(email)}: access or password changed during sign-in`);
       throw invalidCredentialsError();

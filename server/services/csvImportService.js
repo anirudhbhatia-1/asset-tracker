@@ -15,6 +15,7 @@ const {
   loadImportLookups,
   withRowSavepoint,
   linkAccessory,
+  claimImport,
 } = require('./importHelpers');
 
 // Column order of the downloadable template (client/public/asset-import-template.csv).
@@ -129,14 +130,14 @@ const importAssetsFromCsv = async (filePath, actorUser, { dryRun = false } = {},
     if (parsedCost === undefined) {
       problems.push(`cost "${costText}" is not a valid amount (digits with up to 2 decimals, at most 21474836.47)`);
     }
-    const costCents = parsedCost ?? 0;
+    const costCents = parsedCost ?? null;
     const purchaseDate = date('purchase_date');
 
     const assigneeEmail = text('assigned_to_email');
     const rawSerial = text('serial_number');
     const serialGenerated = !rawSerial || PLACEHOLDER_PATTERN.test(rawSerial);
     const serial = serialGenerated
-      ? generateSerial([assigneeEmail, brand, model, category?.name || categoryText, purchaseDate, costCents])
+      ? generateSerial([assigneeEmail, brand, model, category?.name || categoryText, purchaseDate, costCents ?? 0])
       : rawSerial;
     if (rawSerial && SCIENTIFIC_SERIAL_PATTERN.test(rawSerial)) {
       problems.push(`serial_number "${rawSerial}" looks like Excel scientific notation, so its digits are lost; format the column as Text and re-enter the full serial`);
@@ -237,6 +238,7 @@ const importAssetsFromCsv = async (filePath, actorUser, { dryRun = false } = {},
   const DRY_RUN_ROLLBACK = Symbol('dry run');
   try {
     await runInTransaction(async (client) => {
+      await claimImport(client);
       // Existing inventory plus the rows inserted so far.
       const idsBySerial = new Map(lookups.assetIdsBySerial);
       const insertedIds = new Map();

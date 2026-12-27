@@ -90,7 +90,7 @@ export default function ImportResultsPanel({ result, onDismiss, onConfirm, onCan
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-3">
         <Stat label={isCheck ? 'Ready to import' : 'Imported'} value={imported} tone="text-success" />
         {updated.length > 0 && <Stat label={isCheck ? 'To update' : 'Updated'} value={updated.length} tone={updated.length ? 'text-accent' : 'text-primary'} />}
-        {unchanged > 0 && <Stat label="Already up to date" value={unchanged} />}
+        {unchanged > 0 && <Stat label="Already in inventory" value={unchanged} />}
         <Stat label="Errors" value={errors.length} tone={errors.length ? 'text-danger' : 'text-primary'} />
         <Stat label="Skipped" value={skipped.length} tone={skipped.length ? 'text-warning' : 'text-primary'} />
         {warnings.length > 0 && <Stat label="Warnings" value={warnings.length} tone={warnings.length ? 'text-warning' : 'text-primary'} />}

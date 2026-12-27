@@ -15,13 +15,17 @@ const PG_ERROR_RESPONSES = {
   // Two changes collided (deadlock / serialization failure); nothing was
   // saved, and doing it again normally works.
   '40P01': [409, 'Someone else changed this at the same moment. Nothing was saved — please try again.'],
+  // Waited too long, usually for a large import to finish.
+  57014: [503, 'The system is busy (a large import may be running). Nothing was saved — please try again in a minute.'],
   40001: [409, 'Someone else changed this at the same moment. Nothing was saved — please try again.'],
 };
 
 // Global Express error handler
 module.exports = (err, req, res, next) => {
+  // Express itself reports a malformed address as `status`, not `statusCode`.
+  const clientStatus = err.status >= 400 && err.status < 500 ? err.status : undefined;
   const pgResponse = !err.statusCode && PG_ERROR_RESPONSES[err.code];
-  const statusCode = err.statusCode
+  const statusCode = err.statusCode || clientStatus
     || (pgResponse && pgResponse[0])
     || (err.name === 'MulterError' ? 400 : 500);
 

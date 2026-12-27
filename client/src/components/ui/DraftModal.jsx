@@ -18,9 +18,15 @@ export function DiscardDialog({ open, keep, discard }) {
 // Browser Back or a link to another page (search works over dialogs) asks
 // before dropping the draft. Mounted only while there is one: the router
 // allows a single blocker at a time.
+const openRecord = location => {
+  const params = new URLSearchParams(location.search);
+  return params.get('ticket') || params.get('request');
+};
 function LeaveGuard() {
   const blocker = useBlocker(({ currentLocation, nextLocation }) => (
-    currentLocation.pathname !== nextLocation.pathname
+    // Another page, or another ticket or request on this one.
+    (currentLocation.pathname !== nextLocation.pathname
+      || Boolean(openRecord(currentLocation) && openRecord(nextLocation) && openRecord(currentLocation) !== openRecord(nextLocation)))
       && nextLocation.pathname !== '/login'
       && Boolean(sessionStorage.getItem('token'))
   ));
@@ -55,7 +61,8 @@ export default function DraftModal({ dirty, busy, isOpen, onClose, footer, ...pr
       <Modal {...props} fitViewport isOpen={isOpen} onClose={requestClose} footer={footer(requestClose)} />
       <DiscardDialog open={isOpen && confirming} keep={() => setConfirming(false)}
         discard={() => { setConfirming(false); onClose(); }} />
-      {guarding && inRouter && <LeaveGuard />}
+      {/* Not while saving: the page may move on by itself once it's done. */}
+      {guarding && !busy && inRouter && <LeaveGuard />}
     </>
   );
 }

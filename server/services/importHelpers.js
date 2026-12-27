@@ -196,7 +196,8 @@ const loadImportLookups = async (databasePool) => {
     // back (returned or retired): the app's date for an asset nobody holds.
     // ::text keeps dates as plain YYYY-MM-DD.
     databasePool.query(`SELECT a.id, a.serial_number, a.status, a.asset_type, a.assigned_to,
-        a.assigned_date::text AS assigned_date, r.last_released_on
+        a.assigned_date::text AS assigned_date, r.last_released_on,
+        a.parent_id, a.name, a.model, a.brand, a.location, a.cost_cents
       FROM assets a
       LEFT JOIN (
         SELECT asset_id, (MAX(event_at) AT TIME ZONE $1)::date::text AS last_released_on
@@ -246,6 +247,15 @@ const loadImportLookups = async (databasePool) => {
       return ids.length === 1 ? { id: ids[0] } : null;
     },
   };
+};
+
+// One import (or check) at a time: each holds the Asset ID counter until it
+// ends, so a second one would only wait and then fail row by row.
+const claimImport = async (client) => {
+  const { rows: [claim] } = await client.query("SELECT pg_try_advisory_xact_lock(hashtext('asset_import')) AS claimed");
+  if (claim && !claim.claimed) {
+    throw Object.assign(new Error('Another import is running. Wait for it to finish, then try again.'), { statusCode: 409 });
+  }
 };
 
 // The asset as it is now, locked: it may have changed since the lookups were
@@ -307,4 +317,5 @@ module.exports = {
   withRowSavepoint,
   lockExistingAsset,
   linkAccessory,
+  claimImport,
 };

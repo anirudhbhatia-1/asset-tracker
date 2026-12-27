@@ -16,7 +16,8 @@ module.exports = {
       // One instance: the API is stateless, but keep it simple until needed.
       instances: 1,
       autorestart: true,
-      max_memory_restart: '300M',
+      // Room for a full-size spreadsheet import (see spreadsheetLimits.js).
+      max_memory_restart: '700M',
       watch: false,
 
       // Production is the default so a plain `pm2 start` never runs without

@@ -458,14 +458,14 @@ describe('spreadsheet import limits', () => {
     });
   });
 
-  it('rejects a sheet with more than 10,000 data rows', async () => {
+  it('rejects a sheet with more than 5,000 data rows', async () => {
     const filePath = await xlsxFile((wb) => {
       const sheet = wb.addWorksheet('Laptops');
       sheet.addRow(['Serial Number']);
-      for (let i = 0; i < 10001; i += 1) sheet.addRow([`S${i}`]);
+      for (let i = 0; i < 5001; i += 1) sheet.addRow([`S${i}`]);
     });
     await expect(importAssetsFromExcel(filePath, director)).rejects.toMatchObject({
-      statusCode: 400, message: expect.stringContaining('more than 10,000 data rows'),
+      statusCode: 400, message: expect.stringContaining('more than 5,000 data rows'),
     });
   });
 
@@ -511,12 +511,12 @@ describe('spreadsheet import limits', () => {
     await expect(spreadsheetLimits.checkXlsxStructure(filePath)).rejects.toMatchObject({ statusCode: 400 });
   });
 
-  it('rejects a CSV with more than 10,000 data rows while reading it', async () => {
+  it('rejects a CSV with more than 5,000 data rows while reading it', async () => {
     const filePath = join(tmpdir(), `limits-${process.pid}-${unique()}.csv`);
-    await writeFile(filePath, `category,name\n${Array.from({ length: 10001 }, (_, i) => `Laptop,L${i}`).join('\n')}\n`);
+    await writeFile(filePath, `category,name\n${Array.from({ length: 5001 }, (_, i) => `Laptop,L${i}`).join('\n')}\n`);
     tempFiles.push(filePath);
     await expect(readCsvRows(filePath)).rejects.toMatchObject({
-      statusCode: 400, message: expect.stringContaining('CSV file has more than 10,000'),
+      statusCode: 400, message: expect.stringContaining('CSV file has more than 5,000'),
     });
   });
 });

@@ -2,6 +2,7 @@
 // act on, only those the signed-in user may act on or see. A handful of small
 // queries, run in parallel.
 const { pool } = require('../db');
+const { ownQueue } = require('./ticketService');
 const { hasPermission } = require('../middleware/validateSession');
 const { todayISO, APP_TIMEZONE } = require('../utils/dates');
 
@@ -278,7 +279,7 @@ const getAttentionItems = async (user, now = new Date()) => {
   const today = todayISO(now);
   const isDirector = hasPermission(user, '*');
   const checks = [];
-  if (hasPermission(user, 'tickets:resolve')) checks.push(ticketsQueue(user));
+  if (hasPermission(user, 'tickets:resolve') || ownQueue(user)) checks.push(ticketsQueue(user));
   if (hasPermission(user, 'tickets:read')) checks.push(ticketsToConfirm(user));
   if (hasPermission(user, 'onboarding:fulfill') || hasPermission(user, 'onboarding:read')) checks.push(onboardingSoon(today));
   if (hasPermission(user, 'offboarding:read')) checks.push(offboardingSoon(today, isDirector));

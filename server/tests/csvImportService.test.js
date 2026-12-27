@@ -185,6 +185,6 @@ describe('CSV import', () => {
     expect(db.bySerial('ADP-A').parent_id).toBe(db.bySerial('LAP-NEW').id);
     expect(db.bySerial('ADP-B').parent_id).toBe(db.bySerial('LAP-OLD').id);
     expect(db.pool.query).toHaveBeenCalledTimes(4);
-    expect(db.client.query.mock.calls.filter(([sql]) => /^\s*SELECT/i.test(sql))).toEqual([]);
+    expect(db.client.query.mock.calls.filter(([sql]) => /^\s*SELECT(?! pg_try)/i.test(sql))).toEqual([]);
   });
 });

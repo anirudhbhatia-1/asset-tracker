@@ -66,14 +66,16 @@ router.post('/logout', async (req, res, next) => {
 });
 
 // Guessing the current password through this endpoint is limited the same
-// way as login.
+// way as login, but per person: one office shares an address, and a refused
+// new password must not use up a colleague's attempts.
 const changePasswordLimiter = createPasswordLoginLimiter({
   message: { error: true, message: 'Too many attempts. Please try again in 15 minutes.', code: 429 },
+  keyGenerator: (req) => `user-${req.user.id}`,
 });
 
 router.patch('/change-password', [
-  changePasswordLimiter,
   validateSession,
+  changePasswordLimiter,
   body('currentPassword').isString().withMessage('Current password is required').bail().notEmpty().withMessage('Current password is required'),
   // Length, common-password and personal-information rules live in
   // services/passwordPolicy.js, applied by the service.

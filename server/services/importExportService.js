@@ -19,6 +19,7 @@ const {
   withRowSavepoint,
   lockExistingAsset,
   linkAccessory,
+  claimImport,
 } = require('./importHelpers');
 
 // Lenient wrappers kept for callers that want "no value" instead of an error;
@@ -204,7 +205,26 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
     a.notes,
     a.assignee_deleted_at && a.assignee_email ? departedHolderNote(a.assignee_email) : null,
   ].filter(Boolean).join('\n');
-  const cost = (a) => (a.cost_cents ? a.cost_cents / 100 : '');
+  // Free (0) and unknown (blank) are different answers.
+  const cost = (a) => (a.cost_cents == null ? '' : a.cost_cents / 100);
+  // A held asset may still carry the date it last came back; next to in-use
+  // the importer would read that as a contradiction.
+  const returnDate = (a) => (a.status === 'in-use' && a.assignee_email ? '' : exportDate(a.return_date));
+  // Everything the app can record about any device, so nothing is lost when
+  // the file is imported elsewhere. Each sheet adds the ones it doesn't list.
+  const DETAIL_COLUMNS = [
+    ['Date of Invoice', (a) => exportDate(a.purchase_date)], ['Purchase Price', cost], ['Vendor', (a) => a.vendor || ''],
+    ['Service/Warranty', (a) => a.warranty_plan || ''], ['Warranty Last Date', (a) => exportDate(a.warranty_expiry_date)],
+    ['Warranty Upgrade', (a) => a.warranty_upgrade || ''], ['Color', (a) => a.color || ''],
+    ['Processor', (a) => a.processor || ''], ['RAM', (a) => a.ram || ''], ['HDD', (a) => a.storage || ''],
+    ['Screen Size', (a) => a.screen_size || ''], ['Graphics Card', (a) => a.graphics_card || ''], ['OS', (a) => a.os || ''],
+    ['MS Office', (a) => a.ms_office || ''], ['Anti-Virus', (a) => a.anti_virus || ''],
+  ];
+  const detailsBut = (...listed) => DETAIL_COLUMNS.filter(([header]) => !listed.includes(header));
+  const HEADPHONE_DETAILS = detailsBut('Date of Invoice', 'Purchase Price', 'Vendor', 'Service/Warranty', 'Color');
+  const KEYBOARD_DETAILS = detailsBut('Date of Invoice', 'Purchase Price', 'Vendor', 'Service/Warranty');
+  const headersOf = (details) => details.map(([header]) => header);
+  const valuesOf = (details, a) => details.map(([, value]) => value(a));
   const trailing = (a) => [a.category_name || '', a.location || '', a.parent_serial_number || '', a.name || '', a.asset_tag || ''];
   // Asset ID is for reference: the importer ignores it (the database assigns it).
   const TRAILING_HEADERS = ['Category', 'Location', 'Parent Serial', 'Asset Name', 'Asset ID'];
@@ -216,7 +236,7 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
     'Adaptor S/N','Processor','RAM','HDD','Screen Size','Graphics Card','OS',
     'MS Office','Anti-Virus','Service/Warranty','Purchase Price','Comments',
     'Warranty Last Date','Remaining Days','Warranty Upgrade','Vendor',
-    'Status', ...TRAILING_HEADERS, 'Return Date',
+    'Status', ...TRAILING_HEADERS, 'Return Date', 'Color',
   ]);
   for (const a of assetsFor('Laptops')) {
     laptopSheet.addRow([
@@ -231,7 +251,7 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
       comments(a), exportDate(a.warranty_expiry_date),
       remainingDays(a.warranty_expiry_date),
       a.warranty_upgrade || '', a.vendor || '',
-      a.status, ...trailing(a), exportDate(a.return_date),
+      a.status, ...trailing(a), returnDate(a), a.color || '',
     ]);
   }
 
@@ -241,7 +261,7 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
     'Issued To Email','Brand','Type','Model','Color','Serial Number',
     'Date of Invoice','Service/Warranty','Purchase Price',
     'Issue Date','Return Date','Status','Vendor',
-    ...TRAILING_HEADERS, 'Comments',
+    ...TRAILING_HEADERS, 'Comments', ...headersOf(HEADPHONE_DETAILS),
   ]);
   for (const a of assetsFor('Headphones')) {
     headphoneSheet.addRow([
@@ -249,8 +269,8 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
       a.model || '', a.color || '', a.serial_number,
       exportDate(a.purchase_date), a.warranty_plan || '',
       cost(a),
-      exportDate(a.assigned_date), exportDate(a.return_date), exportStatus(a), a.vendor || '',
-      ...trailing(a), comments(a),
+      exportDate(a.assigned_date), returnDate(a), exportStatus(a), a.vendor || '',
+      ...trailing(a), comments(a), ...valuesOf(HEADPHONE_DETAILS, a),
     ]);
   }
 
@@ -260,7 +280,7 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
     'Issued To Email','Date of Issue','Hardware Type','Brand','Model',
     'Serial Number','Date of Invoice','Service/Warranty',
     'Purchase Price','Comments','Vendor Name',
-    'Status', ...TRAILING_HEADERS, 'Return Date',
+    'Status', ...TRAILING_HEADERS, 'Return Date', ...headersOf(KEYBOARD_DETAILS),
   ]);
   for (const a of assetsFor('Keyboard Mouse')) {
     kbSheet.addRow([
@@ -269,7 +289,7 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
       a.serial_number, exportDate(a.purchase_date),
       a.warranty_plan || '', cost(a),
       comments(a), a.vendor || '',
-      exportStatus(a), ...trailing(a), exportDate(a.return_date),
+      exportStatus(a), ...trailing(a), returnDate(a), ...valuesOf(KEYBOARD_DETAILS, a),
     ]);
   }
 
@@ -278,15 +298,15 @@ const exportAssetsToExcel = async (dependencies = {}, options = {}) => {
   clientSheet.addRow([
     'Issued To Email','Brand','Type','Model','Serial Number',
     'Status','Received On','Returned On','Client Name','Comments',
-    ...TRAILING_HEADERS, 'Date of Issue',
+    ...TRAILING_HEADERS, 'Date of Issue', ...headersOf(DETAIL_COLUMNS),
   ]);
   for (const a of assetsFor('Client Laptops')) {
     clientSheet.addRow([
       holderEmail(a), a.brand || '', a.hardware_type || '',
       a.model || '', a.serial_number, exportStatus(a),
-      exportDate(a.received_on || a.purchase_date),
-      exportDate(a.return_date), a.client_name || '', comments(a),
-      ...trailing(a), exportDate(a.assigned_date),
+      exportDate(a.received_on),
+      returnDate(a), a.client_name || '', comments(a),
+      ...trailing(a), exportDate(a.assigned_date), ...valuesOf(DETAIL_COLUMNS, a),
     ]);
   }
 
@@ -637,12 +657,15 @@ const isReleased = (row) => ['available', 'retired', 'returned'].includes(rowLif
 const groupRowsIntoItems = (rows) => {
   const bySerial = new Map();
   for (const row of rows) {
-    if (!bySerial.has(row.serial)) bySerial.set(row.serial, []);
-    bySerial.get(row.serial).push(row);
+    // "abc1" and "ABC1" are one serial, as everywhere in the app.
+    const key = row.serial.toLowerCase();
+    if (!bySerial.has(key)) bySerial.set(key, []);
+    bySerial.get(key).push(row);
   }
 
   const items = [];
-  for (const [serial, group] of bySerial) {
+  for (const group of bySerial.values()) {
+    const { serial } = group[0];
     group.sort((a, b) => (a.issueDate || '').localeCompare(b.issueDate || '') || a.order - b.order);
     const serialItems = [];
     for (const row of group) {
@@ -787,7 +810,21 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
   });
   results.errors.sort((a, b) => a.sheet.localeCompare(b.sheet) || a.row - b.row);
 
-  const items = groupRowsIntoItems(validRows);
+  // In old sheets a repeated serial can be two items sharing a product code;
+  // in the template it is a mistake (usually a new row added instead of
+  // editing the old one), and must not create a made-up second asset.
+  const items = groupRowsIntoItems(validRows).filter((item) => {
+    const [row] = item.rows;
+    if (!row.strictStatus || item.serial.toLowerCase() === row.serial.toLowerCase()) return true;
+    const first = validRows.find((other) => other !== row && other.serial.toLowerCase() === row.serial.toLowerCase());
+    results.errors.push(...item.rows.map((repeat) => ({
+      row: repeat.rowNum, sheet: repeat.sheetName, serial: repeat.rawSerial || null,
+      messages: [`Serial ${repeat.serial} is also on ${first.sheetName} row ${first.rowNum}. Each serial can be listed once: keep the row that is true now. `
+        + 'If the item changed hands, fill the Return Date and Status on the earlier row'],
+    })));
+    return false;
+  });
+  results.errors.sort((a, b) => a.sheet.localeCompare(b.sheet) || a.row - b.row);
 
   // A laptop's "Adaptor S/N" whose adaptor also has its own row: that row
   // is linked to the laptop even when it has no Parent Serial of its own.
@@ -801,6 +838,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
   const DRY_RUN_ROLLBACK = Symbol('dry run');
   try {
     await runInTransaction(async (client) => {
+      await claimImport(client);
       const categoryIds = new Map([...lookups.categoriesByName].map(([key, row]) => [key, row.id]));
       // Same name apart from case, spaces or punctuation ("Laptop-Stand",
       // "laptop stand") reuses the existing category instead of creating one.
@@ -860,7 +898,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
           assetData.serialNumber, assetData.status,
           assetData.assetType || 'company',
           assetData.purchaseDate ?? null, assetData.assignedTo ?? null, assetData.assignedDate ?? null,
-          assetData.costCents ?? 0, assetData.notes ?? null,
+          assetData.costCents ?? null, assetData.notes ?? null,
           assetData.warrantyExpiryDate ?? null, assetData.brand ?? null, assetData.vendor ?? null,
           assetData.processor ?? null, assetData.ram ?? null, assetData.storage ?? null,
           assetData.screenSize ?? null, assetData.graphicsCard ?? null, assetData.os ?? null,
@@ -915,13 +953,22 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
         if (status === 'returned') return 'returned to client';
         return status === 'retired' ? 'retired' : 'stock';
       };
+      // An import only moves existing assets between holders; other details
+      // changed in the sheet are not applied, so the result says so.
+      const detailsDiffer = (listed, { fields, assetName }) => [
+        [listed.name, assetName], [listed.model, fields.model], [listed.brand, fields.brand],
+        [listed.location, fields.location], [listed.cost_cents, fields.costCents],
+      ].some(([now, sheet]) => now !== undefined && sheet != null && sheet !== ''
+        && String(sheet).trim().toLowerCase() !== String(now ?? '').trim().toLowerCase());
+      const differing = [];
       const syncExistingAsset = async (pending, listed, { item, finalRow, status, assignedTo, unresolvedHolder }) => {
         const label = `${finalRow.sheetName}, serial ${item.serial}`;
         const matchesSheet = (asset) => (status === 'in-use'
           ? asset.status === 'in-use' && Number(asset.assigned_to) === Number(assignedTo)
           : asset.status === status);
-        // Most rows match already; only one about to change is read again and locked.
-        const existing = unresolvedHolder || matchesSheet(listed) ? listed : await lockExistingAsset(client, listed.id);
+        // Most rows match already; only one about to change is read again and
+        // locked, or an accessory, which its main device's row may have moved.
+        const existing = !listed.parent_id && (unresolvedHolder || matchesSheet(listed)) ? listed : await lockExistingAsset(client, listed.id);
         const heldBy = existing.status === 'in-use' ? existing.assigned_to : null;
         const appState = stateText(existing.status, heldBy);
 
@@ -934,6 +981,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
           return;
         }
         if (matchesSheet(existing)) {
+          if (detailsDiffer(listed, finalRow)) pending.differing.push(item.serial);
           pending.unchanged += 1;
           return;
         }
@@ -978,7 +1026,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
           await assetActions.retire(existing.id, `Retired ${sheetNote}`, true, actorUser, { client });
         } else if (heldBy) {
           await assetActions.return(existing.id, `Returned${sheetDate ? ` (sheet date ${sheetDate})` : ''} ${sheetNote}`,
-            actorUser, { client });
+            actorUser, { client, returnDate: finalRow.fields.returnDate });
         } else {
           return keep('only a held asset can be returned, so it was not changed.');
         }
@@ -1032,7 +1080,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
         if (previousHolder) notes.push(`Previously held by ${previousHolder}`);
         else if (status !== 'in-use' && finalRow.issuedTo) notes.push(`Last issued to ${finalRow.issuedTo}`);
         if (finalRow.serialGenerated) notes.push('No serial number in the sheet; serial generated on import');
-        if (item.serial !== finalRow.serial) notes.push(`Sheet serial ${finalRow.serial} is shared with another item`);
+        if (item.serial.toLowerCase() !== finalRow.serial.toLowerCase()) notes.push(`Sheet serial ${finalRow.serial} is shared with another item`);
 
         // Categories are created outside the row savepoint so a failed row
         // cannot roll back a category a later row still refers to.
@@ -1119,7 +1167,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
         prepared.push({ item, finalRow, warnings, work });
       }
 
-      const newPending = () => ({ inserted: [], skipped: [], history: [], updated: [], warnings: [], unchanged: 0 });
+      const newPending = () => ({ inserted: [], skipped: [], history: [], updated: [], warnings: [], differing: [], unchanged: 0 });
       const undo = (pending) => {
         for (const [key] of pending.inserted) idsBySerial.delete(key);
       };
@@ -1128,6 +1176,7 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
         results.updated.push(...pending.updated);
         results.warnings.push(...pending.warnings);
         results.unchanged += pending.unchanged;
+        differing.push(...pending.differing);
         if (pending.inserted.length === 0) return;
         history.push(...pending.history);
         results.imported += pending.inserted.length;
@@ -1170,6 +1219,11 @@ const importAssetsFromExcel = async (filePath, actorUser, dependencies = {}, { d
           }
           record(entry, pending);
         }
+      }
+
+      if (differing.length > 0) {
+        results.warnings.push(`${differing.length} asset(s) already in inventory have a different name, brand, model, location or price in the sheet `
+          + `(${differing.slice(0, 5).join(', ')}${differing.length > 5 ? '…' : ''}). Importing does not change these; edit them in Inventory`);
       }
 
       await logHistoryEvents(history, actorUser, client);

@@ -247,6 +247,8 @@ const changesCategoryCounts = (verb, url) => {
   if (first === 'bulk') return second === 'update';
   return !second && (verb === 'delete' || verb === 'patch' || verb === 'put');
 };
+// Resources whose create, edit or delete decides whether a category is in use.
+const AFFECTS_CATEGORIES = new Set(['assets', 'stock', 'tickets', 'onboarding']);
 
 /** Invalidates what a successful change request may have made out of date. */
 export const invalidateAfterMutation = (method, url) => {
@@ -258,7 +260,7 @@ export const invalidateAfterMutation = (method, url) => {
   if (affected) {
     return invalidateQueries((key) => affected.some((prefix) => key === prefix || key.startsWith(prefix)));
   }
-  const kept = resource === 'assets' && changesCategoryCounts(verb, url)
+  const kept = AFFECTS_CATEGORIES.has(resource) && changesCategoryCounts(verb, url)
     ? SHARED_LOOKUPS.filter((prefix) => prefix !== 'categories')
     : SHARED_LOOKUPS;
   return invalidateQueries((key) => !kept.some((prefix) => key.startsWith(prefix)));

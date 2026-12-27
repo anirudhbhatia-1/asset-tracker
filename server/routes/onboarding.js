@@ -68,7 +68,8 @@ router.get('/:id', [
 // POST /api/onboarding — create request
 router.post('/', [
   requirePermission('onboarding:create'),
-  body('newHireName').notEmpty().withMessage('Name is required').trim(),
+  body('newHireName').isString().withMessage('Name is required').bail().trim().notEmpty().withMessage('Name is required')
+    .isLength({ max: 150 }).withMessage('Name must be 150 characters or less'),
   body('newHireEmail').optional({ nullable: true, checkFalsy: true }).isEmail(),
   body('department').optional({ nullable: true, checkFalsy: true }).isString(),
   body('location').optional({ nullable: true, checkFalsy: true }).isString(),
@@ -97,7 +98,8 @@ router.post('/', [
 router.put('/:id', [
   requirePermission('onboarding:update'),
   param('id').isInt({ min: 1 }),
-  body('newHireName').notEmpty().withMessage('Name is required').trim(),
+  body('newHireName').isString().withMessage('Name is required').bail().trim().notEmpty().withMessage('Name is required')
+    .isLength({ max: 150 }).withMessage('Name must be 150 characters or less'),
   body('newHireEmail').optional({ nullable: true, checkFalsy: true }).isEmail(),
   body('department').optional({ nullable: true, checkFalsy: true }).isString(),
   body('location').optional({ nullable: true, checkFalsy: true }).isString(),

@@ -107,7 +107,7 @@ test('history retries, notes survive Escape and assignment is explicit', async (
   await expect(dialog.getByLabel(/Notes for/)).toHaveValue('Delivered');
   await dialog.getByText('Assign & resolve').click();
   await expect(dialog).toHaveCount(0);
-  expect(calls).toEqual([{ path: 'tickets/41', status: 'resolved', resolvedAssetId: 52, resolutionNotes: 'Delivered' }]);
+  expect(calls).toEqual([{ path: 'tickets/41', expectedStatus: 'open', status: 'resolved', resolvedAssetId: 52, resolutionNotes: 'Delivered' }]);
 });
 
 test('transfer removes a ticket from the team and is unavailable after resolution', async ({ page }) => {
@@ -162,7 +162,7 @@ test('director can return from personal tickets and read long text on a small sc
   await page.keyboard.press('Escape');
   await page.getByLabel('Ticket queue', { exact: true }).selectOption('all');
   await expect(page.getByText('3 tickets shown')).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
 
 test('HR can retry a failed update without losing the entered notes', async ({ page }) => {
@@ -176,7 +176,7 @@ test('HR can retry a failed update without losing the entered notes', async ({ p
   await expect(dialog.getByLabel(/Notes for/)).toHaveValue('Follow up on Monday');
   await dialog.getByText('Save Changes').click();
   await expect(dialog).toHaveCount(0);
-  expect(calls).toEqual([{ path: 'tickets/43', resolutionNotes: 'Follow up on Monday' }]);
+  expect(calls).toEqual([{ path: 'tickets/43', expectedStatus: 'open', resolutionNotes: 'Follow up on Monday' }]);
 });
 
 test('ticket filters stay together at phone, tablet and desktop widths', async ({ page }) => {
@@ -194,6 +194,6 @@ test('ticket filters stay together at phone, tablet and desktop widths', async (
     }));
     expect(bounds).toHaveLength(3);
     expect(Math.max(...bounds)).toBeLessThan(180);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   }
 });

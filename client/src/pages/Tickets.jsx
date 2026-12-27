@@ -92,9 +92,11 @@ function TicketRow({ ticket, showEmployee, userId, onOpen }) {
 const Tickets = () => {
   const { user, hasPermission } = useAuth();
   const isDirector = user?.role === 'director' || user?.isDirector;
-  // The server only lists other people's tickets for tickets:resolve holders
-  // and Directors; everyone else sees just their own.
-  const isAdminOrHr = isDirector || hasPermission('tickets:resolve');
+  // The server lists everyone's tickets for tickets:resolve holders and
+  // Directors, a team's own queue for people who update its tickets, and
+  // otherwise just the person's own.
+  const canSeeAll = isDirector || hasPermission('tickets:resolve');
+  const isAdminOrHr = canSeeAll || (hasPermission('tickets:update') && Boolean(user?.adminType));
 
   const canRaiseTicket = hasPermission('tickets:create');
   const {
@@ -109,7 +111,8 @@ const Tickets = () => {
   // Filters live in the URL: /tickets?status=active&priority=urgent_high&view=all&q=vpn&sort=priority
   const [searchParams, setSearchParams] = useSearchParams();
   const query = readTicketQuery(searchParams, { worksTickets: isAdminOrHr });
-  const queueScope = !isAdminOrHr ? 'my_queue' : isDirector && query.view === 'my_queue' ? 'all' : query.view;
+  const queueScope = !isAdminOrHr ? 'my_queue' : isDirector && query.view === 'my_queue' ? 'all'
+    : !canSeeAll && query.view === 'all' ? 'my_queue' : query.view;
   const showTeams = isAdminOrHr && queueScope === 'all';
   const setQuery = useCallback((changes) => {
     setSearchParams((prev) => {
@@ -222,7 +225,7 @@ const Tickets = () => {
                 onChange={view => setQuery({ view, queue: undefined, status: view === 'my_tickets' ? 'all' : 'active' })}
                 options={[
                   ...(!isDirector ? [{ value: 'my_queue', label: user.adminType ? `My queue · ${queueLabel(user.adminType)}` : 'My queue', shortLabel: user.adminType ? `${queueLabel(user.adminType, { short: true })} queue` : 'My queue' }] : []),
-                  { value: 'all', label: 'All tickets' },
+                  ...(canSeeAll ? [{ value: 'all', label: 'All tickets' }] : []),
                   { value: 'my_tickets', label: 'Raised by me' },
                 ]} />
             )}

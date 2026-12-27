@@ -70,6 +70,8 @@ export const useTickets = (initialFilters = null) => {
       refreshTickets();
       return updatedTicket;
     } catch (err) {
+      // Somebody else changed it: show the list as it is now.
+      if (err.response?.status === 409) refreshTickets();
       const message = err.response?.data?.message || 'Failed to update ticket';
       toast.error(message);
       throw err;

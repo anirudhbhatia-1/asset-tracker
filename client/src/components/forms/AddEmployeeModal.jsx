@@ -16,7 +16,7 @@ export default function AddEmployeeModal(props) {
   return props.isOpen ? <AddForm {...props} /> : null;
 }
 
-function AddForm({ onClose, onAdd, departments = [] }) {
+function AddForm({ onClose, onAdd, onRestore, departments = [] }) {
   const departmentOptions = useMemo(
     () => [...new Set([...DEPARTMENTS, ...departments.filter(Boolean)])].sort((a, b) => a.localeCompare(b)),
     [departments],
@@ -32,6 +32,8 @@ function AddForm({ onClose, onAdd, departments = [] }) {
   const [workMode, setWorkMode] = useState(DEFAULT_WORK_MODE);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  // { employeeId, name } when this email belongs to someone who was removed.
+  const [removed, setRemoved] = useState(null);
   
   const [grantAccess, setGrantAccess] = useState(false);
   const [choice, setRole] = useState('');
@@ -48,6 +50,7 @@ function AddForm({ onClose, onAdd, departments = [] }) {
 
     setSubmitting(true);
     setError('');
+    setRemoved(null);
     try {
       const result = await onAdd({
         name: name.trim(),
@@ -67,7 +70,20 @@ function AddForm({ onClose, onAdd, departments = [] }) {
         onClose();
       }
     } catch (err) {
+      if (err.response?.data?.reason === 'EMPLOYEE_REMOVED') setRemoved(err.response.data.details);
       setError(err.response?.data?.message || err.message || 'Failed to add employee. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRestore = async () => {
+    setSubmitting(true);
+    try {
+      await onRestore(removed.employeeId, { name: name.trim(), department: department.trim(), location, address, workMode });
+      onClose();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Could not restore this employee. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -120,6 +136,12 @@ function AddForm({ onClose, onAdd, departments = [] }) {
             {error && (
               <div role="alert" className="p-3 rounded-xl bg-danger/10 border border-danger/30 text-xs text-danger">
                 {error}
+                {removed && onRestore && (
+                  <div className="mt-2 space-y-2">
+                    <p className="text-secondary">They come back with the details entered here and without a login; give access again from their row.</p>
+                    <Button size="sm" variant="secondary" onClick={handleRestore}>Restore {removed.name}</Button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -138,7 +160,7 @@ function AddForm({ onClose, onAdd, departments = [] }) {
                 autoComplete="off"
                 spellCheck={false}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setRemoved(null); setError(''); }}
                 placeholder="E.g., priya.patel@company.com"
               />
             </Field>

@@ -421,7 +421,7 @@ test('login keeps credentials when switching theme or opening help on a small sc
   await expect(password).toHaveValue('test-only');
   await expect(password).toHaveAttribute('type', 'password');
   await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeEnabled();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 });
 
 const hire = (id, extra = {}) => ({ id, status: 'pending', new_hire_name: `Hire ${id}`, new_hire_email: `hire${id}@example.test`,
@@ -482,4 +482,37 @@ test('an expired session comes back to the same page', async ({ page }) => {
   await page.locator('input[type=password]').fill('password');
   await page.locator('input[type=password]').press('Enter');
   await expect(page).toHaveURL(/\/employees\?q=rao$/);
+});
+
+test('starting an exit with a note opens it, and search asks before dropping an edit', async ({ page }) => {
+  const exit = { id: 12, status: 'pending', employeeId: 7, employeeName: 'Sam Lee', lastWorkingDate: '2026-12-30', items: [] };
+  await openWorkspace(page, '/employees', { employees: [{ id: 7, name: 'Sam Lee', email: 'sam@example.test' }], 'offboarding/12': exit });
+  await page.route('**/api/offboarding', route => route.fulfill({ json: { data: route.request().method() === 'POST' ? exit : [exit] } }));
+  await page.getByRole('button', { name: /actions for Sam Lee/i }).click();
+  await page.getByRole('menuitem', { name: /offboarding/i }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Notes').fill('Collect the bag');
+  await dialog.getByRole('button', { name: 'Start Offboarding' }).click();
+  await expect(page).toHaveURL(/\/offboarding\?request=12$/);
+  await expect(page.getByRole('dialog', { name: /Sam Lee/ })).toBeVisible();
+});
+
+test('a removed person can be restored from Add employee', async ({ page }) => {
+  await openWorkspace(page, '/employees', { employees: [] });
+  const sent = [];
+  await page.route('**/api/employees', route => (route.request().method() === 'POST'
+    ? route.fulfill({ status: 409, json: { reason: 'EMPLOYEE_REMOVED', details: { employeeId: 9, name: 'Priya' }, message: 'Priya used this email before and was removed. Restore them to bring back their record.' } })
+    : route.fulfill({ json: { data: [] } })));
+  await page.route('**/api/employees/9/restore', route => {
+    sent.push(route.request().postDataJSON());
+    return route.fulfill({ json: { data: { id: 9, name: 'Priya Rao' }, warnings: [] } });
+  });
+  await page.getByRole('button', { name: 'Add Employee' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Full Name').fill('Priya Rao');
+  await dialog.getByLabel('Email Address').fill('priya@example.test');
+  await dialog.getByRole('button', { name: 'Add employee' }).click();
+  await dialog.getByRole('button', { name: 'Restore Priya' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(sent).toMatchObject([{ name: 'Priya Rao' }]);
 });

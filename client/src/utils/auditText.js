@@ -113,7 +113,7 @@ const dataEvent = (e, verb, details, newV) => {
   const actor = actorOf(e);
   const count = num(details.count, details.rows, details.total, newV.count, details.imported, details.created);
   const what = firstOf(details.entity, details.resource, details.type, e.targetName, newV.entity) || 'records';
-  const noun = what.toLowerCase();
+  const noun = what.toLowerCase().replace(/_/g, ' ');
   // "347 assets" / "1 asset"; free-form entities are used as given.
   const singular = noun.endsWith('s') ? noun.slice(0, -1) : noun;
   const pluralNoun = noun.endsWith('s') ? noun : `${noun}s`;
@@ -139,6 +139,7 @@ const BUILDERS = {
   },
   'employee.created': (e, _old, newV, details) => {
     const where = text(newV.department);
+    if (details.restored) return `${actorOf(e)} brought ${targetOf(e)} back into the directory`;
     return `${actorOf(e)} added ${targetOf(e)} to the directory`
       + (where ? ` (${where})` : '')
       + (details.withLogin ? ' with sign-in access' : '');

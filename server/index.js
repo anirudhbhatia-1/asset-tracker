@@ -119,7 +119,9 @@ if (require.main === module) {
     // Every minute: move/alert on High/Urgent tickets nobody has picked up.
     require('./services/ticketEscalationService').startEscalationWorker();
     require('./services/authService').startSessionCleanup();
-    require('./utils/uploadTmp').sweepUploadTmp();
+    const { sweepUploadTmp } = require('./utils/uploadTmp');
+    sweepUploadTmp();
+    setInterval(sweepUploadTmp, 60 * 60 * 1000).unref();
   });
   // Imports may run up to 5 minutes (the browser waits 300s). Node's default
   // request limit is also 300s, so give the server a little longer.

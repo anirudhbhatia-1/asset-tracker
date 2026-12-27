@@ -243,12 +243,47 @@ describe('asset audits', () => {
     const { body: { data: fewer } } = await request(app).get(`/api/asset-audits/${audit.id}`).set(it).expect(200);
     expect(fewer.items[0]).toMatchObject({ result: 'verified', expectedQuantity: 2, heldQuantity: 1 });
 
+    // Checked again, what counts is what they hold now.
+    await request(app).patch(`/api/asset-audits/${audit.id}/items/${item.id}`).set(it).send({ result: 'verified', foundQuantity: 2 }).expect(400);
+    const { body: { data: rechecked } } = await request(app).patch(`/api/asset-audits/${audit.id}/items/${item.id}`).set(it)
+      .send({ result: 'verified', foundQuantity: 1 }).expect(200);
+    expect(rechecked.items[0]).toMatchObject({ result: 'verified', expectedQuantity: 1, foundQuantity: 1 });
+
     await pool.query('UPDATE stock_holdings SET quantity = 3 WHERE stock_item_id = $1 AND employee_id = $2', [stockId, person.id]);
     const { body: { data: more } } = await request(app).get(`/api/asset-audits/${audit.id}`).set(it).expect(200);
     expect(more.items[0]).toMatchObject({ result: 'pending', expectedQuantity: 3, foundQuantity: null });
     expect(more.timeline.at(-1)).toMatchObject({ type: 'item_reopened' });
-    expect(more.timeline.at(-1).note).toContain('from 2 to 3');
+    expect(more.timeline.at(-1).note).toContain('from 1 to 3');
     expect((await request(app).post(`/api/asset-audits/${audit.id}/complete`).set(it).send({})).status).toBe(409);
+  });
+
+  it('asks again after a new handover, and forgets old findings of a deleted asset', async () => {
+    const person = await newPerson();
+    const laptop = await newAsset('Audit Boomerang');
+    const it = await login('itadmin@company.com');
+    const check = async (data) => {
+      const { body: { data: audit } } = await request(app).post('/api/asset-audits').set(it).send({ employeeId: person.id }).expect(201);
+      await request(app).patch(`/api/asset-audits/${audit.id}/items/${audit.items[0].id}`).set(it).send(data).expect(200);
+      await request(app).post(`/api/asset-audits/${audit.id}/complete`).set(it).send({}).expect(200);
+    };
+    const status = async () => (await request(app).get('/api/asset-audits/overview').set(it).expect(200))
+      .body.data.employees.find((row) => row.employeeId === person.id);
+    const missing = async () => (await request(app).get(`/api/asset-audits/reports/missing?q=${encodeURIComponent('Audit Boomerang')}`).set(it).expect(200))
+      .body.data.rows.filter((row) => row.serial === laptop.serialNumber);
+
+    await assetService.assignAsset(laptop.id, person.id, null, null);
+    await check({ result: 'missing', remarks: 'Not at desk' });
+    expect((await status()).counts).toMatchObject({ missing: 1, pending: 0 });
+    expect(await missing()).toHaveLength(1);
+    await assetService.returnAsset(laptop.id, null);
+    await assetService.assignAsset(laptop.id, person.id, null, null);
+    expect(await status()).toMatchObject({ status: 'recheck', counts: { missing: 0, pending: 1 } });
+
+    await check({ result: 'verified' });
+    expect(await missing()).toEqual([]);
+    await assetService.returnAsset(laptop.id, null);
+    await assetService.deleteAsset(laptop.id, true);
+    expect(await missing()).toEqual([]);
   });
 
   it('is limited by permission and to other people', async () => {

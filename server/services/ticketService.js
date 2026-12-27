@@ -8,6 +8,10 @@ const { hasPermission } = require('../middleware/validateSession');
 const canSeeAllTickets = (user) => Boolean(user)
   && (user.role === 'director' || user.isDirector || hasPermission(user, 'tickets:resolve'));
 
+// Someone with a team who may update tickets (but not resolve them) works
+// that team's queue: they see its tickets besides their own.
+const ownQueue = (user) => (hasPermission(user, 'tickets:update') && user.adminType) || null;
+
 const buildTicketListQuery = (user, filters = {}) => {
   let query = `
     SELECT t.*, 
@@ -16,6 +20,7 @@ const buildTicketListQuery = (user, filters = {}) => {
            e.name as employee_name,
            e.email as employee_email,
            e.department as employee_department,
+           e.deleted_at IS NOT NULL as employee_left,
            'TK-' || LPAD(t.id::text, GREATEST(4, length(t.id::text)), '0') as human_readable_id{{total}}
     FROM tickets t 
     LEFT JOIN categories c ON t.category_id = c.id 
@@ -29,9 +34,11 @@ const buildTicketListQuery = (user, filters = {}) => {
   const isDirector = user.role === 'director' || user.isDirector;
 
   if (!canResolve && !isDirector) {
-    // Non-admin / standard employees only see tickets they created
-    conditions.push(`t.employee_id = $${params.length + 1}`);
-    params.push(user.id);
+    // Everyone else sees the tickets they raised, or their team's queue when
+    // they work it.
+    const queue = filters.scope === 'my_tickets' ? null : ownQueue(user);
+    conditions.push(`${queue ? 't.current_admin_type' : 't.employee_id'} = $${params.length + 1}`);
+    params.push(queue || user.id);
   } else {
     // Administrative view (Director, Admin, HR with tickets:resolve permission)
     if (filters.scope === 'my_tickets') {
@@ -61,6 +68,9 @@ const buildTicketListQuery = (user, filters = {}) => {
   return { query, params };
 };
 
+const canSeeTicket = (user, ticket) => canSeeAllTickets(user) || ticket.employee_id === user.id
+  || (Boolean(ownQueue(user)) && ticket.current_admin_type === ownQueue(user));
+
 const getTickets = async (user, filters = {}) => {
   const { query, params } = buildTicketListQuery(user, filters);
   const { rows } = await db.pool.query(query.replace('{{total}}', ''), params);
@@ -75,7 +85,7 @@ const getTicketsPage = async (user, filters, page) => {
 };
 
 // One ticket, with the same visibility as the list: resolvers and Directors
-// see any ticket, everyone else only their own. Unknown and hidden tickets
+// see any ticket, everyone else their own and their team's. Unknown and hidden tickets
 // both return 404 so ticket ids can't be probed.
 const getTicketById = async (id, user) => {
   const { rows } = await db.pool.query(`
@@ -85,6 +95,7 @@ const getTicketById = async (id, user) => {
            e.name as employee_name,
            e.email as employee_email,
            e.department as employee_department,
+           e.deleted_at IS NOT NULL as employee_left,
            'TK-' || LPAD(t.id::text, GREATEST(4, length(t.id::text)), '0') as human_readable_id
     FROM tickets t
     LEFT JOIN categories c ON t.category_id = c.id
@@ -93,7 +104,7 @@ const getTicketById = async (id, user) => {
     WHERE t.id = $1
   `, [id]);
   const ticket = rows[0];
-  if (!ticket || (!canSeeAllTickets(user) && ticket.employee_id !== user.id)) {
+  if (!ticket || !canSeeTicket(user, ticket)) {
     const err = new Error('Ticket not found');
     err.statusCode = 404;
     throw err;
@@ -175,7 +186,7 @@ const ALLOWED_STATUS_CHANGES = {
 };
 
 const updateTicket = async (id, payload, adminUser) => {
-  const { status, resolutionNotes, resolvedAssetId, priority } = payload;
+  const { status, resolutionNotes, resolvedAssetId, priority, expectedStatus } = payload;
 
   return db.withTransaction(async (client) => {
     const { rows: currentRows } = await client.query('SELECT * FROM tickets WHERE id = $1 FOR UPDATE', [id]);
@@ -199,6 +210,13 @@ const updateTicket = async (id, payload, adminUser) => {
         && !hasPermission(adminUser, 'tickets:resolve')) {
       const err = new Error("Resolving or rejecting tickets requires the 'tickets:resolve' permission.");
       err.statusCode = 403;
+      throw err;
+    }
+    // Somebody else moved it since this person opened it: saving now would
+    // undo their work (e.g. put a resolved ticket back to In Progress).
+    if (expectedStatus && expectedStatus !== current.status) {
+      const err = new Error(`This ticket was changed to ${current.status.replace('_', ' ')} while you had it open. Close it and open it again to see the latest.`);
+      err.statusCode = 409;
       throw err;
     }
     // Closed is final: the employee confirmed it. Nothing on it changes any
@@ -280,7 +298,7 @@ const updateTicket = async (id, payload, adminUser) => {
       await client.query(
         `INSERT INTO ticket_history (ticket_id, event_type, performed_by, note) 
          VALUES ($1, $2, $3, $4)`,
-        [id, getStatusEventType(newStatus), adminUser.id, newNotes || `Status updated to ${newStatus}`]
+        [id, getStatusEventType(newStatus), adminUser.id, resolutionNotes || `Status updated to ${newStatus}`]
       );
     }
 
@@ -289,7 +307,7 @@ const updateTicket = async (id, payload, adminUser) => {
 };
 
 const getTicketHistory = async (id, user) => {
-  const { rows: ticketRows } = await db.pool.query('SELECT employee_id FROM tickets WHERE id = $1', [id]);
+  const { rows: ticketRows } = await db.pool.query('SELECT employee_id, current_admin_type FROM tickets WHERE id = $1', [id]);
   if (ticketRows.length === 0) {
     const err = new Error('Ticket not found');
     err.statusCode = 404;
@@ -297,10 +315,11 @@ const getTicketHistory = async (id, user) => {
   }
 
   const isDirector = user.role === 'director' || user.isDirector;
-  const canResolve = hasPermission(user, 'tickets:resolve');
+  const worksIt = hasPermission(user, 'tickets:resolve')
+    || (Boolean(ownQueue(user)) && ownQueue(user) === ticketRows[0].current_admin_type);
 
-  // Non-admins/non-HR can only view history for tickets they created
-  if (!isDirector && !canResolve && ticketRows[0].employee_id !== user.id) {
+  // Same visibility as the ticket itself
+  if (!canSeeTicket(user, ticketRows[0])) {
     const err = new Error('Forbidden - You can only view history for your own tickets');
     err.statusCode = 403;
     throw err;
@@ -315,7 +334,7 @@ const getTicketHistory = async (id, user) => {
        -- hears about it through their notifications.
        AND ($2 OR th.event_type <> 'escalated')
      ORDER BY th.created_at ASC`,
-    [id, isDirector || canResolve]
+    [id, isDirector || worksIt]
   );
   return rows;
 };
@@ -367,8 +386,9 @@ const transferTicket = async (id, targetAdminType, note, adminUser) => {
     }
   
     const { rows } = await client.query(
-      // A new queue gets its own 10 minutes before any automatic escalation.
-      `UPDATE tickets SET current_admin_type = $1, queue_entered_at = NOW(), escalation_stage = $3,
+      // A new queue gets its own 10 minutes before any automatic escalation,
+      // and nobody there has started on it yet, so it is open again.
+      `UPDATE tickets SET current_admin_type = $1, status = 'open', queue_entered_at = NOW(), escalation_stage = $3,
          updated_at = NOW() WHERE id = $2 RETURNING *`,
       [targetAdminType, id, escalationStageAfterTransfer(current, targetAdminType)]
     );
@@ -423,9 +443,11 @@ const confirmTicket = async (id, employeeUser, action, note) => {
       [newStatus, id]
     );
   
-    const historyNote = action === 'confirm' 
-      ? 'Employee confirmed resolution.' 
-      : (note || 'Employee reopened ticket.');
+    // A Director may do it for someone who has left.
+    const who = Number(current.employee_id) === Number(employeeUser.id) ? 'Employee' : 'Director';
+    const historyNote = action === 'confirm'
+      ? `${who} confirmed resolution.`
+      : (note || `${who} reopened ticket.`);
 
     await client.query(
       `INSERT INTO ticket_history (ticket_id, event_type, performed_by, note) 
@@ -439,6 +461,7 @@ const confirmTicket = async (id, employeeUser, action, note) => {
 
 module.exports = {
   canSeeAllTickets,
+  ownQueue,
   getTicketsPage,
   getTicketById,
   getTicketsForAsset,

@@ -350,26 +350,24 @@ router.delete('/:id', [
       return res.status(403).json({ error: true, message: problem, code: 403 });
     }
 
-    // Assignment check. Removed (soft-deleted) employees still reference the
-    // role, so they block deletion too; count them separately for the message.
+    // Only people still in the directory keep a role alive.
     const empCheck = await pool.query(`
-      SELECT COUNT(*) FILTER (WHERE deleted_at IS NULL) AS active,
-             COUNT(*) FILTER (WHERE deleted_at IS NOT NULL) AS removed
+      SELECT COUNT(*) FILTER (WHERE deleted_at IS NULL) AS active
       FROM employees WHERE role_id = $1 OR (role_id IS NULL AND role = LOWER($2))
     `, [roleId, currentRole.name]);
-    const { active, removed } = empCheck.rows[0];
-    if (Number(active) + Number(removed) > 0) {
+    const { active } = empCheck.rows[0];
+    if (Number(active) > 0) {
       return res.status(409).json({
         error: true,
-        message: Number(active) > 0
-          ? `Cannot delete role: currently assigned to ${active} active employee(s)`
-          : `Cannot delete role: ${removed} removed employee record(s) still reference it`,
+        message: `Cannot delete role: currently assigned to ${active} active employee(s)`,
       });
     }
 
     await withTransaction(async (client) => {
       await client.query('SELECT id FROM roles WHERE id = $1 FOR UPDATE', [roleId]);
       const permissions = await getRolePermissionKeys(client, roleId);
+      // People removed before removal also took their access away.
+      await client.query('UPDATE employees SET role = NULL, role_id = NULL, admin_type = NULL, password_hash = NULL, google_id = NULL WHERE role_id = $1 AND deleted_at IS NOT NULL', [roleId]);
       await client.query('DELETE FROM roles WHERE id = $1', [roleId]);
       // A role with holders can't be deleted (checked above), so there is no
       // holder count to record.

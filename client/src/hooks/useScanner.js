@@ -26,6 +26,7 @@ export default function useScanner({ onDecode, autoStart = false, paused = false
   const [isScanning, setIsScanning] = useState(false);
 
   const request = useRef(0);
+  const [nativeFailed, setNativeFailed] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [cameraError, setCameraError] = useState('');
 
@@ -127,10 +128,11 @@ export default function useScanner({ onDecode, autoStart = false, paused = false
     // Use Native BarcodeDetector if available (Ultra-fast, hardware accelerated, handles all formats effortlessly)
     let detector;
     try {
-      if (window.BarcodeDetector) detector = new window.BarcodeDetector();
+      if (window.BarcodeDetector && !nativeFailed) detector = new window.BarcodeDetector();
     } catch { /* Use ZXing when the native API is unavailable. */ }
     if (detector) {
       let isLooping = true;
+      let failures = 0;
       let timeoutId;
 
       const detectLoop = async () => {
@@ -139,10 +141,17 @@ export default function useScanner({ onDecode, autoStart = false, paused = false
           // Skip the detection work entirely while paused.
           if (!pausedRef.current && videoElem.readyState >= 2) {
             const barcodes = await detector.detect(videoElem);
+            failures = 0;
             if (isLooping && barcodes.length > 0) handleDecoded(barcodes[0].rawValue);
           }
         } catch {
-          // Ignore transient errors
+          // One error is transient; a detector that keeps failing (some
+          // browsers offer one that can't read anything) is replaced by ZXing.
+          failures += 1;
+          if (isLooping && failures >= 10) {
+            setNativeFailed(true);
+            return;
+          }
         }
         
         if (isLooping) {
@@ -232,7 +241,7 @@ export default function useScanner({ onDecode, autoStart = false, paused = false
         readerRef.current = null;
       }
     };
-  }, [isScanning, handleDecoded, stopScanner]);
+  }, [isScanning, handleDecoded, stopScanner, nativeFailed]);
 
   useEffect(() => {
     if (autoStart) {
